@@ -20,9 +20,8 @@ def packed_host(logits: pl.Tensor, valid: pl.Tensor, output: pl.Out[pl.Tensor]):
         packed_greedy_fwd(logits[rank], valid[rank], output[rank], rank, device=rank)
 
 
-def measure(path):
+def measure(path, rows):
     torch.set_num_threads(1)
-    rows = (32, 64)
     config = RunConfig(platform="a2a3", distributed_config=DistributedConfig(device_ids=[0, 1], num_sub_workers=0))
     outputs = {r: torch.empty((2, r, 16), dtype=torch.float32).share_memory_() for r in rows}
     valid = {r: torch.zeros((2, r), dtype=torch.int32).share_memory_() for r in rows}
@@ -55,7 +54,8 @@ def measure(path):
                         worker.copy_from(buf.data_ptr(), shard.data_ptr, buf.nbytes, worker_id=rank)
                 return (time.perf_counter_ns() - start_ns) / 1000
 
-            cases = [(), (0,), (0, 1, 30), tuple(range(r))]
+            two_requests = (0, 1, 4, 5) if r == 16 else (0, 1, 30)
+            cases = [(), (0,), two_requests, tuple(range(r))]
             for selected in cases:
                 valid[r].zero_()
                 valid[r][:, list(selected)] = 1
@@ -64,6 +64,8 @@ def measure(path):
                 dispatch(True)
                 torch.testing.assert_close(direct, readback, rtol=0, atol=0)
                 torch.testing.assert_close(direct[:, :, 2], valid[r].float(), rtol=0, atol=0)
+            timed_rows = min(r, 8) if r == 16 else r
+            valid[r][:, timed_rows:].zero_()
             for n in range(20):
                 dispatch(bool(n % 2))
             samples = {False: [], True: []}
@@ -73,6 +75,11 @@ def measure(path):
                     samples[shared].append(dispatch(shared))
             out[str(r)] = {
                 "bitwise_equal_cases": len(cases),
+                "vocab_per_rank": VOCAB,
+                "active_row_indices": cases,
+                "timed_valid_rows": timed_rows,
+                "warmup_per_arm": 10,
+                "repeats_per_arm": 80,
                 "explicit_readback_median_us": statistics.median(samples[False]),
                 "shared_output_median_us": statistics.median(samples[True]),
                 "explicit_readback_us": samples[False],
@@ -84,4 +91,6 @@ def measure(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    measure(parser.parse_args().output)
+    parser.add_argument("--rows", nargs="+", type=int, choices=(16, 32, 64), default=(32, 64))
+    args = parser.parse_args()
+    measure(args.output, args.rows)

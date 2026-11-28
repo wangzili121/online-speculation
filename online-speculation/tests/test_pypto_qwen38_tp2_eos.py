@@ -9,6 +9,7 @@ import torch
 
 pytest.importorskip("serving.runtime")
 from blockspec.pypto_qwen38.oneserving_tp2 import OrthrusTP2Runner, check_sampled_chunk, served_prefix
+from serving.runtime import TensorParallelRunner, TP_VOCAB
 from blockspec.pypto_qwen38.oneserving_tp2_online import TP2Online
 
 
@@ -68,6 +69,49 @@ def test_sampling_does_not_read_target_rows_after_an_accepted_eos():
                                  torch.Generator().manual_seed(743), stop_tokens={12})
     assert result == ([12], 1, 1, True)
     assert reads == [0]
+
+
+@pytest.mark.parametrize("can_reject,stochastic,corrupt", [
+    (True, False, False), (True, False, True), (True, True, False), (False, False, False),
+])
+def test_verifier_decision_route_preserves_native_output_and_versions(monkeypatch, can_reject, stochastic, corrupt):
+    runner = object.__new__(OrthrusTP2Runner)
+    runner._verify_host_packet = torch.empty(2 * 16 * 16)
+    runner.spec_stats = Counter()
+    runner.calls = 9
+    key = ("target", 4, 16)
+    outputs = (object(), object(), object())
+    monkeypatch.setattr(TensorParallelRunner, "_scratch", lambda *_: ({}, outputs))
+
+    def execute(kind, slots, chunks, positions, snapshot_mode):
+        _, scratch = runner._scratch(kind, 4, 16)
+        assert scratch[:2] == outputs[:2] and snapshot_mode == int(can_reject)
+        if can_reject and not stochastic:
+            packet = scratch[2]
+            assert packet.data_ptr() == runner._verify_host_packet.data_ptr()
+            packet.zero_()
+            packet[:, :, 0] = -1
+            packet[:, 4, 0] = torch.tensor([8, TP_VOCAB + 1])
+            packet[:, 4, 1] = torch.tensor([3, 4])
+            packet[:, 4, 2] = 2 if corrupt else 1
+        else:
+            assert scratch == outputs
+        runner._greedy_result = None
+        runner._last_layout = {"output_key": key, "decision_epoch": 2, "greedy_rows": (4,)}
+        return 4, None
+
+    runner._execute = execute
+    slots = [SimpleNamespace(position=5)]
+    if corrupt:
+        with pytest.raises(ValueError, match="invalid logits"):
+            runner._verify_target(slots, [[5]], can_reject=can_reject, stochastic=stochastic)
+        assert "invalid logits" in runner._terminal_device_error
+        assert runner._greedy_result is None
+    else:
+        assert runner._verify_target(slots, [[5]], can_reject=can_reject, stochastic=stochastic) == 4
+        assert runner._greedy_result == (
+            ((9, key, 2), {4: TP_VOCAB + 1}) if can_reject and not stochastic else None)
+    assert runner._scratch("target", 4, 16)[1] == outputs
 
 
 @pytest.mark.parametrize("stochastic", [False, True])

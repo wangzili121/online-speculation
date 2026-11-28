@@ -11,7 +11,7 @@ import torch
 from torch.nn.functional import pad
 
 from serving.kv_cache import KVCache
-from serving.runtime import BLOCK_SIZE, HIDDEN, TensorParallelRunner, TP_VOCAB, shared
+from serving.runtime import BLOCK_SIZE, HIDDEN, SLOTS, TensorParallelRunner, TP_VOCAB, shared
 from serving.weight import TP_BANK_SPECS, TextWeights
 
 from ..sampling import SamplingConfig, draw, probabilities, residual
@@ -200,6 +200,8 @@ def served_prefix(request, previous_count, emitted):
 
 class OrthrusTP2Runner(TensorParallelRunner):
     verify_chunk_size = VERIFY_ROWS
+    _verify_host_active = False
+    _verify_host_packet = None
 
     def __init__(self, config, head_directory, *, output_candidates=31, group_layers=GROUP_LAYERS,
                  attention_backend="paged", draft_batch_size=1, online=None, kv_pages=None, stochastic=False,
@@ -271,7 +273,10 @@ class OrthrusTP2Runner(TensorParallelRunner):
             self._host_slabs.update({f"orthrus_{size}_{name}": shared((2, *shape), dtype)
                                      for name, shape, dtype in draft_inputs(size, config.max_model_len)})
             self._host_slabs[f"orthrus_{size}_decisions"] = shared((2, size * BLOCK, 16), torch.float32)
-        self.spec_stats.update(rounds=0, verify_calls=0, restore_ns=0, draft_batches=0, draft_pair_batches=0)
+        self._verify_host_packet = shared((2 * VERIFY_ROWS * SLOTS * 16,), torch.float32)
+        self._host_slabs["orthrus_verify_decisions"] = self._verify_host_packet
+        self.spec_stats.update(rounds=0, verify_calls=0, restore_ns=0, draft_batches=0, draft_pair_batches=0,
+                               verify_decisions_ns=0)
         if stochastic:
             vocab_host = (2, self.draft_batch_size * BLOCK, TP_VOCAB)
             self._host_slabs["orthrus_sample_logits"] = shared(vocab_host, torch.bfloat16)
@@ -318,6 +323,41 @@ class OrthrusTP2Runner(TensorParallelRunner):
     def _target_decode_row_limit(self):
         # Keep native MTP disabled while authorizing short Orthrus verification calls.
         return VERIFY_ROWS if self.output_candidates else 1
+
+    def _verify_packet_view(self, batch):
+        rows = max(16, VERIFY_ROWS * batch)
+        return self._verify_host_packet[:2 * rows * 16].view(2, rows, 16)
+
+    def _scratch(self, kind, batch, rows):
+        host, output = super()._scratch(kind, batch, rows)
+        if kind == "target" and self._verify_host_active:
+            # Keep the native resident tensors and their lifetime in the scratch bank.
+            output = (*output[:2], self._verify_packet_view(batch))
+        return host, output
+
+    def _verify_target(self, slots, chunks, *, can_reject, stochastic):
+        direct = self._verify_host_packet is not None and can_reject and not stochastic
+        started = time.monotonic_ns()
+        self._verify_host_active = direct
+        try:
+            batch, _ = self._execute("target", slots, chunks, [s.position for s in slots],
+                                     snapshot_mode=int(can_reject))
+        finally:
+            self._verify_host_active = False
+        self.spec_stats["verify_ns"] += time.monotonic_ns() - started
+        if direct:
+            started = time.monotonic_ns()
+            layout = self._last_layout
+            key, epoch = layout["output_key"], layout["decision_epoch"]
+            try:
+                packet = self._verify_packet_view(batch)
+                selected = merge_draft_decisions(packet, layout["greedy_rows"], packet.shape[1])
+            except (ValueError, RuntimeError) as error:
+                self._terminal_device_error = repr(error)
+                raise
+            self._greedy_result = ((self.calls, key, epoch), selected)
+            self.spec_stats["verify_decisions_ns"] += time.monotonic_ns() - started
+        return batch
 
     def compile_draft(self, batch_size=1, *, convolution=None, physical_block_rows=None):
         def meta(shape, dtype):
@@ -640,10 +680,7 @@ class OrthrusTP2Runner(TensorParallelRunner):
             for slot, chunk in zip(batch_slots, chunks, strict=True):
                 self._reserve(slot, slot.position + len(chunk))
             can_reject = any(budgets[i] for i in pending)
-            start = time.monotonic_ns()
-            batch, _ = self._execute("target", batch_slots, chunks, [s.position for s in batch_slots],
-                                     snapshot_mode=int(can_reject))
-            self.spec_stats["verify_ns"] += time.monotonic_ns() - start
+            batch = self._verify_target(batch_slots, chunks, can_reject=can_reject, stochastic=stochastic)
             self.spec_stats["verify_calls"] += 1
             needs_restore = False
             committed = []
