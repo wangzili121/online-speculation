@@ -175,12 +175,14 @@ python "$SCRIPTS/benchmark_dsv41_a3_staging_pool.py" --devices 0,1 --sampled-rea
 | Draft 跨进程缓存 | 复用编译图，含本机 TP、排除加载权重 | 四卡，两个 K32 请求，40 层 draft Attention | 不用／空缓存／重启命中首轮 56.13/55.74/11.63 s，热态约 8 s | 输出和历史逐位一致，8 个入口命中 | [前向重启](validation/dsv41/pypto-draft-jit-restart-910b3.json) |
 | 在线启动 ABI 缓存 | 缓存启动图，切换教师窗口只重编三个入口 | host 及三个模拟器校验，teacher 7→1 | 旧门禁 200.15 s、空缓存 210.65 s、重启 18.84 s，切换窗口 22.97 s | 三组专家模拟误差与基线一致 | [启动门禁](validation/dsv41/pypto-online-abi-cache.json) |
 
-## 1122 独立实现的基线与数值记录
+## 早期独立实现的基线与数值记录
 
 这些行保留了新增算子首次实测的基线，供后续优化按原形状复跑。
 
 | 算子 | 实现或测试形状 | 热态中位耗时 | 数值结果 | 明细 |
 | --- | --- | --- | --- | --- |
+| 早期双向 SWA | 单卡，K32，窗口 128，8 个头、维 512，9 组 anchor 0–8194 | 0.993–1.029 ms 含调度，同口径旧值未记录 | FP32 输出最大绝对差 5.84e-6，LSE 9.54e-7。输出 atol 1e-5、rtol 1.3e-6 | [SWA](validation/dsv41/pypto-swa-910b3.json) |
+| 早期压缩 Attention | 单卡，K32、滑窗 128、8 头×512、Top-512，两压缩率 6 组 anchor 0–1025 | 1.099–1.131 ms 含调度，同口径旧值未记录 | FP32 输出最大绝对差 4.95e-6，LSE 9.54e-7 | [压缩路径](validation/dsv41/pypto-compressed-910b3.json) |
 | QKV 前向 | 同一个 GEMM 执行 Q-A/KV，融合读取 RMSNorm/RoPE。单卡 K8/K16/K32，真实 L0/rank 0 与 L13/rank 3 | 同口径基线未记录 | 最大相对 L2 2.41e-4 | [QKV](validation/dsv41/pypto-1122-packed-qkv-910b3.json) |
 | 压缩 Attention | FP8 SWA＋临时块＋FP4 历史，每 query 16 头共享解包，K8/K16/K32，0–512 选择 | 逐用例驻留数据见原报告 | FP32 最大绝对误差 3.94e-6，LSE 9.54e-7，缓存及元数据逐位一致 | [压缩历史](validation/dsv41/pypto-1122-packed-compressed-910b3.json) |
 | Attention 到 Wo 子层 | 真实 W8A8 初始化 QKV/Wo，K8/K16/K32，SWA/C1A/C2A，L0 和 L13 | 逐用例驻留数据见原报告 | 18 组通过 CANN BF16，最大绝对误差 0.0099051、相对 BF16 L2 0.203%。套用 Wo 单测容差，完整路径有 66 个超差元素，单独 Wo 为 0 | [子层](validation/dsv41/pypto-1122-packed-draft-layer-910b3.json) |
