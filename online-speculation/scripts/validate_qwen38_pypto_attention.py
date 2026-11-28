@@ -63,6 +63,7 @@ def main():
     parser.add_argument("--simulate", action="store_true", help="run functional simulator, not NPU timing")
     parser.add_argument("--repeats", type=int, default=10)
     parser.add_argument("--query-tile", type=int, choices=(8, 16, 32), default=16)
+    parser.add_argument("--physical-block", type=int, choices=(16, 32), default=32)
     parser.add_argument("--context", type=int, choices=(512, 1024), default=512)
     parser.add_argument("--page-size", type=int, choices=(16, 128), default=16)
     parser.add_argument("--q-heads", type=int, choices=(12, 24), default=24)
@@ -88,6 +89,8 @@ def main():
         parser.error("compare-full-history requires backend=paged")
     if args.compare_short_span and (args.backend != "paged" or args.compare_full_history):
         parser.error("compare-short-span requires backend=paged without compare-full-history")
+    if args.physical_block == 16 and (not args.compare_short_span or args.query_tile != 16):
+        parser.error("16 physical rows require compare-short-span and query tile 16")
     if args.context != 512 and (args.backend != "paged" or args.query_tile != 16 or args.tune_paged):
         parser.error("1024 context requires standalone paged backend with query tile 16")
     if args.q_heads % args.kv_heads:
@@ -106,7 +109,8 @@ def main():
     from blockspec.pypto_qwen38.baseline import runtime_identity
     from summarize_qwen38_pypto_profile import summarize
 
-    shape = AttentionShape(query_tile=args.query_tile, context=args.context, page_size=args.page_size,
+    shape = AttentionShape(block_size=args.physical_block, query_tile=args.query_tile,
+                           context=args.context, page_size=args.page_size,
                            q_heads=args.q_heads, kv_heads=args.kv_heads)
     report = dict(passed=False, scope="standalone_paged_draft_attention", npu_execution=False,
                   full_model=False, shape=vars(shape), runtime_log_level="WARNING", cases=[])
@@ -124,8 +128,8 @@ def main():
         report["platform"] = config.platform
         generator = torch.Generator().manual_seed(173)
         rand = lambda dims: (torch.randn(dims, generator=generator) * .5).bfloat16().share_memory_()
-        q, gate = [rand((32, shape.query_width)) for _ in range(2)]
-        k, v = [rand((32, shape.kv_width)) for _ in range(2)]
+        q, gate = [rand((shape.block_size, shape.query_width)) for _ in range(2)]
+        k, v = [rand((shape.block_size, shape.kv_width)) for _ in range(2)]
         physical_pages = shape.context // shape.page_size + 3
         logical_pages = shape.context // shape.page_size
         kp, vp = [rand((2, shape.kv_heads, physical_pages, shape.page_size, shape.head_dim)) for _ in range(2)]
@@ -146,7 +150,8 @@ def main():
         for backend in backends:
             print(f"compiling Attention {backend}", flush=True)
             tile = 32 if backend == "paged32" else args.query_tile
-            candidate_shape = AttentionShape(query_tile=tile, context=shape.context, page_size=shape.page_size,
+            candidate_shape = AttentionShape(block_size=shape.block_size, query_tile=tile,
+                                             context=shape.context, page_size=shape.page_size,
                                              q_heads=shape.q_heads, kv_heads=shape.kv_heads)
             configurations[backend] = dict(query_tile=tile)
             capacity = None
@@ -157,7 +162,7 @@ def main():
                                             capacity=capacity,
                                             skip_full_history_zero=backend == "paged_full_history") if backend.startswith("paged") else
                        make_attention(shape, backend=backend, physical_pages=kp.shape[2], pool_layers=2))
-            programs[backend] = factory[1].compile(*tensors, 0, 32, 0, config=config)
+            programs[backend] = factory[1].compile(*tensors, 0, shape.block_size, 0, config=config)
         report["compiled"] = True
         report["artifact_directories"] = {name: str(program.output_dir) for name, program in programs.items()}
         if args.assemble_only:
@@ -186,7 +191,9 @@ def main():
         if args.compare_full_history:
             cases += ((128, 8), (255, 8), (256, 8), (384, 8), (504, 8))
         if args.compare_short_span:
-            cases = ((0, 8), (0, 32), (15, 8), (16, 8), (31, 32), (32, 32), (55, 8), (56, 8), (62, 2))
+            whole = shape.block_size
+            cases = ((0, 8), (0, whole), (15, 8), (16, 8), (63 - whole, whole), (64 - whole, whole),
+                     (55, 8), (56, 8), (62, 2))
         report["measurement"] = dict(warmup_per_case=5, repeats_per_case=args.repeats,
                                      profile_repeats=args.profile_repeats if args.profile else 0,
                                      seed=173, dtype="BF16 Q/K/V/gate, FP32 bias and softmax",

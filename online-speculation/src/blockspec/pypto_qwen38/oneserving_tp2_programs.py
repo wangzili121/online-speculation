@@ -34,15 +34,16 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS, attention_backe
     import pypto.language as pl
     import pypto.language.distributed as pld
     from serving.model import (
-        delta_gate, delta_normalize, embed, ffn_gate_up_nz_m32, ffn_gate_up_nz_m64,
-        linear_bf16_m32, linear_bf16_m64, linear_partial_m32, linear_partial_m64,
+        delta_gate, delta_normalize, embed, ffn_gate_up_nz_m16, ffn_gate_up_nz_m32, ffn_gate_up_nz_m64,
+        linear_bf16_m16, linear_bf16_m32, linear_bf16_m64,
+        linear_partial_m16, linear_partial_m32, linear_partial_m64,
         packed_greedy_fwd, prepare_heads,
         residual_add, rms_norm, tp_finish, tp_sum,
     )
 
-    projection = linear_bf16_m64 if rows_per_dispatch == 64 else linear_bf16_m32
-    row_projection = linear_partial_m64 if rows_per_dispatch == 64 else linear_partial_m32
-    mlp_gate_up = ffn_gate_up_nz_m64 if rows_per_dispatch == 64 else ffn_gate_up_nz_m32
+    projection = {16: linear_bf16_m16, 32: linear_bf16_m32, 64: linear_bf16_m64}[rows_per_dispatch]
+    row_projection = {16: linear_partial_m16, 32: linear_partial_m32, 64: linear_partial_m64}[rows_per_dispatch]
+    mlp_gate_up = {16: ffn_gate_up_nz_m16, 32: ffn_gate_up_nz_m32, 64: ffn_gate_up_nz_m64}[rows_per_dispatch]
     pack_hidden = make_pack(batch_size, physical_block_rows, 5120)
     pack_rope = make_pack(batch_size, physical_block_rows, 64)
     expand_hidden = make_expand(batch_size, physical_block_rows, 5120)

@@ -9,7 +9,8 @@ from statistics import median
 COLUMNS = (
     "report", "kernel", "case", "variant", "shape", "dtype", "runtime", "warmup",
     "resident_median_us", "resident_repeats", "device_window_median_us", "device_repeats",
-    "native_max_abs", "torch_max_abs", "torch_relative_l2", "pair_max_abs", "bitwise", "readonly",
+    "native_max_abs", "torch_max_abs", "torch_relative_l2", "state_max_abs", "pair_max_abs", "bitwise", "readonly",
+    "status", "error",
 )
 
 
@@ -30,6 +31,11 @@ def records(path):
     base = {"report": path.as_posix(), "runtime": as_json(runtime) if runtime else "",
             "warmup": report.get("measurement", {}).get("warmup_per_case", "")}
     scope = report.get("scope", "")
+    if not report.get("passed", True) and not report.get("cases"):
+        settings = report.get("shape", {key: report[key] for key in ("value_tile", "inputs") if key in report})
+        yield dict(base, kernel=scope, variant=path.stem, shape=as_json(settings), status="failed",
+                   error=report.get("error", ""))
+        return
     if scope == "standalone_paged_draft_attention":
         settings = report.get("measurement", {})
         dtype = settings.get("dtype", "BF16 Q/K/V/gate, FP32 bias")
@@ -47,14 +53,30 @@ def records(path):
                            resident_repeats=len(case.get("resident_dispatch_samples_seconds", [])))
             add_profile(row, case)
             yield row
-    elif scope == "standalone_head_projection_and_input_norm":
+    elif scope in ("standalone_head_projection_and_input_norm", "gdn_auxiliary_only"):
         for case in report["cases"]:
+            error = case["max_abs"]
+            if isinstance(error, list):
+                error = max(error)
             row = dict(base, kernel=case["component"], case=case["case"], variant=case["backend"],
                        shape=as_json({"physical_rows": 32}), dtype="BF16 activation",
-                       warmup=5, native_max_abs=case["native_max_abs"], torch_max_abs=case["max_abs"],
-                       torch_relative_l2=case["relative_l2"], bitwise=case["native_byte_exact"],
+                       warmup=5 if scope == "standalone_head_projection_and_input_norm" else "",
+                       native_max_abs=case.get("native_max_abs"), torch_max_abs=error,
+                       torch_relative_l2=case.get("relative_l2"), bitwise=case.get("native_byte_exact"),
                        readonly=case["inputs_byte_exact"], resident_median_us=case["wall_median_seconds"] * 1e6,
                        resident_repeats=len(case.get("wall_samples_seconds", [])))
+            add_profile(row, case)
+            yield row
+    elif scope == "gdn_recurrence_only":
+        for i, case in enumerate(report["cases"]):
+            shape = dict(physical_rows=32, heads=48, head_dim=128, value_tile=report["value_tile"],
+                         width=case["width"], nonzero_history=case["nonzero_history"],
+                         input_layout=report.get("inputs", ""))
+            row = dict(base, kernel="GDN recurrence", case=i, variant=case["backend"], shape=as_json(shape),
+                       dtype="BF16 output, FP32 state", torch_max_abs=case["output_max_abs"],
+                       state_max_abs=case["state_max_abs"], readonly=case.get("inputs_byte_exact"),
+                       resident_median_us=case["resident_dispatch_median_seconds"] * 1e6,
+                       resident_repeats=len(case.get("resident_dispatch_samples_seconds", [])))
             add_profile(row, case)
             yield row
     elif "physical_block_rows" in report:
@@ -72,6 +94,20 @@ def records(path):
                                torch_relative_l2=case.get("CPU_relative_L2") if variant == "valid" else None,
                                bitwise=case.get("clear_bitwise" if variant == "clear" else "active_prefix_bitwise"),
                                readonly=report.get("history_bitwise_unchanged"))
+    elif scope == "single NPU with TP2-local Qwen3.8 draft projections":
+        for name, case in report["cases"].items():
+            for rows in case["compute_rows"]:
+                r = str(rows)
+                shape = as_json(dict(compute_rows=rows, input_channels=case["input_channels"],
+                                     output_channels=case["output_channels"],
+                                     precision_checked_rows=case["precision_checked_rows"]))
+                yield dict(base, kernel=name, variant=f"M{rows}", shape=shape,
+                           dtype=f'{case["input_dtype"]} → {case["output_dtype"]}', warmup=report["warmup"],
+                           resident_median_us=case["resident_median_us"][r], resident_repeats=report["repeats"],
+                           device_window_median_us=case["device_window_median_us"][r],
+                           device_repeats=report["profile_repeats"], torch_max_abs=case["torch_max_abs"][r],
+                           pair_max_abs=case["pair_max_abs"], bitwise=case["pair_max_abs"] == 0,
+                           readonly=case["weights_bitwise_unchanged"])
     else:
         raise ValueError(f"Unrecognized kernel report: {path}")
 

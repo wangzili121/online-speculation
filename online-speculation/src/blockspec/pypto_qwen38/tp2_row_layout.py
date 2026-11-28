@@ -1,4 +1,4 @@
-"""压紧双请求的计算行，保留每请求 32 行的输入、输出及训练接口。"""
+"""压紧 draft 计算行，保留每请求 32 行的输入、输出及训练接口。"""
 
 
 def row_geometry(batch_size, physical_rows):
@@ -6,8 +6,6 @@ def row_geometry(batch_size, physical_rows):
         raise ValueError("one or two draft blocks required")
     if type(physical_rows) is not int or physical_rows not in (16, 32):
         raise ValueError("physical draft rows must be 16 or 32")
-    if physical_rows == 16 and batch_size != 2:
-        raise ValueError("16-row layout requires a paired draft")
     return 32 * batch_size, physical_rows * batch_size
 
 

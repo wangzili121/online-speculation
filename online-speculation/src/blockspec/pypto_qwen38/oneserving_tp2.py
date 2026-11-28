@@ -207,7 +207,7 @@ class OrthrusTP2Runner(TensorParallelRunner):
                  attention_backend="paged", draft_batch_size=1, online=None, kv_pages=None, stochastic=False,
                  lazy_sampling=False, ring_heap_min_mib=256, verify_chunk_size=VERIFY_ROWS, on_cache_event=None,
                  draft_convolution="sequential", audit_convolution=False, draft_width=BLOCK,
-                 gdn_valid_rows=False, compact_paired_rows=False, audit_row_layout=False):
+                 gdn_valid_rows=False, compact_paired_rows=False, compact_single_rows=False, audit_row_layout=False):
         if (config.speculative_tokens or config.prefix_cache or config.max_model_len not in CONTEXTS
                 or config.long_prefill_token_threshold != VERIFY_ROWS
                 or config.max_num_batched_tokens < config.max_num_seqs * VERIFY_ROWS):
@@ -226,6 +226,10 @@ class OrthrusTP2Runner(TensorParallelRunner):
                 and (draft_batch_size != 2 or draft_width > 16)):
             raise ValueError("compact paired rows require batch two and a logical width <= 16")
         self.compact_paired_rows = compact_paired_rows
+        if (type(compact_single_rows) is not bool or compact_single_rows
+                and (draft_width > 16 or attention_backend != "paged")):
+            raise ValueError("compact single rows require paged Attention and a logical width <= 16")
+        self.compact_single_rows = compact_single_rows
         if (type(audit_row_layout) is not bool or audit_row_layout
                 and (not compact_paired_rows or audit_convolution)):
             raise ValueError("row-layout audit requires compact pairs and a separate convolution audit")
@@ -370,8 +374,8 @@ class OrthrusTP2Runner(TensorParallelRunner):
         banks[DECAY_BANK] = meta(TP_BANK_SPECS[DECAY_BANK][1], torch.float32)
         suffix = [meta(shape, dtype) for shape, dtype in SHAPES]
         state = [meta(shape, dtype) for shape, dtype in self.state_specs[:4]]
-        physical_rows = (16 if getattr(self, "compact_paired_rows", False) and batch_size == 2 else BLOCK
-                         ) if physical_block_rows is None else physical_block_rows
+        compact = self.compact_single_rows if batch_size == 1 else self.compact_paired_rows
+        physical_rows = (16 if compact else BLOCK) if physical_block_rows is None else physical_block_rows
         draft = make_draft_program(pool_pages=self.pool_blocks, group_layers=self.group_layers,
                                    attention_backend=self.attention_backend, batch_size=batch_size,
                                    compact_tp=self.draft_batch_size == 2,

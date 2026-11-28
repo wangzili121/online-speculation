@@ -298,6 +298,8 @@ def main(*, guard=None):
                    help="diagnostic scheduler admission trace; excluded from throughput qualification")
     p.add_argument("--compact-paired-rows", action="store_true",
                    help="pack paired draft computation into 16 rows per request; storage stays K32")
+    p.add_argument("--compact-single-rows", action="store_true",
+                   help="use 16 compute rows for single drafts of logical width at most 16")
     p.add_argument("--audit-row-layout", action="store_true",
                    help="diagnostic paired logits comparison against padded32; excluded from performance")
     p.add_argument("--compile-only", action="store_true")
@@ -398,6 +400,7 @@ def main(*, guard=None):
                                               output_candidates=args.candidates, draft_width=args.draft_width,
                                               gdn_valid_rows=args.gdn_valid_rows,
                                               compact_paired_rows=args.compact_paired_rows,
+                                              compact_single_rows=args.compact_single_rows,
                                               audit_row_layout=args.audit_row_layout,
                                               online=trainer, kv_pages=args.kv_pages,
                                               stochastic=bool(args.temperature), lazy_sampling=args.lazy_sampling,
@@ -438,6 +441,7 @@ def main(*, guard=None):
                                       "alternating_within_pair" if args.interleaved else None),
                    stream_window=args.stream_window, execution_max_num_seqs=2,
                    paired_physical_rows=16 if args.compact_paired_rows else 32,
+                   single_physical_rows=16 if args.compact_single_rows else 32,
                    primary_metric="continuous_online_vs_target_only_AR",
                    warmup_updates=args.warmup_updates,
                    warm_update_stride=args.warm_update_stride, warm_update_steps=args.warm_update_steps,

@@ -10,12 +10,13 @@ from blockspec.pypto_qwen38.attention import AttentionShape, attention_golden
 from blockspec.pypto_qwen38.tp2_row_layout import row_geometry
 
 
-@pytest.mark.parametrize("batch,rows,expected", [(1, 32, (32, 32)), (2, 32, (64, 64)), (2, 16, (64, 32))])
+@pytest.mark.parametrize("batch,rows,expected",
+                         [(1, 32, (32, 32)), (1, 16, (32, 16)), (2, 32, (64, 64)), (2, 16, (64, 32))])
 def test_storage_contract_and_computation_are_distinct(batch, rows, expected):
     assert row_geometry(batch, rows) == expected
 
 
-@pytest.mark.parametrize("batch,rows", [(0, 32), (3, 32), (True, 32), (2, True), (2, 8), (1, 16)])
+@pytest.mark.parametrize("batch,rows", [(0, 32), (3, 32), (True, 32), (2, True), (2, 8), (1, 8)])
 def test_unsupported_layouts_fail_without_importing_pypto(batch, rows):
     with pytest.raises(ValueError):
         row_geometry(batch, rows)
@@ -29,6 +30,14 @@ def test_runner_rejects_incompatible_layout_before_loading_any_weights(flag, wid
     with pytest.raises(ValueError, match="compact paired rows"):
         OrthrusTP2Runner(config, "nonexistent-head", draft_width=width, output_candidates=width-1,
                          draft_batch_size=batch, compact_paired_rows=flag)
+
+
+def test_runner_rejects_single_compact_rows_for_wide_blocks():
+    from blockspec.pypto_qwen38.oneserving_tp2 import OrthrusTP2Runner
+    config = SimpleNamespace(speculative_tokens=0, prefix_cache=False, max_model_len=512,
+        long_prefill_token_threshold=4, max_num_batched_tokens=128, max_num_seqs=2)
+    with pytest.raises(ValueError, match="compact single rows"):
+        OrthrusTP2Runner(config, "nonexistent-head", compact_single_rows=True)
 
 
 @pytest.mark.parametrize("past,width", [(0, 8), (127, 8), (496, 16)])
