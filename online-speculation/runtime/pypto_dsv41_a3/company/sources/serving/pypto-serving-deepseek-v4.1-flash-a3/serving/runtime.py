@@ -190,17 +190,30 @@ def open_session(settings, *, prepare_only=False):
     weights = ResidentWeights(checkpoint)
     engram = HostEngram(checkpoint, tokenizer)
     memory = SimpleNamespace(phase="prepare", sample=lambda: None)
+    graph_options = {}
+    if extra_program_dirs:
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.resident import ResidentDraft, make_draft_input_images
+
+        image_shape = geometry.block, geometry.buckets[0]
+        inputs = make_draft_input_images(*image_shape)
+        capture = make_draft_input_images(*image_shape) if geometry.last_layers else None
+        # Allocate the shared mappings before the distributed worker starts.
+        graph_options["inherited_host_tensors"] = [staging.images for staging in (inputs, capture)
+                                                   if staging is not None]
     with open_resident_graphs(
         options, list(settings.devices), weights, engram, memory, metadata,
         prefill_slab_rows=prefill["moe_slab_rows"], extra_program_dirs=extra_program_dirs,
+        **graph_options,
     ) as graphs:
         session = NativeSession(graphs, tokenizer, eos_id, settings, metadata)
         if extra_program_dirs:
-            from models.deepseek_v4_1_flash_a3.orthrus_draft.resident import ResidentDraft
             from models.deepseek_v4_1_flash_a3.packed import PackedSession
             from .orthrus import SpeculativeSession
 
-            draft = ResidentDraft(graphs, graphs.extra_programs[0], geometry, settings.orthrus_head, head)
+            draft = ResidentDraft(
+                graphs, graphs.extra_programs[0], geometry, settings.orthrus_head, head,
+                inputs=inputs, capture_inputs=capture,
+            )
             packed = PackedSession(graphs, 1, settings.context, (prefill_capacity, 16))
             learner = None
             if online_paths:
