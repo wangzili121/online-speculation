@@ -1,0 +1,200 @@
+# Orthrus-DSV4.1 PyPTO 优化台账
+
+范围包括 Draft、Verify、前缀提交、在线反向与更新，以及相应的 Serving 调度。A3 1127 对接版和早期 resident／1122 路径分别记录。跨版本的耗时需要按同一条件配对复测。
+
+每次新增一行，填写版本或源码指纹、设备与工具链、形状和有效工作量、历史长度与页配置、精度参考与门槛、预热与采样数、基线和候选时间、是否采用及原始报告。默认时间为中位数，设备窗口、同步调用、传输、冷启动分别标明。旧资料缺项记为「未记录」。局部计时不能相加推算整模吞吐。K 含 anchor。
+
+## A3 1127 驻留路径
+
+| 算子或阶段 | 版本与改动 | 配置与样本 | 配对耗时 | 精度或状态检查 | 原始报告 |
+| --- | --- | --- | --- | --- | --- |
+| Draft、Verify、验收调度原型 | 全词表回读 → 紧凑结果 → 一次设备调度 | 单卡 L2，K8，FP32 词表 129280，接受 0/3/7，9 热身 +120 轮 | 同步墙钟 64.674 → 35.124 → 17.790 ms，回传 7,757,280 → 288 → 64 B | 输出 token 和接受长度精确一致，6 个 NaN/Inf 用例拒绝 | [L2](validation/dsv41/pypto-a3-schedule-l2.json) |
+| Draft、Verify、验收调度原型 | 同上，Lib c2396a5，实验仓 f98f8e5 | 四卡 L3，同 logits、K8 和样本数 | 墙钟 85.479 → 39.344 → 19.904 ms，P95 135.150 → 88.005 → 44.100 ms | 四 rank 均通过 0/3/7 接受分支，6 个非有限值用例通过 | [L3](validation/dsv41/pypto-a3-schedule-l3.json) |
+| C2A 提交原型 | 备份、还原、重放 → 暂存压缩尾槽＋独立设备提交 | 单卡、真实 W8A8 第 2 层，K8/K16，anchor 31/32/127/253/255。计时 K8、anchor 31、提交 1 行，3+30 | 含宿主提交 37.245 → 34.789 ms | 5 组 ring、FP4、scale 和续跑解码逐位一致 | [提交原型](validation/dsv41/pypto-a3-c2a-commit.json) |
+| C2A 直接保留前缀 | Lib 23d8520，32 行环保存前驱，省掉拒绝后的基模重放 | 单卡第 2 层，K8/K16，同上 5 个 anchor 共 29 组。计时 K8、anchor 31、提交 1 行，3+30 | 含宿主提交 35.312 → 16.663 ms。独立基线 | FP4、scale、ring 前驱和后续输出逐位一致 | [直接保留](validation/dsv41/pypto-a3-prefix-c2a.json) |
+| Draft SWA/C1A/C2A 历史可见性 | 缩小冻结块到 K8 | 单卡，anchor 257/513/1027，改写未提交尾部 | 未记录 | SWA 和两类 Indexer 不受尾部改写影响。SWA 对 Torch 输出最大绝对误差 2.08e-6，LSE 4.77e-7 | [K8](validation/dsv41/pypto-a3-k8-cache-visibility.json) |
+| Draft 输入布局 | Lib 6d7dd1e，上传两行 embedding 与必要的 Engram 行，设备展开 | 单卡、真实 checkpoint，K8/K16/K32，312 组哈希。仅计每 rank 两个字段的上传 | K8 0.358→0.271、K16 0.374→0.265、K32 0.460→0.272 ms | 哈希、展开和主机准备逐位一致。K16 1,703,936→143,360 B | [紧凑输入](validation/dsv41/pypto-a3-compact-draft-seed.json) |
+| Greedy 有限性标志 | 在设备写 ID 与整行有限性标志 | 单卡 FP32 16×129280，5+30 | 阻塞调用 17.179→17.180 ms | 并列取最早与 NaN/+Inf/−Inf 检查通过 | [紧凑采样](validation/dsv41/pypto-a3-prefix-sampler.json) |
+| Greedy 向量归约 | Lib 753bc0c，替代逐 tile 排序，屏蔽无效行，词表 tile 1280 | 单卡 FP32 16×129280，有效行 0/1/8/16，5+100 | 设备窗口按有效行 308.10→41.98、307.77→78.75、307.75→80.55、307.84→81.32 μs。阻塞调用 16.52–16.74 ms | ID 与 Torch 一致。跨 tile/同 lane 并列、FP32 极值、正负零、非有限值通过 | [向量采样](validation/dsv41/pypto-a3-active-greedy.json) |
+| Prefill／回退 Decode 回读 | Lib 5633e3f、Serving d90c23d，只取采样记录 | 单卡、1 行 FP32 词表 129280，Torch 单线程，5+100，输入驻留 | D2H＋主机检查 3.034→0.320 ms，517,120→32 B | greedy ID 一致，教师保留全词表 | [回读](validation/dsv41/pypto-a3-greedy-readback.json) |
+| 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
+| 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
+
+## 2026-11-28 分块和驻留缓冲实测
+
+111 的 Ascend 910B3，CANN 9.0.0、driver 25.5.1、PyPTO 2e31e0c、Simpler a5349f4、PTOAS 0.78、PTO ISA 45435c0。各组预热 5 次，计时 100 次，轮换各实现的执行顺序。工具链与当前 Serving 的生产 pin 分别记录。
+
+### Greedy 词表分块
+
+Lib 5633e3f 的 tile 1280 对比 2560 和 5120。输入 FP32 16×129280，按实际活跃行计时。两种大 tile 都从尾部回移最后一个载入窗口，使读出的范围完全落在词表内。选用 5120，提交为 012554f。两种可编译的候选均和 Torch greedy ID、有限值标志精确相同。试验包含跨 tile 并列、同 lane 并列、FP32 极值、有符号零和非连续掩码中的 NaN/+Inf/−Inf。
+
+| 活跃 logits 行 | 1280 设备 μs | 2560 设备 μs | 5120 设备 μs | 1280 阻塞 ms | 2560 阻塞 ms | 5120 阻塞 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 41.80 | 41.56 | 41.90 | 20.875 | 20.887 | 20.902 |
+| 1 | 78.57 | 66.19 | 61.00 | 20.788 | 20.821 | 20.833 |
+| 7 | 79.93 | 67.73 | 62.54 | 20.822 | 20.819 | 20.832 |
+| 8 | 80.00 | 68.21 | 62.49 | 20.796 | 20.781 | 20.790 |
+| 16 | 81.38 | 69.45 | 64.40 | 20.776 | 20.756 | 20.792 |
+
+| 未采用的配置 | 结果 |
+| --- | --- |
+| 3232 词表 tile、4 个归约行 | PTOAS 拒绝 16 B 的列主布局，要求 32 B 对齐。未上设备 |
+| 6464 词表 tile、8 个归约行 | 向量缓冲需 207,744 B，超过 188,416 B。未上设备 |
+
+[逐轮样本、输入和源码 SHA256](validation/dsv41/pypto-a3-greedy-tile-sweep.json)
+
+使用最终 Lib 的两卡 L3 合成 logits 回放也通过。K8，接受 0/3/7，3 次预热、9 次检查样本，覆盖 Draft 或 Verify 的 6 个非有限值用例。[L3 回归](validation/dsv41/pypto-a3-tile5120-l3-correctness.json)
+
+### Draft 驻留上传
+
+基线是 Lib 5633e3f，采用 Lib 6be1aa9 与 Serving f9be762。父进程在创建 L3 worker 前注册普通 Draft 和在线采集使用的共享输入镜像。该方法沿用每轮线程池。对照计时从提交逐 rank 搬运到全部副本完成，编译、设备图执行和回读校验均在窗口外。实际镜像包括 embedding、Engram、RoPE、滑窗、C1A/C2A 页表与采样控制。每轮对每个参与 rank 回读整个镜像，逐字节相同。
+
+| 实卡 / 配置 | K | 历史容量 | 每 rank B | 临时缓冲＋每轮线程池 ms | 临时缓冲＋复用池 ms | 注册镜像＋每轮线程池 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| L3 四卡 | 8 | 512 | 157184 | 4.094 | 3.304 | 未测 |
+| L3 四卡 | 8 | 16384 | 157184 | 4.189 | 3.314 | 未测 |
+| L3 四卡 | 16 | 512 | 157184 | 4.205 | 3.620 | 未测 |
+| L3 四卡 | 16 | 16384 | 157184 | 3.982 | 3.929 | 未测 |
+| L3 四卡 | 32 | 512 | 165376 | 4.264 | 4.588 | 未测 |
+| L3 四卡 | 32 | 16384 | 165376 | 4.240 | 3.788 | 未测 |
+| L3 两卡 | 8 | 512 | 157184 | 2.433 | 1.917 | 1.084 |
+| L3 两卡 | 8 | 16384 | 157184 | 2.373 | 2.260 | 1.066 |
+| L3 两卡 | 16 | 512 | 157184 | 2.491 | 2.087 | 1.105 |
+| L3 两卡 | 16 | 16384 | 157184 | 2.361 | 2.031 | 1.070 |
+| L3 两卡 | 32 | 512 | 165376 | 2.320 | 1.811 | 1.022 |
+| L3 两卡 | 32 | 16384 | 165376 | 2.238 | 1.776 | 1.005 |
+
+单独复用线程池在四卡 K32／容量 512 出现退化，保留为试验记录。[四卡线程池](validation/dsv41/pypto-a3-draft-upload-pool-tp4.json) · [两卡注册镜像](validation/dsv41/pypto-a3-draft-upload-registered-l3-2card.json)
+
+### Draft／Verify 采样记录回读
+
+Lib 6be1aa9 复用一块预注册的宿主缓冲。每个 owner 顺序读取同一块缓冲并转出 token ID。对照使用两张 910B3 的 L3 worker，从 D2H 到主机提取结果计时，两个 owner 用不同数据验证覆盖次序。1、7、8、16 行的 token 和标记数据全量一致。
+
+| owner 数 | 行/owner | B/owner | 临时缓冲 ms | 注册缓冲 ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 32 | 0.836 | 0.227 |
+| 2 | 1 | 32 | 1.691 | 0.420 |
+| 1 | 7 | 224 | 0.836 | 0.233 |
+| 2 | 7 | 224 | 1.855 | 0.437 |
+| 1 | 8 | 256 | 0.882 | 0.225 |
+| 2 | 8 | 256 | 1.812 | 0.417 |
+| 1 | 16 | 512 | 0.873 | 0.226 |
+| 2 | 16 | 512 | 1.762 | 0.431 |
+
+[逐轮回读样本](validation/dsv41/pypto-a3-sampled-readback-registered-l3-2card.json)
+
+### 复跑
+
+在配套 A3 环境运行，设备按分配替换。输出使用新的文件名。
+
+```bash
+export PYTHONPATH="$LIB_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+SCRIPTS=online-speculation/scripts
+KERNEL=models/deepseek_v4_1_flash_a3/lm_head.py
+git -C "$LIB_ROOT" show 5633e3f:"$KERNEL" > "$RESULTS/lm-head-1280.py"
+sed 's/GREEDY_VOCAB_TILE = 5120/GREEDY_VOCAB_TILE = 2560/' \
+  "$LIB_ROOT/$KERNEL" > "$RESULTS/lm-head-2560.py"
+SIMPLER_DEVICE_STRACE_ENABLE=1 python "$SCRIPTS/benchmark_dsv41_a3_greedy_sampler.py" \
+  --baseline "$RESULTS/lm-head-1280.py" --masked-baseline \
+  --variant "tile2560=$RESULTS/lm-head-2560.py" --device 0 \
+  --output "$RESULTS/greedy-sweep.json" --trace-log "$RESULTS/greedy-sweep.log" \
+  > "$RESULTS/greedy-sweep.log" 2>&1
+python "$SCRIPTS/benchmark_dsv41_a3_staging_pool.py" --devices 0,1 --registered-images \
+  --output "$RESULTS/upload.json"
+python "$SCRIPTS/benchmark_dsv41_a3_staging_pool.py" --devices 0,1 --sampled-readback \
+  --output "$RESULTS/readback.json"
+```
+
+## 早期 resident 与 1122 前向、Verify 和 Serving
+
+| 算子或阶段 | 改动 | 配置与样本 | 配对耗时或流量 | 精度或状态检查 | 原始报告 |
+| --- | --- | --- | --- | --- | --- |
+| SWA＋压缩 Attention | 两次提交合并为一次 | 910B3 单卡，K32，16 本地头，anchor 31/129/257/1025，压缩率 1/2，5+50 对 | 单层同步 1.969–2.142→1.240–1.300 ms | 输出与 LSE 逐位一致 | [五组明细](validation/dsv41/pypto-joined-attention-910b3.json) |
+| Draft 40 层使用合并 Attention | 333→257 次派发 | 单卡单 rank，K32，两个请求，anchor 257/129。原报告标注合成 head 与历史 | 历史文档记录三组交替中位数 956→853 ms，含回读和核对。未保存原计时样本 | 输出、交替重放及历史缓存逐位一致 | [集成检查](validation/dsv41/pypto-joined-attention-910b3.json) · [历史文档](ORTHRUS_DSV41_PYPTO.md) |
+| SWA 控制与缓冲 | 省填零、跨层复用 mask 和页段、Indexer 完整覆写 | 单卡 K32 40 层。填零按历史 2049 的 1/2/4 请求。页段按 31/2049。Indexer 按 31/2049/8193/16351 | 含回读和核对。填零 501/910/1610→422/703/1248 ms，SWA 822→788 ms，Indexer 1353→1298 ms | 输出、KV 与交替重放逐位一致 | [历史记录](ORTHRUS_DSV41_PYPTO.md) |
+| Wo-B 打包与 TP ReduceScatter | BF16 打包和转 FP32 融合 | 四卡 TP4，隐藏 5120，容量 128，有效 32/64/96/128，20 次 | 打包＋归约＋回写 12.34–12.93→7.31–7.89 ms | 回写逐位一致，40 层 W8A8 初始化 head 的归约对 FP32 误差 5.96e-8，历史不变 | [FP32 打包](validation/dsv41/pypto-draft-fp32-pack-910b3.json) |
+| Draft 紧凑 TP 包 | 按实占行选择 16/32 行，融合还原与补零 | 四卡 TP4，容量 128，有效 0/32/64/96/128，隐藏 5120，15 次 | 打包＋归约＋回写按有效行 7.44→6.61、10.53→10.07、9.88→9.29、11.14→10.58、12.05→11.32 ms，每 rank 10→1.25/2.50 MiB | BF16 回写逐位一致，40 层真实初始化 head 的历史未改写 | [紧凑 TP](validation/dsv41/pypto-draft-compact-reduce-910b3.json) |
+| Draft KV RMSNorm＋RoPE | 一次融合试验，未采用 | 四卡 K32 两请求，40 层同进程。另验 K8/K16 和 last-1 | 40 层同步 1.99→2.06 s | 40 层及 last-1 的 36 个梯度或边界张量逐位一致 | [融合试验](validation/dsv41/pypto-draft-kv-norm-rope-trial-910b3.json) |
+| Draft Attention | FP8 滑窗解包＋双向 Attention 一次启动 | 单卡，K8/K16/K32，anchor 129，25 对 | 驻留阻塞 36.50/36.59/37.37→18.50/18.57/18.70 ms | 输出/LSE 逐元素相同，FP32 参考最大绝对差 3.40e-6 | [1122 SWA](validation/dsv41/pypto-1122-packed-attention-910b3.json) |
+| Draft Indexer＋压缩 Attention | 复用设备 Top-K 并融合提交 | 单卡 15 组 K8/K16/K32，FP4 Top-512。另验 K8 及 8K/16K 历史 | 15 组驻留调用 36.45→18.60 ms，长历史耗时未记录 | 输出与 Top-K 逐位一致。FP64 最大误差 1.32e-5，长历史 1.64e-6 | [复跑入口](ORTHRUS_DSV41_PYPTO.md) |
+| Draft 解包历史 | 按索引组保留 BF16 KV 供 Reuse 层使用 | 单卡 7 层，K16/K32，切换 Top-K 组与压缩源，K16 整图暂存 64 MiB/卡 | 设备窗口 K16 0.552→0.501 ms，K32 0.944→0.845 ms | 输出与 LSE 逐位一致 | [1122 原生调度](ORTHRUS_DSV41_PYPTO_CLUSTER.md) |
+| Draft 块宽 | K32 与 K16，工作量不同 | 单卡 949a18d，第 0 层真实初始化权重，历史 1091，压缩率 1/2，15 次 | 按 scored/reuse/SWA。压缩率 1 的 K32 为 18.68/18.21/18.18 ms，K16 为 18.33/18.08/17.99 ms。压缩率 2 的 K32 为 18.56/18.55/18.31 ms，K16 为 18.61/18.19/17.97 ms | 12 组通过 CANN BF16 检查，最大相对 L2 0.189%，目标缓存一致 | [逐配置明细](validation/dsv41/pypto-1122-949a-draft-widths-910b3.json) |
+| Verify 压缩索引与回滚 | 批量搬页并裁剪回滚区间 | 单卡，两种压缩率，2/128 页、8/16/32 活跃位，5 次。右栏为 128 页、32 位 | 单层读写 916.97–926.94→4.84–4.90 ms，备份 32.03 MiB→96.5–192.25 KiB | 索引、长 KV 和 C2A ring 还原逐位一致 | [逐配置](validation/dsv41/pypto-verify-compressed-cache-910b3.json) |
+| Verify Indexer 层间复用 | L20 INT8 键及 FP16 scale 供 L24/28/32/36 共用 | 单卡，两个请求，32 个验证位置，历史 31/1025/8193 | 五层索引 78.10/86.19/91.13→51.08/55.37/55.65 ms | Top-K、控制及候选池分数逐位一致 | [复用对照](validation/dsv41/pypto-verify-index-reuse-910b3.json) |
+| Verify/Accept Engram | Verify 延迟写历史，Accept 复用 verifier lookup | 宿主，前者四 rank 每 rank 128 页，后者单请求／四 DP，构造输入 | Verify 12.25→0.44 ms。Accept 5.61/33.88→2.76/7.79 ms | lookup、哈希、BF16 行及中断后历史一致 | [Verify](validation/dsv41/pypto-verify-engram-history.json) · [Accept](validation/dsv41/pypto-accept-engram-prefix.json) |
+| Verify SWA 回滚 | 合并区间，只备份候选写入行，多 rank 并行 | 单卡 32 行跨非连续页。四卡另测 96 MiB 备份 | 单卡备份恢复 0.85→0.46 ms，918,400→32,768 B。四卡 50.16→16.21 ms | 正常和异常回滚后的缓存一致 | [历史记录](ORTHRUS_DSV41_GSM8K_ONLINE.md) |
+| Draft 有限值检查 | rank 并行，页表每轮复用 | 单卡 K32 的 32 行检查 | 2.23→0.94 ms | 有限值及 NaN/Inf 判定相同 | [历史记录](ORTHRUS_DSV41_GSM8K_ONLINE.md) |
+| Draft MoE 采集 | 按请求和后缀层留存激活 | 单卡，EP16 算子形状，4/8/16 有效行，原生 combine | 2.49–3.11→1.46–1.53 ms，省 240–960 KiB/slab | 输出及所需快照一致 | [采集结果](validation/dsv41/pypto-draft-expert-capture-910b3.json) |
+| Draft/Verify 词表回读 | TP 设备归约，按需回读教师或学生 | 129280 词表，K32，7 行学生或首拒绝 1 行教师。覆盖双请求、1/31 行监督 | 四卡学生 17.90→7.00 ms，双请求 35.26→7.36 ms。两卡分批四 TP 教师 28.90→9.99 ms | 候选、接受 token 及反馈逐元素一致 | [学生](validation/dsv41/pypto-draft-student-readback-910b3.json) · [教师](validation/dsv41/pypto-verifier-teacher-readback-910b3.json) |
+| Verify 短宽词表回读 | CPU 按 TP 分片取 greedy，训练行再拼词表 | 四卡，容量 16，8/16 Verify 行，1 教师行 | 回读及决策 6.57/11.43→4.13/4.76 ms | token、教师一致，覆盖并列、NaN/Inf | [短宽回读](validation/dsv41/pypto-verifier-short-greedy-910b3.json) |
+| Verify 短宽调度 | 缩小目标 TP 输出归约容量 | 两卡 TP2，8 活跃位置，容量 128→16，隐藏 5120 | 打包、归约、转换 9.35→7.74 ms，每 rank 5,242,880→655,360 B | 回写一致，另单卡验证 1/2/8/16 行缓存、Attention、回滚 | [短宽结果](validation/dsv41/pypto-short-dispatch-910b3.json) |
+| 1122 调度元数据 | DP 复用 K32 元数据，写盘合并文件 | 宿主四请求 K32 | 元数据 188→47 ms，证据校验 431→92 ms，19.6→0.71 MB | 字段一致 | [集群调度](ORTHRUS_DSV41_PYPTO_CLUSTER.md) |
+| 1122 Draft 输入 | 两行 embedding 加五行 Engram | K16，每活跃 DP，宿主及本机两卡 | 构建打包 2.70→2.51 ms，控制通道小图 23.50→21.40 ms，448,000→177,664 B | 真实 W8A8 权重还原逐位一致 | [集群调度](ORTHRUS_DSV41_PYPTO_CLUSTER.md) |
+| 1122 Prefill 输入 | 只发有效 embedding、Engram、滑窗行 | 节点 8，GSM8K 64 在线 +16 留出，四并发 20 批 | 中位 24.0→10.1 MB，耗时未记录 | 设备输入布局一致 | [集群调度](ORTHRUS_DSV41_PYPTO_CLUSTER.md) |
+| 1122 同 DP 补空行 | Verify 余量派发同 DP 的其他 AR | 宿主两个 DP 各两请求，均生成 6 token，全部候选拒绝 | Decode 轮次 10→5，耗时未记录 | 输出逐 token 一致 | [集群调度](ORTHRUS_DSV41_PYPTO_CLUSTER.md) |
+| 同机 TP 控制 | 去掉本机归约的控制往返 | 四卡 HCCL TP4，FP32 64×5120，35 次，基线 60d2369 | ReduceScatter 5.68→5.40 ms，AllGather 6.64→5.85 ms | 结果逐位一致 | [本机 TP 控制](validation/dsv41/pypto-local-tp-control-910b3.json) |
+| TP 分片词表归约 | 在分片选 ID 后回读紧凑结果 | 单卡测每分片，K32，另测同 DP 64/96/128 行 | 32 行 3.62→1.07 ms，2,068,480→1,024 B。128 行 21.43→1.73 ms | token ID 一致，并列取最小 ID | [历史记录](ORTHRUS_DSV41_GSM8K_ONLINE.md) |
+
+## 早期 resident 与 1122 在线反向、通信、更新
+
+| 算子或阶段 | 改动 | 配置与样本 | 配对耗时 | 精度或状态检查 | 原始报告 |
+| --- | --- | --- | --- | --- | --- |
+| TV/KL 末端反向 | 一次补齐 logits、设备提取梯度分片、TP4 并行投影 | 167 四卡，K32、词表 129280，1/7 行监督 | 7 行 TV 149.58→91.66 ms、KL 141.99→88.55 ms。1 行 TV 135.88→79.85 ms | loss/TP 输入精确相同，末端梯度最大差 1.76e-5，基线有 BF16 归约波动 | [历史记录](ORTHRUS_DSV41_GSM8K_ONLINE.md) |
+| TV/KL 教师工作区 | 设备输入按实际教师窗口分配，分片时补零 | 111 四卡，129280 词表，下游 K32，教师 1/7/31 行。右栏 7 行 | TV 43.85→40.84 ms、KL 41.48→36.80 ms。logits 上传 63.13→13.81 MiB | loss 和 TP 输入相同，梯度差处于 BF16 基线波动量级 | [窗口对照](validation/dsv41/pypto-online-loss-window-910b3.json) |
+| 冻结 RMSNorm VJP 与 mHC 打包 | 各自用一次设备调用。末端路径复用 | 单卡 RMSNorm、mHC 32/128 行；另四卡 TP4、K32、7 行 TV/KL | RMSNorm 2.15–2.23→0.89–0.90 ms，mHC 7.01/26.72→1.01/0.86 ms。末端 TV 81.28→40.38 ms、KL 85.27→44.06 ms | 两个局部算子逐元素一致。末端梯度最大差 4.65e-5（1 行 TV） | [局部](validation/dsv41/pypto-frozen-norm-mhc-vjp-910b3.json) · [端到端阶段](validation/dsv41/pypto-terminal-vjp-910b3.json) |
+| LM head 输入 VJP | 融合 owner 下发和局部反向 | 四卡 TP4，真实 W8A8 head，1/7 有效行，72 次/版本，词表 129280 | 热态 38.77–39.15→20.54–20.98 ms，含提交和 TP 通信 | 两版对 FP64 最大相对 L2 为 8.14e-7，无效行全零 | [TP LM head](validation/dsv41/pypto-1122-949a-packed-lm-head-vjp-910b3.json) |
+| Teacher 快照试验 | 设备留存对比宿主回读 | 1122 单卡，129280 词表，7 行按 5+2 收集 | 采集＋TV loss 39.32→54.58 ms，省 7.24 MB 往返。未作为该路径默认 | loss 和 BF16 梯度逐元素一致，拒绝 3 种非有限值 | [快照对照](validation/dsv41/pypto-1122-949a-staged-teacher-910b3.json) |
+| Teacher 有限值检查 | 宿主逐元素检查 → aminmax | 1122 单卡，7×129280，5+2 或七次单行收集 | 采集＋TV 39.24→34.86／60.69→56.26 ms。纯检查 2.73→0.72／2.60→0.64 ms | loss 和 BF16 梯度相同，NaN/Inf 拒绝行为一致 | [教师计时](validation/dsv41/pypto-1122-949a-teacher-check-910b3.json) |
+| Teacher 宿主连续缓冲试验 | 分段块对比直接写一个缓冲 | 同上两次／七次 Verify，共 7 行 | 36.90→36.49／44.75→52.36 ms。七次 Verify 退化 | 采用试验同一套反馈检查 | [教师计时](validation/dsv41/pypto-1122-949a-teacher-check-910b3.json) |
+| Frozen MoE 梯度合并 | 共享专家、路由专家及 router 多次加法融合，保留 BF16 边界 | 单卡，真实 W8A8 第 39 层与构造激活做阶段复测 | 加法 6.47→1.13 ms。EP 返回后 FFN 反向 31.06→25.40 ms | 梯度逐元素一致 | [融合对照](validation/dsv41/pypto-fused-moe-vjp-910b3.json) |
+| 冻结 FFN 输入 VJP | 只对有源行的 rank 计算并并行下发 | 四卡，真实第 39 层，K32，4/2/1 个有效 rank | 168.43/156.55/148.13→87.99/56.36/36.54 ms | 梯度逐元素一致 | [按 owner 反向](validation/dsv41/pypto-frozen-ffn-owner-910b3.json) |
+| Routed／shared 专家反量化 | 128 行 tile，保留 INT8 权重和 BF16 中间边界 | 单卡，16/32 行 routed，另测 shared；4 个 tile 对照 | Routed 1.67/1.70→1.36/1.38 ms，shared 1.24→1.17 ms | 梯度逐位一致，无效行全零 | [早期在线实现](ORTHRUS_DSV41_PYPTO_ONLINE_IMPLEMENTATION.md) |
+| C1A rank 局部反向 | TP4 的本地投影 VJP 并行 | 四卡 W8A8 初始化第 39 层，K32、历史 257，共 8 项参数梯度 | 含本地提交 158.46→97.86 ms，TP 交换单独计时 | 各 rank 的输入和参数梯度一致 | [TP4 反向](validation/dsv41/pypto-c1a-ranks-910b3.json) |
+| C1A Q/KV RMSNorm VJP | 重算系数与输入/参数梯度融合 | 单卡 K32、宽 512/1280、BF16/FP32 gamma，含近零输入，15 次 | 2.46–2.65→0.94–0.99 ms | 两类梯度逐元素一致 | [RMSNorm](validation/dsv41/pypto-c1a-rmsnorm-vjp-910b3.json) |
+| C1A 投影梯度工作区 | 活跃输入 mask 复用、五项投影梯度覆盖写 | 四卡真实第 39 层、同一 capture | 并行→再融合 RMSNorm→再去清零 111.89→97.81→90.87 ms，TP4 预填 617→29 MiB | 梯度逐元素相同，覆盖写探针预置 NaN | [覆盖写](validation/dsv41/pypto-c1a-write-only-910b3.json) |
+| C1A Softmax VJP | 合并反向和两份概率/分数块输出 | 单卡，历史 shape 见原报告 | 3.51→1.27 ms | score、sink 和两份块逐元素相同 | [历史记录](ORTHRUS_DSV41_GSM8K_ONLINE.md) |
+| C1A TP 梯度布局 | 32 行紧凑包及 rank 局部恢复 | 四卡，K32，活跃 32/64/96/128，覆盖跨 SP rank | 通信加布局 40–41→17–18 ms，每 rank 11,796,480→2,949,120 B | 归约及恢复逐元素一致 | [TP 紧凑反向](validation/dsv41/pypto-c1a-tp4-compact-910b3.json) |
+| Wo 输入 VJP | FP32 梯度拆成两份 BF16，按有效教师行跳过空矩阵块 | 单卡 K32 四组短反馈；另 K32/TP2、K16/TP4 | K32 同图少 0.2–1.8 ms，逐组前后数值见原报告 | 单卡最大相对 L2 2.24e-3→3.38e-6，四卡 3.54e-6 | [Wo VJP](validation/dsv41/pypto-1122-949a-packed-wo-input-vjp-910b3.json) |
+| mHC FFN VJP | 复用归一化投影，省一次宽残差扫描 | K16/DP2/TP2 和单卡 K32，第 36/39 层，1/7/16/32 行 | 热态 17.87–19.02 ms，未记录配对基线 | 对 FP64 各非零梯度最大相对 L2 1.80e-7 | [mHC 反向](validation/dsv41/pypto-1122-949a-packed-ffn-mhc-vjp-910b3.json) |
+| EP16 空路由 | 向量核直接生成全零包 | 双卡本地，32/192 行桶，EP16 形状 | 3.60/4.93→2.40/3.10 ms | 所有字段全零且逐位一致 | [空包](validation/dsv41/pypto-ep-empty-payload-910b3.json) |
+| EP16 路由打包与恢复 | 整行搬运、一次写专家输入、按 slot 恢复 | 单卡，K32、192 路，基线 c2be3c5，另四卡 rank 并行 | pack 1.93→1.71、unpack 1.77→1.12、return pack 1.41→1.32、restore 9.16→0.83 ms。四卡集中源打包 10.21→5.97 ms | 路由与梯度最大绝对误差为 0 | [EP VJP](validation/dsv41/pypto-ep-vjp-optimization-910b3.json) |
+| EP16 自适应桶 | 按各源与目的路由峰值挑 32/64/128/192 行 | 单卡 packed K32×Top-6；双卡通信复制补验 | 32 行桶 pack 1.91→0.96 ms，发送/接收载荷满桶的 1/6 | 四个桶的恢复梯度一致 | [小桶](validation/dsv41/pypto-ep-adaptive-width-910b3.json) |
+| EP 专家解包和返回 | 只写消费的 16/32 行，源端并行 | 多源 K32、64/192 行桶，覆盖 16/17 行边界。另双卡源端 | unpack 1.28/1.34→1.25/1.27 ms。源端集中 3.34→1.30 ms，均匀 3.28→1.74 ms | 专家输入及恢复梯度一致 | [解包与回传](validation/dsv41/pypto-ep-expert-slab-and-restore-910b3.json) |
+| EP all-to-all 接收 | 省去清零，直接保留接收缓存 | 四卡本地 HCCL，252,053,504 B 清零量 | 17.13→15.61 ms | 接收与后续 D2D 一致 | [EP 通信](validation/dsv41/pypto-ep-vjp-optimization-910b3.json) |
+| TP/DP 梯度接收 | 直接写入目标驻留缓冲 | 四卡 HCCL，Attention 及 Wq-A，真实形状见原报告 | TP all-gather 3.02→2.37、reduce-scatter 3.71→2.75、all-reduce 9.72→3.95 ms。DP Wq-A 7.49→5.32 ms | 接收逐元素一致 | [在线通信](validation/dsv41/pypto-online-collective-910b3.json) |
+| 非贡献 DP rank | 各形状复用 40 MiB 常驻只读零缓冲 | 四卡，八种真实梯度 shape，单贡献 rank/全零 | 单贡献 47.30–48.13→20.20–21.95 ms，全零 56.92→20.82 ms | 三组逐元素一致，热态零 H2D 和清零 | [DP 零缓冲](validation/dsv41/pypto-dp-zero-910b3.json) |
+| 梯度统计与裁剪 | fuse 统计及归约，再按 rank 并行 | 单卡八种真实 shape。另两卡分批四逻辑 rank | 范数/有限性 17.03→7.25 ms。裁剪阶段 68.67→48.07 ms | 范数、有限性、裁剪系数及 NaN/Inf 拒绝一致 | [统计](validation/dsv41/pypto-gradient-stats-910b3.json) · [阶段对照](ORTHRUS_DSV41_GSM8K_ONLINE.md) |
+| Adam 与权重发布 | Adam 写回转 BF16 融合，发布按 rank 并行 | 单卡 8192×1280；D2D 分别两卡 120 MiB/四卡 240 MiB | Adam 单调用 2.14→1.33 ms，四卡调度 11.64→9.16 ms。发布 28.69/56.04→15.59/16.92 ms | 三个 FP32 状态和 BF16 权重逐元素一致，发布零 H2D/D2H | [历史记录](ORTHRUS_DSV41_GSM8K_ONLINE.md) |
+| 1122 Adam 合批 | 共有编译图的参数分批提交 | 同机两卡真实 L4/L3，七项小尺寸梯度，last-1/4 的派发次数校验 | 热态 145.5→135.2 ms。last-1 7→2 次、last-4 28→8 次 | FP32 参数与动量逐字节一致 | [集群优化器](ORTHRUS_DSV41_PYPTO_CLUSTER.md) |
+| C1A 反向图重用 | 同形状层重用编译产物 | 四卡，last-2、K32，56→28 入口 | 冷态 212.09→104.80 s，热态两层 214.19→169.39 ms | 四卡全部梯度一致 | [跨层重用](validation/dsv41/pypto-c1a-last2-kernel-reuse-910b3.json) |
+| C1A 跨进程缓存 | 复用二进制启动，计时从 capture 完成后开始 | 四卡，W8A8 初始化 head，last-2 和 last-1 两个实验 | 首次反向 last-2 105.84→1.73 s，last-1 100.64→1.34 s | 72/36 个边界与梯度张量逐位一致 | [last-2](validation/dsv41/pypto-online-jit-restart-910b3.json) · [last-1](validation/dsv41/pypto-last1-c1a-jit-910b3.json) |
+| Draft 跨进程缓存 | 复用编译图，含本机 TP、排除加载权重 | 四卡，两个 K32 请求，40 层 draft Attention | 不用／空缓存／重启命中首轮 56.13/55.74/11.63 s，热态约 8 s | 输出和历史逐位一致，8 个入口命中 | [前向重启](validation/dsv41/pypto-draft-jit-restart-910b3.json) |
+| 在线启动 ABI 缓存 | 缓存启动图，切换教师窗口只重编三个入口 | host 及三个模拟器校验，teacher 7→1 | 旧门禁 200.15 s、空缓存 210.65 s、重启 18.84 s，切换窗口 22.97 s | 三组专家模拟误差与基线一致 | [启动门禁](validation/dsv41/pypto-online-abi-cache.json) |
+
+## 1122 独立实现的基线与数值记录
+
+这些行保留了新增算子首次实测的基线，供后续优化按原形状复跑。
+
+| 算子 | 实现或测试形状 | 热态中位耗时 | 数值结果 | 明细 |
+| --- | --- | --- | --- | --- |
+| QKV 前向 | 同一个 GEMM 执行 Q-A/KV，融合读取 RMSNorm/RoPE。单卡 K8/K16/K32，真实 L0/rank 0 与 L13/rank 3 | 同口径基线未记录 | 最大相对 L2 2.41e-4 | [QKV](validation/dsv41/pypto-1122-packed-qkv-910b3.json) |
+| 压缩 Attention | FP8 SWA＋临时块＋FP4 历史，每 query 16 头共享解包，K8/K16/K32，0–512 选择 | 逐用例驻留数据见原报告 | FP32 最大绝对误差 3.94e-6，LSE 9.54e-7，缓存及元数据逐位一致 | [压缩历史](validation/dsv41/pypto-1122-packed-compressed-910b3.json) |
+| Attention 到 Wo 子层 | 真实 W8A8 初始化 QKV/Wo，K8/K16/K32，SWA/C1A/C2A，L0 和 L13 | 逐用例驻留数据见原报告 | 18 组通过 CANN BF16，最大绝对误差 0.0099051、相对 BF16 L2 0.203%。套用 Wo 单测容差，完整路径有 66 个超差元素，单独 Wo 为 0 | [子层](validation/dsv41/pypto-1122-packed-draft-layer-910b3.json) |
+| TV/KL | 双卡，129280 词表，教师 1/7 行 | 7 行 27–28 ms，含教师上传及标量回读 | 对 FP64 loss 最大绝对误差 6.23e-8、梯度最大相对 L2 0.188%，无效行全零 | [Loss](validation/dsv41/pypto-1122-949a-packed-online-loss-910b3.json) |
+| Final RMSNorm 与 mHC collapse VJP | 四卡 TP4，真实 head/norm，1/7/16 行，重算 BF16 collapse | 17.93–18.55 ms，含独立提交 | 两个末端梯度对 FP64 最大相对 L2 1.51e-7 | [末端反向](validation/dsv41/pypto-1122-949a-packed-final-vjp-910b3.json) |
+| FFN post-mHC VJP | 四卡，真实 L39 router，K16/last-1、K32/last-4 | 16.38–18.28 ms | FP64 最大相对 L2 1.03e-7，capture 后路由逐位一致 | [FFN post](validation/dsv41/pypto-1122-949a-packed-ffn-post-910b3.json) |
+| MoE 梯度下发 | 合并两次 owner 下发，四卡 TP4，L39 真实路由，1/7/32 行，另验 DP2/TP2 owner 切换 | 拆分 38.60–88.63 ms，融合 21.66–44.08 ms，单项见原报告 | 包和元数据逐位一致 | [EP 派发](validation/dsv41/pypto-1122-949a-packed-ep-dispatch-910b3.json) |
+| W8A8 Expert VJP | 单卡真实 L39 专家 0/247，1/7 行，分 tile 读 INT8，7 个热态样本 | 17.86/17.39 ms | 输入及路由系数梯度相对 FP32 最大 L2 0.2323%/0.2443%，填充零 | [专家反向](validation/dsv41/pypto-1122-949a-packed-expert-vjp-910b3.json) |
+| 专家分组与返回 VJP | 四卡真实 L39 的 16 个专家，K8/TP4、K32/TP2，1/7/8/32 有效行 | 22.32–34.88 ms，含提交 | 两类梯度最大相对 L2 0.243%/0.262% | [分组回传](validation/dsv41/pypto-1122-949a-packed-ep-reverse-910b3.json) |
+| Router VJP | 只重算 6 个专家 logit，单卡真实 L39、1/7 行 | 17.74–17.83 ms | FP64 最大相对 L2 1.27e-7 | [Router](validation/dsv41/pypto-1122-949a-packed-router-vjp-910b3.json) |
+| 共享专家 VJP | INT8 NZ，当前 tile 转 BF16，单卡真实 L36/L39，1/7 行 | 19.57–19.66 ms | 对 FP32 最大相对 L2 0.2293%，无效行全零 | [共享专家](validation/dsv41/pypto-1122-949a-packed-shared-vjp-910b3.json) |
+| FFN 输入梯度 | 汇合共享、路由梯度及 RMSNorm，四卡 K32/TP2、K8/TP4，K8 真权重 39 个专家 | 22.15–37.44 ms，含提交及 TP 返回 | 整链最大相对 L2 0.2703% | [输入梯度](validation/dsv41/pypto-1122-949a-packed-ffn-input-vjp-910b3.json) |
+| Attention 采集 | 只在 owner 留存前向算出的输出，四卡 K32 | 无留存 41.91 ms，有留存 42.50 ms | 隐状态、混合系数及折叠输出逐位一致 | [前向留存](validation/dsv41/pypto-1122-949a-packed-attention-tape-910b3.json) |
+| Attention post-mHC VJP | 四卡真实 L36/L39，K32/TP2 与 K16/TP4 | 配对优化基线未记录 | FP64 最大相对 L2 5.21e-7，TP 收到的 Wo 梯度逐位相同 | [Attention post](validation/dsv41/pypto-1122-949a-packed-attn-post-vjp-910b3.json) |
+| Wo 参数 VJP | 留存逆 RoPE 后和 Wo-A 后 BF16 张量，真实 L39，K32 单 rank、K16/TP4 | 四卡 25.2–28.1 ms | 留存前后前向逐位一致。Wo-A、Wo-B、context 梯度最大相对 L2 3.55e-6/2.45e-6/3.34e-6 | [Wo 参数](validation/dsv41/pypto-1122-949a-packed-wo-training-910b3.json) |
+| Attention VJP | 真实 L39 Q/KV，K16/K32 TP4，0–512 压缩选择，1/7/满块反馈，24 次 | 20.6–44.3 ms，含宿主提交 | Q、临时 KV、sink 最大相对 L2 5.77e-6/4.88e-6/3.91e-6，重复逐位一致 | [Attention VJP](validation/dsv41/pypto-1122-949a-packed-attention-vjp-910b3.json) |
+| Attention VJP 驻留重放 | 一次调用解包历史再反向，四卡 K16/K32、SWA/C2A/C1A、7 教师行，每组 8 次 | 31.3–46.7 ms，含宿主绑定与历史解包 | FP64 最大相对 L2 3.84e-6，改写未提交位置后梯度逐位一致 | [驻留重放](validation/dsv41/pypto-1122-949a-packed-attention-replay-910b3.json) |
+| Q/KV VJP | 八卡 DP2/TP4，真 L39，K16/K32、1/7/满块，owner 0→4→0，各 4 次 | 23.9–46.8 ms，含宿主绑定及 TP 汇总 | FP64 最大相对 L2 3.42e-6，重复逐位一致 | [Q/KV VJP](validation/dsv41/pypto-1122-949a-packed-qkv-vjp-910b3.json) |
+| last-N 层间梯度 | 四卡 K16/K32，真实 L39 norm，last-1/2/4 顺序检查，每组 8 次 | Attention 输入 17.1–19.0 ms，前层 FFN post 16.6–18.6 ms | FP64 最大相对 L2 1.98e-7，未监督行梯度继续传播 | [层间边界](validation/dsv41/pypto-1122-949a-packed-suffix-boundary-910b3.json) |
+
+各子层 BF16 校验及容差口径见 [1122 前后向算子记录](ORTHRUS_DSV41_PYPTO.md)。原始报告优先用于核对逐用例形状、权重、历史、误差和耗时。

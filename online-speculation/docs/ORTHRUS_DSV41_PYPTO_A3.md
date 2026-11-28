@@ -6,11 +6,13 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `5633e3fd40a6ae0c4c0fcbd826e47cbc2e8c1099` |
-| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `9137e4e7232f353f81bfb4b075fe051bfb1e7d07` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `6be1aa9861975d33d632c36b473b5ffe3fde3e30` |
+| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `f9be762fb185867f31f6df62ec64eb57823e953b` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
 Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_ROOT` 加载对应模型包，并处理请求和流式输出。本仓维护效果实验、数据集和报告。更新 Lib 或 Serving 时，在这里更新配套提交和受影响的验证命令。
+
+每轮算子和 Serving 的形状、历史长度、时间及精度见 [优化台账](ORTHRUS_DSV41_OPTIMIZATION_LEDGER.md)。
 
 ## 公司机单仓构建
 
@@ -89,30 +91,21 @@ done
 
 K16 的 embedding 和 Engram 两个输入字段为每 rank 140 KiB，之前为 1664 KiB。111 单卡用真实 checkpoint 的数据验证了 312 组 Engram 历史哈希，以及 K8/K16/K32 的主机准备和设备展开，结果逐位一致。K16 单 rank 这两个字段的上传中位数为 0.374 → 0.265 ms。该计时只覆盖输入传输。K8 的 SWA、C1A 和 C2A 在长历史、非连续物理页上通过拒绝后缀隔离检查。K8 SWA 与 Torch FP32 参考的输出最大绝对误差为 2.08e-6 以内。升级后让脚本用新目录编译，Draft 清单为 `a3-orthrus-draft-v2`。[输入验证数据](validation/dsv41/pypto-a3-compact-draft-seed.json) · [K8 缓存验证数据](validation/dsv41/pypto-a3-k8-cache-visibility.json)
 
-使用本页固定的 Lib、真实 W8A8 checkpoint 与同一份初始化 head，K8 四 DP 冻结和 K16 last-1 均通过 Serving 的宿主启动预检。两组分别校验了 3 张图的 3 个 callable 和 33 张图的 56 个 callable。
+上一版 Lib `5633e3f` 使用真实 W8A8 checkpoint 与同一份初始化 head，K8 四 DP 冻结和 K16 last-1 均通过 Serving 的宿主启动预检。两组分别校验了 3 张图的 3 个 callable 和 33 张图的 56 个 callable。
 
 ## 冻结 head 的多 DP 对照
 
 在上一节的任一 `--frozen-only` 命令加 `--frozen-concurrency 4`。一个驻留 worker 内用同一批题测试单请求 AR、单请求冻结 head、四 DP AR 和四 DP 冻结 head。比较 `ar_heldout_batched` 与 `initial_batched` 可测出相同并发下投机解码的收益。短验收用 `--smoke --verify-gate --frozen-only --frozen-concurrency 4`。报告比较逐 token greedy，并记录总体 tok/s、首 token 延迟、token 间隔 P95 和各阶段用时。HTTP 服务可用 `--max-num-seqs 4` 打开冻结 head 的逐轮批处理。在线更新仍按单活跃请求启动。
 
+请求明细保存 prompt token 数。多 DP 对照另写同名 `.waves.jsonl`，每轮保存活跃 DP、Prefill 行、Decode 前的历史长度、实际输入行数、候选数、接受数及分段耗时。文件写入时间独立于该轮吞吐计时。
+
 每个 DP 同时持有一个请求，空位可在一轮结束后立即补入新请求。同一轮里有 Draft 的时候，回退到逐 token Decode 的请求以一行输入进入 Verify。全部回退时直接用常规 Decode。Orthrus 的常规 Prefill 或单行 Decode 只回读 32 B 的采样记录。111 单卡单行回读与主机判定的中位数为 3.03 → 0.32 ms，输入与采样记录预先放在设备上，Python 侧使用一个 Torch 线程。在线更新的教师反馈按需回读全词表。[回读原始数据](validation/dsv41/pypto-a3-greedy-readback.json)
 
-新版本的 Lib 和 Serving 通过了 35 个宿主测试，覆盖同轮四 DP、拒绝诊断、队列取消、活跃请求取消、slot 复用和由 Verify 转到逐 token Decode 后的教师反馈。HTTP 宿主对照覆盖四个并发请求，其中两个流式、两个非流式。四卡合成 logits 回放通过接受 0/3/7 个候选的算子对照。真实模型的 EP16 并行一致性和吞吐仍需实测。
+新版本的 Lib 和 Serving 通过了 36 个宿主测试，覆盖共享采样缓冲、同轮四 DP、拒绝诊断、队列取消、活跃请求取消、slot 复用和由 Verify 转到逐 token Decode 后的教师反馈。HTTP 宿主对照覆盖四个并发请求，其中两个流式、两个非流式。真实模型的 EP16 并行一致性和吞吐仍需实测。
 
 ## Greedy 采样算子
 
-采样使用向量最大值与最早索引归约，并跳过未请求的 logits 行。111 单卡的 100 轮驻留对照中，1 个活跃行的设备窗口中位数为 307.77 → 78.75 μs，16 行为 307.84 → 81.32 μs。两个版本的阻塞调用中位数仍约为 16.5–16.7 ms。两组对比分开记录设备窗口与宿主提交，并通过并列、FP32 极值、NaN、Inf 及非连续采样行检查。[原始计时](validation/dsv41/pypto-a3-active-greedy.json)
-
-用上一版 Lib 的 `6d7dd1e` 作基线。启用设备窗口记录时，将标准输出和错误输出写到 `--trace-log` 指定的文件。
-
-```bash
-git -C "$LIB_ROOT" show 6d7dd1e:models/deepseek_v4_1_flash_a3/lm_head.py > /tmp/dsv41-lm-head-baseline.py
-SIMPLER_DEVICE_STRACE_ENABLE=1 PYTHONPATH="$LIB_ROOT${PYTHONPATH:+:$PYTHONPATH}" \
-  python online-speculation/scripts/benchmark_dsv41_a3_greedy_sampler.py \
-  --device 0 --baseline /tmp/dsv41-lm-head-baseline.py \
-  --output "$RESULTS/greedy.json" --trace-log "$RESULTS/greedy.log" \
-  > "$RESULTS/greedy.log" 2>&1
-```
+采样使用向量最大值与最早索引归约，跳过未请求的 logits 行。词表分块从 1280 扩到 5120 后，111 单卡 8 行设备窗口由 80.00 降到 62.49 μs。同批的独立阻塞调用仍约 20.8 ms。并列、FP32 极值、NaN、Inf 和非连续采样行检查通过。各版本和形状的配对结果及命令见 [优化台账](ORTHRUS_DSV41_OPTIMIZATION_LEDGER.md#2026-11-28-分块和驻留缓冲实测)。
 
 单卡和四卡的调度对照及 C2A 提交验证见 [调度实验](ORTHRUS_DSV41_PYPTO_A3_SCHEDULE.md)。
 

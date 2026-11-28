@@ -2,6 +2,7 @@
 """Compare the resident A3 greedy sampler with a pinned Lib checkout."""
 
 import argparse
+from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
@@ -21,13 +22,24 @@ from pypto.runtime import ChipWorker, ExecutionMode, RunConfig
 ROWS, VOCAB, PAD = MAX_LOGIT_ROWS, FLASH.vocab_size, SAMPLED_IDS_PAD
 
 
-def baseline_entry(path):
-    module_name = "models.deepseek_v4_1_flash_a3._greedy_benchmark_baseline"
+def source_entry(path, name, *, masked):
+    module_name = f"models.deepseek_v4_1_flash_a3._greedy_benchmark_{name}"
     spec = spec_from_file_location(module_name, path)
     mod = module_from_spec(spec)
     sys.modules[module_name] = mod
     spec.loader.exec_module(mod)
     prior_sample = mod.greedy_sample
+
+    if masked:
+        @pl.jit
+        def masked_sampler(
+            logits: pl.Tensor[[ROWS, VOCAB], pl.FP32],
+            row_indices: pl.Tensor[[ROWS], pl.INT32],
+            ids: pl.Out[pl.Tensor[[ROWS, PAD], pl.INT32]],
+        ):
+            return prior_sample(logits, row_indices, ids)
+
+        return masked_sampler
 
     @pl.jit
     def legacy(logits: pl.Tensor[[ROWS, VOCAB], pl.FP32], ids: pl.Out[pl.Tensor[[ROWS, PAD], pl.INT32]]):
@@ -56,7 +68,12 @@ def fixture():
     return logits
 
 
-def device_samples(path, cases, warmup, rounds):
+def order(variants, step):
+    offset = step % len(variants)
+    return variants[offset:] + variants[:offset]
+
+
+def device_samples(path, cases, variants, warmup, rounds, correctness_runs):
     pattern = re.compile(r"inv=(\d+).*name=chip.run.runner_run.device_wall ts=\d+ dur=(\d+) clk=dev")
     spans = {}
     with path.open(errors="replace") as log:
@@ -65,14 +82,14 @@ def device_samples(path, cases, warmup, rounds):
             if match:
                 spans[int(match[1])] = int(match[2]) / 1000
     steps = warmup + rounds
-    if set(spans) != set(range(1, 2 * len(cases) * steps + 2)):
+    count = len(variants)
+    if set(spans) != set(range(1, count * len(cases) * steps + correctness_runs + 1)):
         raise ValueError("Device trace must contain exactly one window per benchmark dispatch")
     for index, case in enumerate(cases.values()):
-        samples = dict(prior=[], vector=[])
+        samples = {name: [] for name in variants}
         for step in range(warmup, steps):
-            first = 2 * (index * steps + step) + 1
-            tags = ("prior", "vector") if step % 2 == 0 else ("vector", "prior")
-            for offset, tag in enumerate(tags):
+            first = count * (index * steps + step) + 1
+            for offset, tag in enumerate(order(variants, step)):
                 samples[tag].append(spans[first + offset])
         case["device_samples_us"] = samples
         case["device_median_us"] = {name: median(times) for name, times in samples.items()}
@@ -81,6 +98,9 @@ def device_samples(path, cases, warmup, rounds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True, help="Path to the pinned baseline lm_head.py")
+    parser.add_argument("--masked-baseline", action="store_true", help="The baseline accepts row indices")
+    parser.add_argument("--variant", action="append", default=[], metavar="NAME=PATH",
+                        help="Compare an additional masked sampler from a source file")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--rounds", type=int, default=100)
@@ -93,8 +113,24 @@ def main():
     indices = torch.zeros(ROWS, dtype=torch.int32)
     ids = torch.empty(ROWS, PAD, dtype=torch.int32)
     cfg = RunConfig(backend_type=BackendType.Ascend910, execution_mode=ExecutionMode.ONBOARD, device_id=args.device)
-    prior = baseline_entry(args.baseline).compile(logits, ids, config=cfg)
-    current = vector.compile(logits, indices, ids, config=cfg)
+    variants = {}
+    for value in args.variant:
+        name, separator, path = value.partition("=")
+        if not separator or not name.isidentifier() or name in ("prior", "vector") or name in variants:
+            parser.error("--variant requires a unique Python identifier and a source path")
+        variants[name] = Path(path)
+
+    def compile_sampler(entry, masked):
+        inputs = (logits, indices, ids) if masked else (logits, ids)
+        return entry.compile(*inputs, config=cfg), masked
+
+    samplers = {
+        "prior": compile_sampler(source_entry(args.baseline, "prior", masked=args.masked_baseline),
+                                 args.masked_baseline),
+        "vector": compile_sampler(vector, True),
+    }
+    samplers.update({name: compile_sampler(source_entry(path, name, masked=True), True)
+                     for name, path in variants.items()})
     cases = {}
     with ChipWorker(cfg) as worker:
         source = worker.alloc_tensor(logits.shape, logits.dtype)
@@ -108,19 +144,21 @@ def main():
         def read():
             worker.copy_from(ids.data_ptr(), output.data_ptr, ids.nbytes)
 
-        programs = ((prior, (source, output), "prior"), (current, (source, mask, output), "vector"))
-        for active in (0, 1, 8, ROWS):
+        operands = {False: (source, output), True: (source, mask, output)}
+        active_counts = (0, 1, 7, 8, ROWS) if args.masked_baseline else (0, 1, 8, ROWS)
+        for active in active_counts:
             logits.copy_(original)
             logits[active:].zero_()
             indices[:active].zero_()
             indices[active:].fill_(-1)
             upload()
             expected = logits.argmax(dim=1)
-            samples = dict(prior=[], vector=[])
+            samples = {name: [] for name in samplers}
             for step in range(args.rounds + args.warmup):
-                for program, operands, name in (programs if step % 2 == 0 else tuple(reversed(programs))):
+                for name in order(tuple(samplers), step):
+                    program, masked = samplers[name]
                     start = perf_counter_ns()
-                    worker.run(program, *operands, config=cfg)
+                    worker.run(program, *operands[masked], config=cfg)
                     duration = (perf_counter_ns() - start) / 1000
                     if step >= args.warmup:
                         samples[name].append(duration)
@@ -135,19 +173,27 @@ def main():
         for index, bad in ((2, float("nan")), (4, float("inf")), (6, float("-inf"))):
             logits[index, 1280] = logits[index + 1, 1280] = bad
         upload()
-        worker.run(current, source, mask, output, config=cfg)
-        read()
         flags = torch.ones(ROWS, dtype=torch.int32)
         flags[[2, 4, 6]] = 0
-        assert torch.equal(ids[:, SAMPLED_FINITE_COLUMN], flags)
-        assert torch.all(ids[1::2, 0] == 0)
         good = (indices >= 0) & flags.bool()
-        assert torch.equal(ids[good, 0], logits[good].argmax(dim=1))
+        for name, (program, masked) in samplers.items():
+            if not masked:
+                continue
+            worker.run(program, *operands[True], config=cfg)
+            read()
+            assert torch.equal(ids[:, SAMPLED_FINITE_COLUMN], flags), name
+            assert torch.all(ids[1::2, 0] == 0), name
+            assert torch.equal(ids[good, 0], logits[good].argmax(dim=1)), name
 
     report = dict(passed=True, vocab=VOCAB, physical_rows=ROWS, rounds=args.rounds, warmup=args.warmup,
-                  scope="blocking execution of one resident sampler on a single 910B3", cases=cases)
+                  scope="blocking execution of one resident sampler on a single 910B3", cases=cases,
+                  precision=dict(reference="torch.argmax and row isfinite", token_mismatches=0,
+                                 finite_flag_mismatches=0, fixture_seed=205),
+                  sources={name: sha256(path.read_bytes()).hexdigest()
+                           for name, path in {"prior": args.baseline, **variants}.items()})
     if args.trace_log is not None:
-        device_samples(args.trace_log, cases, args.warmup, args.rounds)
+        correctness_runs = sum(masked for _, masked in samplers.values())
+        device_samples(args.trace_log, cases, tuple(samplers), args.warmup, args.rounds, correctness_runs)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({active: result["median_us"] for active, result in cases.items()}), flush=True)
 

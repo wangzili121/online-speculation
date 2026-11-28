@@ -10,6 +10,7 @@
 
 import argparse
 from collections import Counter
+from contextlib import nullcontext
 from functools import partial
 from itertools import pairwise
 import json
@@ -58,6 +59,7 @@ def measure(session, rows, tokens, output, *, name, baseline=None):
         token_gaps.extend(b - a for a, b in pairwise(token_times))
         updates = result.get("online_updates", [])
         row = dict(arm=name, request=request_id, token_ids=emitted, seconds=seconds,
+                   prompt_tokens=len(prompt),
                    ttft_seconds=token_times[0] - start,
                    decode_seconds=token_times[-1] - token_times[0],
                    update_seconds=sum(u["wall_seconds"] for u in updates),
@@ -93,13 +95,14 @@ def measure(session, rows, tokens, output, *, name, baseline=None):
     return summary, traces
 
 
-def measure_batch(runner, rows, tokens, output, baseline, concurrency, *, name, speculate=True):
+def measure_batch(runner, rows, tokens, output, baseline, concurrency, *, name, speculate=True, waves=None):
     waiting = iter(rows)
     active = {}
     totals = Counter()
     phases = Counter()
     token_gaps, ttft = [], []
     wall = 0.
+    wave = 0
 
     def record(times, _):
         times.append(perf_counter())
@@ -118,17 +121,41 @@ def measure_batch(runner, rows, tokens, output, baseline, concurrency, *, name, 
                 active[dp] = state, times, admitted
         if not active:
             break
-        completed = runner.step_frozen([state for state, _, _ in active.values()], speculate=speculate)
+        states = [state for state, _, _ in active.values()]
+        before = [(state.offset, len(state.tokens), state.proposed, state.accepted)
+                  for state in states] if waves is not None else []
+        completed = runner.step_frozen(states, speculate=speculate)
         now = perf_counter()
         wall += now - start
         phases.update(runner.last_wave_seconds)
+        if waves is not None:
+            wave += 1
+            requests = []
+            for state, (offset, generated, proposed, accepted) in zip(states, before, strict=True):
+                prompt_tokens = len(state.prompt)
+                first = offset < prompt_tokens and state.offset == prompt_tokens
+                decode_tokens = len(state.tokens) - generated - int(first)
+                candidates = state.proposed - proposed
+                requests.append(dict(
+                    request=state.handle.request_id, dp=state.handle.dp, prompt_tokens=prompt_tokens,
+                    prefill_start=offset, prefill_rows=state.offset - offset,
+                    decode_history=prompt_tokens + max(generated, 1) - 1 if decode_tokens else None,
+                    decode_rows=1 + candidates if decode_tokens else 0,
+                    draft_candidates=candidates, accepted=state.accepted - accepted, decode_tokens=decode_tokens,
+                ))
+            waves.write(json.dumps(dict(arm=name, wave=wave, seconds=now - start,
+                                        draft_block=runner.draft.geometry.block if speculate else None,
+                                        verify_width=runner.verify_width if speculate else None,
+                                        phase_seconds=runner.last_wave_seconds, requests=requests)) + "\n")
+            waves.flush()
         for handle, result in completed.items():
-            _, times, admitted = active.pop(handle.dp)
+            state, times, admitted = active.pop(handle.dp)
             emitted = result["output_sequences"][0]["token_ids"]
             key = handle.request_id
             stats = result["speculation"]
             matched = emitted == baseline[key]
             row = dict(arm=name, request=key, token_ids=emitted, seconds=now - admitted,
+                       prompt_tokens=len(state.prompt),
                        ttft_seconds=times[0] - admitted, decode_seconds=times[-1] - times[0],
                        speculation=stats, greedy_match=matched)
             output.write(json.dumps(row) + "\n")
@@ -233,16 +260,23 @@ def main(argv=None):
         parser.error("The workload leaves no room to run a complete draft block")
 
     predictions = experiment.output.with_suffix(".jsonl")
+    wave_path = experiment.output.with_suffix(".waves.jsonl")
+    writes_waves = experiment.frozen_concurrency > 1
     if predictions == experiment.output or predictions.exists() or experiment.output.exists():
         parser.error("Use a fresh JSON summary path for this study")
+    if writes_waves and wave_path.exists():
+        parser.error("Use a fresh wave report path for this study")
     experiment.output.parent.mkdir(parents=True, exist_ok=True)
     start = perf_counter()
-    with open_session(config) as session, predictions.open("x") as out:
+    wave_output = wave_path.open("x") if writes_waves else nullcontext()
+    with wave_output as waves, open_session(config) as session, predictions.open("x") as out:
         cold = perf_counter() - start
         runner = session.orthrus
         learner = runner.learner
         summary = dict(cold_start_seconds=cold, concurrency=1, tokens_per_request=tokens,
                        runtime=session.metadata, ignore_eos=True)
+        if writes_waves:
+            summary["wave_report"] = wave_path.name
         if gate_prompt is not None:
             from models.deepseek_v4_1_flash_a3.validate_orthrus import validate_resident_verifier
 
@@ -264,10 +298,11 @@ def main(argv=None):
             if experiment.frozen_concurrency > 1:
                 summary["warmup_ar_batched"] = measure_batch(
                     runner, warmup, tokens, out, warmup_ar, experiment.frozen_concurrency,
-                    name="warmup_ar_batched", speculate=False,
+                    name="warmup_ar_batched", speculate=False, waves=waves,
                 )
                 summary["warmup_batched"] = measure_batch(
-                    runner, warmup, tokens, out, warmup_ar, experiment.frozen_concurrency, name="warmup_batched",
+                    runner, warmup, tokens, out, warmup_ar, experiment.frozen_concurrency,
+                    name="warmup_batched", waves=waves,
                 )
             runner.learner = learner
         session.orthrus = None
@@ -279,10 +314,11 @@ def main(argv=None):
             if experiment.frozen_concurrency > 1:
                 summary["ar_heldout_batched"] = measure_batch(
                     runner, heldout, tokens, out, heldout_ar, experiment.frozen_concurrency,
-                    name="ar_heldout_batched", speculate=False,
+                    name="ar_heldout_batched", speculate=False, waves=waves,
                 )
                 batched = measure_batch(
-                    runner, heldout, tokens, out, heldout_ar, experiment.frozen_concurrency, name="initial_batched",
+                    runner, heldout, tokens, out, heldout_ar, experiment.frozen_concurrency,
+                    name="initial_batched", waves=waves,
                 )
                 summary["initial_batched"] = batched
                 summary["passed"] &= batched["proposed"] > 0

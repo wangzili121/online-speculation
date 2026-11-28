@@ -1,0 +1,259 @@
+{
+  "passed": true,
+  "runtime": "l3",
+  "runtime_devices": [
+    0,
+    1
+  ],
+  "rounds": 9,
+  "warmup": 3,
+  "vocab": 129280,
+  "width": 8,
+  "acceptance_cases": [
+    0,
+    3,
+    7
+  ],
+  "exact_finite_outputs": true,
+  "rejected_nonfinite_cases": 6,
+  "summary": {
+    "split_full_logits": {
+      "d2h_bytes": 7757280,
+      "wall_us": 105584.63,
+      "dispatch_us": 57623.09,
+      "d2h_us": 19291.62,
+      "host_check_us": 28516.19,
+      "wall_p95_us": 139735.27
+    },
+    "split_compact": {
+      "d2h_bytes": 288,
+      "wall_us": 61057.93,
+      "dispatch_us": 58461.11,
+      "d2h_us": 2702.85,
+      "host_check_us": 41.69,
+      "wall_p95_us": 73211.33
+    },
+    "resident_round": {
+      "d2h_bytes": 64,
+      "wall_us": 30387.56,
+      "dispatch_us": 29039.1,
+      "d2h_us": 1285.57,
+      "host_check_us": 40.13,
+      "wall_p95_us": 33153.9
+    }
+  },
+  "samples": {
+    "split_full_logits": [
+      {
+        "accepted": 0,
+        "wall_us": 104704.432,
+        "dispatch_us": 57181.75,
+        "d2h_us": 18875.862999999998,
+        "host_check_us": 28521.459
+      },
+      {
+        "accepted": 3,
+        "wall_us": 104746.732,
+        "dispatch_us": 57305.54,
+        "d2h_us": 18795.982000000004,
+        "host_check_us": 28516.19
+      },
+      {
+        "accepted": 7,
+        "wall_us": 104692.322,
+        "dispatch_us": 57623.09,
+        "d2h_us": 18723.364,
+        "host_check_us": 28208.667999999998
+      },
+      {
+        "accepted": 0,
+        "wall_us": 132213.62,
+        "dispatch_us": 64243.072,
+        "d2h_us": 28141.807,
+        "host_check_us": 39554.71
+      },
+      {
+        "accepted": 3,
+        "wall_us": 106028.724,
+        "dispatch_us": 57848.581,
+        "d2h_us": 19189.134,
+        "host_check_us": 28831.078999999998
+      },
+      {
+        "accepted": 7,
+        "wall_us": 106344.875,
+        "dispatch_us": 58132.369999999995,
+        "d2h_us": 19891.825,
+        "host_check_us": 28179.239999999998
+      },
+      {
+        "accepted": 0,
+        "wall_us": 117170.314,
+        "dispatch_us": 60290.215,
+        "d2h_us": 28441.859,
+        "host_check_us": 28302.06
+      },
+      {
+        "accepted": 3,
+        "wall_us": 105584.634,
+        "dispatch_us": 57501.74,
+        "d2h_us": 19291.624,
+        "host_check_us": 28663.15
+      },
+      {
+        "accepted": 7,
+        "wall_us": 104968.572,
+        "dispatch_us": 56941.259,
+        "d2h_us": 19548.324999999997,
+        "host_check_us": 28355.248
+      }
+    ],
+    "split_compact": [
+      {
+        "accepted": 0,
+        "wall_us": 60096.485,
+        "dispatch_us": 57346.36,
+        "d2h_us": 2643.5640000000003,
+        "host_check_us": 40.95
+      },
+      {
+        "accepted": 3,
+        "wall_us": 67478.187,
+        "dispatch_us": 64672.301999999996,
+        "d2h_us": 2702.8450000000003,
+        "host_check_us": 39.35
+      },
+      {
+        "accepted": 7,
+        "wall_us": 60586.996,
+        "dispatch_us": 57714.06,
+        "d2h_us": 2756.825,
+        "host_check_us": 46.53
+      },
+      {
+        "accepted": 0,
+        "wall_us": 72067.715,
+        "dispatch_us": 62394.969,
+        "d2h_us": 9470.405999999999,
+        "host_check_us": 77.04
+      },
+      {
+        "accepted": 3,
+        "wall_us": 64263.342,
+        "dispatch_us": 59592.364,
+        "d2h_us": 4269.887000000001,
+        "host_check_us": 94.11
+      },
+      {
+        "accepted": 7,
+        "wall_us": 61057.926,
+        "dispatch_us": 58461.111000000004,
+        "d2h_us": 2483.585,
+        "host_check_us": 43.42
+      },
+      {
+        "accepted": 0,
+        "wall_us": 69780.491,
+        "dispatch_us": 61898.138000000006,
+        "d2h_us": 7770.373,
+        "host_check_us": 41.69
+      },
+      {
+        "accepted": 3,
+        "wall_us": 60290.195,
+        "dispatch_us": 57604.229999999996,
+        "d2h_us": 2582.4449999999997,
+        "host_check_us": 40.19
+      },
+      {
+        "accepted": 7,
+        "wall_us": 59892.145,
+        "dispatch_us": 57219.549,
+        "d2h_us": 2566.4260000000004,
+        "host_check_us": 41.44
+      }
+    ],
+    "resident_round": [
+      {
+        "accepted": 0,
+        "wall_us": 29962.672,
+        "dispatch_us": 28682.41,
+        "d2h_us": 1222.532,
+        "host_check_us": 40.13
+      },
+      {
+        "accepted": 3,
+        "wall_us": 30158.643,
+        "dispatch_us": 28816.991,
+        "d2h_us": 1285.122,
+        "host_check_us": 39.3
+      },
+      {
+        "accepted": 7,
+        "wall_us": 30387.563,
+        "dispatch_us": 29039.101,
+        "d2h_us": 1285.572,
+        "host_check_us": 42.86
+      },
+      {
+        "accepted": 0,
+        "wall_us": 32297.336,
+        "dispatch_us": 30468.483,
+        "d2h_us": 1737.853,
+        "host_check_us": 58.43
+      },
+      {
+        "accepted": 3,
+        "wall_us": 30355.923,
+        "dispatch_us": 28993.631,
+        "d2h_us": 1304.762,
+        "host_check_us": 39.68
+      },
+      {
+        "accepted": 7,
+        "wall_us": 30511.823,
+        "dispatch_us": 29125.42,
+        "d2h_us": 1323.123,
+        "host_check_us": 43.41
+      },
+      {
+        "accepted": 0,
+        "wall_us": 30334.333,
+        "dispatch_us": 28995.661,
+        "d2h_us": 1281.132,
+        "host_check_us": 39.27
+      },
+      {
+        "accepted": 3,
+        "wall_us": 30438.613,
+        "dispatch_us": 29139.161,
+        "d2h_us": 1243.292,
+        "host_check_us": 38.76
+      },
+      {
+        "accepted": 7,
+        "wall_us": 30584.203,
+        "dispatch_us": 29231.49,
+        "d2h_us": 1289.963,
+        "host_check_us": 43.29
+      }
+    ]
+  },
+  "lib": "6be1aa9861975d33d632c36b473b5ffe3fde3e30",
+  "environment": {
+    "date": "2026-11-28",
+    "lab": "111",
+    "device": "Ascend 910B3",
+    "cann": "9.0.0",
+    "driver": "25.5.1",
+    "pypto": "2e31e0c2a604c3c859c1268a937f97b0ee2d747f",
+    "simpler": "a5349f42c71666bb8cacfb3759f34eeda1572beb",
+    "pto_isa": "45435c0624c1d0d056bf38aa60d4f56dc0ef3b6b",
+    "ptoas": "0.78",
+    "physical_devices": [
+      6,
+      7
+    ]
+  },
+  "scope": "L3 sampler composition on synthetic logits, Vocab 129280; correctness smoke"
+}
