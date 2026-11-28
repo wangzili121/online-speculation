@@ -13,6 +13,7 @@ from time import perf_counter_ns
 
 import pypto.language as pl
 import torch
+from models.deepseek_v4_1_flash_a3 import lm_head
 from models.deepseek_v4_1_flash_a3.config import FLASH, MAX_LOGIT_ROWS, SAMPLED_FINITE_COLUMN, SAMPLED_IDS_PAD
 from models.deepseek_v4_1_flash_a3.lm_head import greedy_sample
 from pypto.backend import BackendType
@@ -185,12 +186,14 @@ def main():
             assert torch.all(ids[1::2, 0] == 0), name
             assert torch.equal(ids[good, 0], logits[good].argmax(dim=1)), name
 
-    report = dict(passed=True, vocab=VOCAB, physical_rows=ROWS, rounds=args.rounds, warmup=args.warmup,
+    sources = {"prior": args.baseline, "vector": Path(lm_head.__file__), **variants}
+    report = dict(passed=True, vocab=VOCAB, physical_rows=ROWS, dtype=str(logits.dtype),
+                  runtime_device=args.device, masked_baseline=args.masked_baseline,
+                  rounds=args.rounds, warmup=args.warmup,
                   scope="blocking execution of one resident sampler on a single 910B3", cases=cases,
                   precision=dict(reference="torch.argmax and row isfinite", token_mismatches=0,
                                  finite_flag_mismatches=0, fixture_seed=205),
-                  sources={name: sha256(path.read_bytes()).hexdigest()
-                           for name, path in {"prior": args.baseline, **variants}.items()})
+                  sources={name: sha256(path.read_bytes()).hexdigest() for name, path in sources.items()})
     if args.trace_log is not None:
         correctness_runs = sum(masked for _, masked in samplers.values())
         device_samples(args.trace_log, cases, tuple(samplers), args.warmup, args.rounds, correctness_runs)

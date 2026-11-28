@@ -43,6 +43,10 @@ Lib 5633e3f 的 tile 1280 对比 2560 和 5120。输入 FP32 16×129280，按实
 
 [逐轮样本、输入和源码 SHA256](validation/dsv41/pypto-a3-greedy-tile-sweep.json)
 
+| 后续候选 | 配置与样本 | 前后耗时 | 精度与选择 |
+| --- | --- | --- | --- |
+| 基于 012554f，在循环内只保存 tile 偏移，循环后加 lane 索引 | 单卡 FP32 16×129280，tile 5120，归约 8 行，5+100 | 设备 μs 按有效行 0/1/7/8/16 为 41.68/61.08/62.30/62.58/64.11 → 41.63/59.13/59.81/60.31/61.81。阻塞约 20.4–20.9 ms | Torch ID 和标志通过。阻塞无一致收益，保留现状。[偏移候选](validation/dsv41/pypto-a3-greedy-deferred-offsets.json) |
+
 使用最终 Lib 的两卡 L3 合成 logits 回放也通过。K8，接受 0/3/7，3 次预热、9 次检查样本，覆盖 Draft 或 Verify 的 6 个非有限值用例。[L3 回归](validation/dsv41/pypto-a3-tile5120-l3-correctness.json)
 
 ### Draft 驻留上传
@@ -64,7 +68,7 @@ Lib 5633e3f 的 tile 1280 对比 2560 和 5120。输入 FP32 16×129280，按实
 | L3 两卡 | 32 | 512 | 165376 | 2.320 | 1.811 | 1.022 |
 | L3 两卡 | 32 | 16384 | 165376 | 2.238 | 1.776 | 1.005 |
 
-单独复用线程池在四卡 K32／容量 512 出现退化，保留为试验记录。[四卡线程池](validation/dsv41/pypto-a3-draft-upload-pool-tp4.json) · [两卡注册镜像](validation/dsv41/pypto-a3-draft-upload-registered-l3-2card.json)
+单独复用线程池在四卡 K32／容量 512 出现退化，保留为试验记录。注册镜像四卡复验的 L3 worker 在设备初始化时返回 507899 / Resource_Busy，未取得候选数据。[四卡线程池](validation/dsv41/pypto-a3-draft-upload-pool-tp4.json) · [两卡注册镜像](validation/dsv41/pypto-a3-draft-upload-registered-l3-2card.json)
 
 ### Draft／Verify 采样记录回读
 
