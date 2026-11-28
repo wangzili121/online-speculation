@@ -19,7 +19,8 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
     M, C, PAGE = shape.query_tile, capacity, shape.page_size
     TABLE_COLUMNS = shape.context // PAGE
     # K32 整块 query 用较宽的 KV tile，减少 QK/PV 的跨核交接。
-    SPAN = min(capacity, 256) if M == 32 else 128
+    SPAN = min(capacity, 256 if M == 32 else 128)
+    PAGE_ROWS = min(PAGE, SPAN)
     ROWS = pool_layers * HK * physical_pages * PAGE
     SLOTS = 1 if M == 32 else 2
 
@@ -36,18 +37,18 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
         else:
             local = pl.gather_row(local, zero, [0, 0], [0, 0], [SPAN, D])
         # 每次只搬同一物理页的有效连续行；末页尾部和 inactive MASK 行不读。
-        for page in pl.range(SPAN // PAGE):
-            begin = start + page * PAGE
+        for page in pl.range(SPAN // PAGE_ROWS):
+            begin = start + page * PAGE_ROWS
             if begin < past:
-                count = pl.min(PAGE, past - begin)
+                count = pl.min(PAGE_ROWS, past - begin)
                 physical = pl.read(table, [begin // PAGE])
                 source = ((layer * HK + head) * physical_pages + physical) * PAGE
-                local = pl.gather_row(local, pool, [page * PAGE, 0], [source, 0], [PAGE, D],
+                local = pl.gather_row(local, pool, [page * PAGE_ROWS, 0], [source, 0], [PAGE_ROWS, D],
                                       valid_shape=[count, D])
             lo = pl.max(begin, past)
-            hi = pl.min(begin + PAGE, past + width)
+            hi = pl.min(begin + PAGE_ROWS, past + width)
             if hi > lo:
-                local = pl.gather_row(local, block, [lo - start, 0], [lo - past, head * D], [PAGE, D],
+                local = pl.gather_row(local, block, [lo - start, 0], [lo - past, head * D], [PAGE_ROWS, D],
                                       valid_shape=[hi - lo, D])
         return local
 
@@ -155,8 +156,8 @@ def make_paged_attention(shape=AttentionShape(), *, physical_pages=256, pool_lay
                                      capacity=size, skip_full_history_zero=skip_full_history_zero)
 
     if capacity is not None:
-        if type(capacity) is not int or capacity not in {128, 256, 512, 1024} or capacity > shape.context:
-            raise ValueError("capacity must be 128, 256, 512 or 1024 within the context")
+        if type(capacity) is not int or capacity not in {64, 128, 256, 512, 1024} or capacity > shape.context:
+            raise ValueError("capacity must be 64, 128, 256, 512 or 1024 within the context")
         return fixed(capacity)
     import pypto.language as pl
     TABLE_COLUMNS = shape.context // shape.page_size

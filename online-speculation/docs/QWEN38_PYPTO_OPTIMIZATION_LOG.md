@@ -1,0 +1,107 @@
+# Orthrus-Qwen3.8 PyPTO 性能与精度记录
+
+记录 Orthrus 起草、验证、反馈和在线反向的实际对照。设备时间窗取最早任务开始至最晚任务结束，resident 调用还包含提交与同步，服务耗时再包含调度、输入和在线更新等开销。各表只在同一行内比较，原始记录含具体样本和运行时版本。TP2 在 OneServing `b99e118` 上验证，早期 TP1 记录使用其各自固定的版本。
+
+每次优化新增一行，并附原始数据。须记录源码版本、设备/TP、dtype 与布局、物理行数和实际有效长度、历史长度/页/头维度、基线及候选配置、预热和重复次数、计时边界与中位数、参考实现与实际误差、缓存或状态检查、采用情况。不同形状分别记，端到端另记数据流/并发/头版本/采样/接受长度。历史记录缺字段时标明缺失。编译失败和负收益也留行。多形状算子有独立的 [CSV 明细][cases]，包含历史/块长、基线/候选、墙钟和设备窗、实测误差及样本数。空字段表示原始报告没有记录。
+
+## 起草算子
+
+下表为 A2 910B3，BF16 激活和参数，浮点归约依各原始记录。分页 Attention 表里的历史和有效块是两个独立长度。
+
+| 轮次与算子 | 关键配置 | 改动及计时 | 精度与状态 | 采用情况与证据 |
+| --- | --- | --- | --- | --- |
+| 11-07 双向 Attention 融合 | TP1，本地 Q/KV=24/4，D256，物理 K32，历史 480，页16，上下文512，query tile16 | 分阶段 → 融合，设备窗 203.28 → 108.34 μs，单次 profile。13 个形状的 resident 范围 0.963–1.060 → 0.885–0.963 ms | 逐形状通过 Native 舍入参考及独立 SDPA，输入逐字节相同 | 保留 fused 对照。[逐形状报告][attn7] · [profile][profile7] |
+| 11-07 历史与临时 KV 直读 L1 | 同上，query tile16 / 32 | fused → 分页16 → 分页32，设备窗 108.34 → 64.08 → 53.40 μs，单次 profile。resident 0.885–0.963 → 0.827–0.911 → 0.812–0.894 ms | 52 项含 NaN 无效输入，缓存只读，实际误差见逐形状报告 | 分页成为 TP2 接入路径。[逐形状报告][attn7] |
+| 11-09 Attention 加宽 KV tile | TP1，Q/KV=24/4，D256，K32，页16，上下文512，query tile32，5 次设备采样 | KV span128 → 128/256。历史 0 时 28.24 → 27.16 μs，历史480 时 52.26 → 47.76 μs | 13 组前后共 26 项精度和只读检查 | 保留容量相关的分块。[原始记录][span] |
+| 11-09 Attention 减小 KV tile / 双头读取 | 同批 K32 TP1，长历史 480 | 分别试 64 KV span 与两个 Q head 共用 KV，设备窗约升至 63–64 μs | 两项均通过原精度检查 | 保留原分块。双流水槽和更大双头 query tile 超 A2 Vector 内存。[实验记录][k9] |
+| 11-09 GDN QKV 投影 | TP1，输入 `[32,5120]`，输出 `[32,10240]`，BF16，K512 归约 | 16+16 → K32，设备窗 134.72 → 73.48 μs | 与原生逐字节相同，Torch 误差见原始报告 | 采用 K32。[逐项报告][proj] |
+| 11-09 GDN Z / A / B 投影 | TP1，输入 `[32,5120]`，Z=6144，A/B 每支物理宽128 | 16+16 → K32，设备窗 Z 86.18 → 45.88 μs，A 或 B 12.84 → 9.38 μs | 与原生逐字节相同 | 采用 K32。[逐项报告][proj] |
+| 11-09 GDN O / Full Q、K、V 投影 | TP1，K32。GDN O=6144→5120，Full Q=5120→12288，K/V 分别=5120→1024 | 设备窗 GDN O 76.42 → 36.50 μs，Full Q 164.80 → 88.34 μs，单 K/V 18.10 → 11.52 μs | 与原生逐字节相同 | 采用 K32，宽投影 N128、小投影 N64，N256 超片上容量。[逐项报告][proj] |
+| 11-09 共享 MLP 与输入 RMSNorm | TP1，K32，MLP 中间维17408，RMSNorm hidden5120 | gate/up 单路 230.50 → 115.70 μs，down 148.72 → 80.98 μs，RMSNorm 31.82 → 7.06 μs | MLP 与原生逐位相同。Norm 通过 Torch `rtol=.02, atol=.002` | 使用 K32 执行，权重仍共享。以上投影/Norm 各预热5次、墙钟50次，设备窗另采5次。[验证说明][gdn9] |
+| 11-09 GDN 递推与 Q/K norm 融合 | TP1，packed `[32,10240]`，48 value heads，D128，历史 `[48,128,128]` FP32，非零初态 | 原生约 1073 μs → Vector 约 200 μs。value tile=16/32/64 分别约 327/231/201 μs | 宽度 1/7/16/17/31/32，零/非零初态，输出、临时最终状态及只读历史过检 | 保留 tile64。tile128 编译失败，仅输出候选收益约0.9% 未接入。[记录][k9] |
+| 11-19 GDN 卷积块内并行 | TP2 本地维5120，K32，单/双请求，kernel width4，读取三个历史激活，末层3次 profile | sequential → parallel128。单块 20.42 → 10.04 μs，双块 49.66 → 18.10 μs | 18 项逐位相同，Torch 最大绝对差0。真实 logits 审计与历史只读通过 | TP2 优化配置。[验证记录][conv] |
+| 11-19 GDN 输入预取 | TP2 本地24 value heads，D128，K32，非零初态，value tile64 | sequential → 整块预取，两轮均无稳定收益。第二轮单块 127.56 → 127.44 μs，双块 187.30 → 187.50 μs | 共24项逐位相同，历史不变 | 不采用。tile128 普通/预取需264192/312832 B Vector 缓冲，超过188416 B。[实测及编译记录][prefetch] |
+| 11-20 GDN 整块预计算 decay | 同类 TP2 递推，K32，单/双请求 | 126.38 → 129.36 μs / 185.62 → 191.72 μs，设备窗 | 12项逐位相同，目标状态不变 | 不采用。[实测记录][decay] |
+| 11-27 Attention 跳过满历史 tile 清零 | TP2 本地 Q/KV=12/2，D256，页128，上下文512，物理 K32，query tile16 | 历史504 / 有效K8 时设备窗 40.94 → 37.51 μs，各2次。18种形状 resident 降幅中位0.07% | 全形状逐位相同，无效区域 NaN，历史不变 | 保留独立选项。[逐形状][nov27attn] · [profile][nov27prof] |
+| 11-27 GDN 尾部批量清零 | TP2 本地24 value heads，D128，物理16/32行，非零历史，单/双请求，5/8组宽度 | 逐行清零 → 先清整块，再写有效行。resident 调用降幅中位0.41% / 0.37% | 候选逐位相同，Torch 误差和逐次时长可查 | 保留独立选项。[16行][gdn16] · [32行][gdn32] |
+| 11-21 GDN 跳过无效行 | TP2 本地24 heads，D128，K32 存储，双请求有效8/8，非零初态 | 补齐递推 → 有效行递推，resident 1.199 → 1.077 ms | 8组有效前缀逐位相同、尾部为零，Torch 最大 rel-L2 7.62e-5、最大绝对差 0.000244，目标状态不变 | 已有服务选项。[逐形状验证][width] |
+| 11-28 Attention 的短序列专用跨度 | TP2 本地Q/KV=12/2，D256，物理K32，query16，页128。512/1024总上下文，两种各9组，历史0–62，块宽2/8/32。预热5、计时24、设备窗各3 | score span128→64。空历史+K8 设备窗 26.04→19.90 / 28.50→21.26 μs。resident 各形状降幅中位 0.16% / 0.29% | 18个形状对旧路径最大差0，独立 SDPA 最大绝对差0.001953，页表/历史不变，有效区外注入 NaN | 候选保留在独立入口。512档历史62+2的设备窗 23.88→25.08 μs，serving 保留128起步。[512][short512] · [1024][short1024] |
+
+## 反馈、训练与发布
+
+| 轮次与算子 | 关键配置 | 改动及计时 | 精度与状态 | 采用情况与证据 |
+| --- | --- | --- | --- | --- |
+| 11-11 训练计算与反馈传输 | 两个独立 NPU worker，1次预热和3次计时，真实冻结反馈 | 原路径 → 前缀 → 组合优化。last-1: 1.631 → 1.356 → 0.520 s。last-4: 5.252 → 4.931 → 1.504 s | optimizer 状态和 loss 完全相同 | 历史执行路径。[完整对照][upd11] |
+| 11-19 全词表 TV/KL 与 logits 梯度 | 单 A2，词表248320，物理32行，7个监督位置，tile512→2560，真实权重及合成输入 | 完整 last-1 训练图 TV 37.317 → 34.102 ms，KL 35.946 → 33.757 ms。last-4 TV 102.932 → 100.853 ms，KL 102.309 → 100.637 ms | last-1 max 梯度 rel-L2 0.00198/0.00104，logits 逐位相同。last-4 梯度和 logits 逐位相同，33组非零梯度 | 采用大 tile。[last-1][tv1] · [last-4][tv4] |
+| 11-19 last-1 合并训练图 | A2，真实权重及模型形状，合成 hidden/history/teacher，各8次 | 3次 HOST 入口 → 一次。full 41.15 → 38.36 ms，norms 37.88 → 35.06 ms，output_norms 37.56 → 34.75 ms | logits、loss、所选梯度逐位相同，TV 对过 Torch | last-1 使用单入口，last-4 有界分段。[训练提交对照][online] |
+| 11-19 权重发布布局 | A2，真实 step160，TP2 目标布局，CPU 与设备排布，含 D2H | last-1 full 150.41 → 20.90 ms，output_norms 52.58 → 7.33 ms，norms 0.42 → 1.18 ms。last-4 795.41 → 81.69 ms，8对样本 | bank 逐位相同，last-4 15个 bank 源缓冲不变 | full 有设备选项，小更新路径保留 CPU。该数不含 H2D 到两个服务 rank。[发布对照][online] |
+| 11-20 反馈共享缓冲 | 单 A2 两个 BF16 词表分片（124160/片），CPU 1线程。有效行1/3/4，含 D2H、CPU 处理、H2D | 临时 buffer → 预注册。温度1为 3.356→0.742 / 8.720→1.746 / 10.869→2.132 ms，温度1/16为 8.184→4.786 / 20.652→15.032 / 29.606→22.277 ms | 教师行逐位相同，尾部边界、第二 slot、旧快照不变 | 采用。[原始 DMA 记录][feedback] |
+| 11-20 教师缩放搬到 NPU | 单 A2，私有 BF16 教师行，1–4有效行，温度 1 / 1/4 / 1/16，预热4、20次交错 | 4行温度1/4: 22.60 → 5.31 ms，1/16: 21.60 → 5.97 ms，含传输 | 12组有效行与 CPU 逐位相同，其他教师行保持不变。真实两卡发布哈希一致 | 设备缩放选项。[逐形状记录][teacher] |
+| 11-19 至 11-21 梯度有限性与范数 | A2，FP32，扁平 last-1/4 分别 104861696 / 454946816 元素，含分级归约和检查 | 串联 → 一次 HOST。last-1 5.954 → 2.441 ms，last-4 11.270 → 7.025 ms | 各中间归约逐位相同，NaN/±Inf/平方溢出正确拦截 | TP2 采用，保留 Adam 前后两次检查。[原始记录][statistics] |
+| 11-21 缩短 last-1 训练物理行 | 真实27B参数及 248320 词表，K8/16，历史0/127/496，监督7/3/15，各8次 | 早期 16行全图 36.09→80.96 ms。逐项定位 LM input VJP 32→16行从8.673→67.118 ms。重做长词表分块后，TV 整图32→16行 35.368→28.657 ms（历史0、K8），其余形状看明细 | 六组活跃 logits、六个参数梯度逐位相同，输入不变 | 16行用于显式 last-1 配置。[早期反例][rows259] · [组件][linear262] · [修复后6组][rows263] |
+| 11-27 权重直写 | TP2 真实 last-1/4，尝试从渲染缓冲直发 | last-1 条件表达式、last-4 INT32/INDEX 编译失败 | 无真机数值。跨 rank 访问及后续版本的隔离待验证 | 未接入。[记录][nov27] |
+| 11-27 权重梯度 dW 任务分组 | 单 A2，BF16 输入、FP32 输出，物理32行和8个有效梯度位置。Q `12288×32×5120`，K/V `1024×32×5120`，O `5120×32×6144` | group16 → 24 → 32，Q 1.880→1.741→1.720 ms，K/V 1.001→1.010→0.988 ms，O 1.357→1.304→1.292 ms。group4/8 更慢。合并 last-1 图 K8/K32：33.66→33.52 / 33.66→33.38 ms | 独立 dW 与 Torch 逐位一致，合并图六个梯度及 logits/loss 逐位一致 | 保留复测，默认16。[小分组][dwsmall] · [大分组][dw] · [整图][graph] |
+
+## Serving 对照
+
+| 轮次 | 固定条件 | 改动与测量结果 | 功能及当前状态 |
+| --- | --- | --- | --- |
+| 11-05 参数预处理与驻留缓冲 | 同一 A2，真实测试 head，TP1，K32，固定前缀，CPU4线程 | 每轮读文件转换/528次分配释放 → 启动准备并复用缓冲，起草56.63→2.70 s，基线2次、候选3次。独立按层→打包 H2D 2.00→1.92 s，各3轮 | 31×248320 logits 和候选一致，历史事务通过 | 历史TP1路径。含每轮流式上传14.5 GB。[原始说明][portbase] |
+| 11-05 验证回读及 GDN 快照 | 真实27B TP1，K32，首拒/接受1再拒/全接受，24个交错事务 | 按行→批量回读，验证前向减少约70–80 ms。独立快照预注册：有拒绝约1.05–1.07→0.54–0.55 s，全接收0.65→0.38 s | 输出和已提交历史一致 | 历史TP1路径。快照缓冲用约310 MB主机内存。[原始说明][portbase] |
+| 11-05 CPU 词表归约 | 31×248320 BF16 logits，CPU4线程，交错测量 | FP32临时量 → BF16 aminmax/max，选择中位59.62→17.19 ms | NaN/Inf、并列取首个及输出一致 | 历史TP1路径。[原始说明][portbase] |
+| 11-07 四层下发、分页起草 | 真实 27B TP1，K32，单活动请求，上下文512 | 四层提交的同步调用从327.2→283.7 ms。早期单独替换分页核时完整起草 2.417→2.401 s，含约2.05 s 参数上传 | 对照均使用真实 head，读写缓存和 greedy 结果见原文。[分阶段记录][paged] |
+| 11-09 完整 K32 组与 NUMA | 真实 27B TP1，K32，分页 Attention，单活动请求，greedy，六轮交错 | Vector GDN 四层组同步计算 0.255→0.131 s，含上传 1.221→1.097 s。独立比较 NUMA：head 上传 1.595→0.947 s，完整起草 1.740→1.094 s | 128个层级 HF 检查最大 rel-L2 0.321%。两项各用自己的基线。[K32、NUMA及来源][k32] |
+| 11-10 至 11-11 验证早停 | TP1，真实 last-4 TV head，物理K32，4条 dev ×2，输出512 token | 一个16行 tile验证失败/EOS时不算后续 tile，验证/回放 81.57→57.98 s，610→440 次调用，吞吐4.30→5.39 tok/s | 请求逐 token 相同，平均接受1.252。[验收与证据][online] |
+| 11-18 单/双起草合批 | 两张 A2 TP2，step160，8条 GSM8K ×64 token，greedy，并发2 | 两个请求分别起草 → 合并起草，174→88次调用，吞吐25.48→31.89 tok/s，同期 AR 29.32 tok/s | 逐 token 一致。[服务对照][port] |
+| 11-21 双请求紧凑行 | TP2，历史容量128/128、256/128、256/256，K8/K16，按请求分别压紧 | 双请求的物理计算32+32→16+16，对外仍32+32。GSM384 完整探索同时改动了统计融合，不能提取单独吞吐收益 | 有效 logits 逐位一致，K8的8次更新轨迹和发布哈希一致，K16整模型也按AR逐token检查 | 已有服务选项。[完整报告][compact] |
+| 11-27 CPU 批量解析及回滚缓冲 | 固定 OneServing，CPU 单线程，32/64物理行，分别7/14/62个有效候选，5组×400次 | CPU 解析 1.468→0.127 / 2.875→0.184 / 3.062→0.225 ms，只计解析 | 148组与原生结果及错误相同，真实 27B 更新轨迹相同。已采用。[CPU记录][packed] · [TP2实测][host] |
+| 11-27 起草结果直接回读 | 两张 A2，32/64行、每 rank 词表124160，独立各80次。模型短流：8条 GSM8K ×32 token，TP2，step128，K8，greedy，last-1 | 独立调度加回读 3.45→1.85 / 3.74→2.27 ms。相对尚未优化前，在线组 draft 3.320→3.033 s，完整在线吞吐 22.23→23.10 tok/s，同期 AR 23.18→23.51 | 决策逐位相同，greedy 对 AR、接受及更新结果相同。已采用。[独立][shared] · [同卡实测][served] |
+| 11-28 验证结果直接回读 | 同两张 A2，TP2，step128，8条 GSM8K ×32 token，并发2，K8，last-1 每16轮更新/每4步发布，验证最多4行/请求 | 目标验证直接返回决策包，省两次独立回读。固定 24.20→24.38，在线 23.10→23.45，AR 23.51→23.54 tok/s。新路径的在线决策解析累计12.32 ms / 56次目标验证调用，旧记录未拆出对应时间 | Greedy、133个接受候选、102轮、6次更新及1次发布与基线相同。采样和原生AR继续走各自原路径 | 已采用。结果是短流，真实路径共1177项 CPU 回归通过。[TP2实测][verify28] |
+
+## 和 DSpark 的接入边界
+
+DSpark 从服务配置选定模型与 drafter，runner 将请求降低到明确的缓存及 kernel ABI，并在 prefill 结束、提交、拒绝、释放时管理 drafter 状态。它同时提供 ABI/状态单测与真实 HTTP 回归。这些接口划分和验收方式值得沿用。[PyPTO Serving DSpark 内部设计](https://www.pypto.ai/pypto-serving/models/deepseek-v4/dspark-internals/)
+
+Orthrus 已有 head 校验、原生 AR、目标 KV/GDN 历史只读起草、候选分段验证和回滚，参数发布在请求安全边界。当前接入成熟度是固定 OneServing 版本的 runner 适配，仍引用其内部 scratch、布局、缓存和 dispatch 协议。把候选回读的分工进一步收敛到显式扩展点、将 head 和 runner 的启动检查整合到公共配置入口、为组合配置保留 HTTP 与真实 NPU 回归，能够减少基模升级时的耦合。DSpark 的私有 draft KV 与 Markov 采样属于 DSpark 模型契约，Orthrus 继续用目标模型历史和自己的 draft/head 计算。[Orthrus TP2 适配](QWEN38_PYPTO_PORT.md)
+
+[attn7]: validation/pypto-qwen38/paged-attention-20261107/component.json
+[profile7]: validation/pypto-qwen38/paged-attention-20261107/profile-summary.json
+[span]: validation/pypto-qwen38/kernel-optimization-20261109/attn-span256.json
+[k9]: validation/pypto-qwen38/kernel-optimization-20261109/README.md
+[proj]: validation/pypto-qwen38/projection-kernels-20261109/projection32-release.json
+[gdn9]: QWEN38_PYPTO_GDN_KERNEL_TASK.md
+[conv]: validation/pypto-qwen38/online-datasets-20261119/convolution/validation-summary.json
+[prefetch]: validation/pypto-qwen38/online-datasets-20261119/recurrence/validation-summary.json
+[decay]: validation/pypto-qwen38/online-datasets-20261119/recurrence/decay-precompute131-summary.json
+[nov27attn]: validation/pypto-qwen38/optimization-20261127/device.json
+[nov27prof]: validation/pypto-qwen38/optimization-20261127/profile.json
+[gdn16]: validation/pypto-qwen38/optimization-20261127/gdn-rows16.json
+[gdn32]: validation/pypto-qwen38/optimization-20261127/gdn-rows32.json
+[upd11]: validation/pypto-qwen38/update-performance-20261111/summary.json
+[tv1]: validation/pypto-qwen38/online-datasets-20261119/loss-tiles/summary.json
+[tv4]: validation/pypto-qwen38/online-datasets-20261119/loss-tiles/last4-summary.json
+[statistics]: validation/pypto-qwen38/online-datasets-20261119/statistics214/summary.json
+[feedback]: validation/pypto-qwen38/online-datasets-20261119/feedback141/189.1.227.167/feedback-dma141/report.json
+[teacher]: validation/pypto-qwen38/online-datasets-20261119/teacher142/159.138.5.111/teacher-device142/report.json
+[nov27]: validation/pypto-qwen38/optimization-20261127/README.md
+[dwsmall]: validation/pypto-qwen38/optimization-20261127/training-dw.json
+[dw]: validation/pypto-qwen38/optimization-20261127/training-dw-wide.json
+[graph]: validation/pypto-qwen38/optimization-20261127/training-suffix-tasks.json
+[paged]: QWEN38_PYPTO_PAGED_VALIDATION.md
+[k32]: validation/pypto-qwen38/k32-integration-20261109/README.md
+[online]: QWEN38_PYPTO_ONLINE_STUDY.md
+[port]: QWEN38_PYPTO_PORT.md#oneserving-tp2-双请求起草
+[packed]: validation/pypto-qwen38/optimization-20261127/packed-draft-decisions.json
+[host]: validation/pypto-qwen38/optimization-20261127/serving-host-merge.json
+[shared]: validation/pypto-qwen38/optimization-20261127/shared-output.json
+[served]: validation/pypto-qwen38/optimization-20261127/serving-shared-output.json
+[cases]: validation/pypto-qwen38/kernel-cases.csv
+[width]: QWEN38_PYPTO_DRAFT_WIDTH.md#执行与正确性
+[portbase]: QWEN38_PYPTO_PORT.md#推理开销对照
+[short512]: validation/pypto-qwen38/optimization-20261128/short512.json
+[short1024]: validation/pypto-qwen38/optimization-20261128/short1024.json
+[rows259]: validation/pypto-qwen38/online-datasets-20261119/rows257/npu259/report.json
+[linear262]: validation/pypto-qwen38/online-datasets-20261119/rows257/training-linear-v262/report.json
+[rows263]: validation/pypto-qwen38/online-datasets-20261119/rows257/training-rows-v263/report.json
+[compact]: QWEN38_PYPTO_ROW_LAYOUT.md
+[verify28]: validation/pypto-qwen38/optimization-20261128/serving-verify-decisions.json

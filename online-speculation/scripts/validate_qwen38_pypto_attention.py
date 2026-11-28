@@ -75,6 +75,8 @@ def main():
     parser.add_argument("--tune-paged", action="store_true", help="compare paged query tiles 16/32 in the same worker")
     parser.add_argument("--compare-full-history", action="store_true",
                         help="compare the paged reference against skipping zero fill for complete history spans")
+    parser.add_argument("--compare-short-span", action="store_true",
+                        help="compare fixed 128 and 64 score spans for history plus block up to 64")
     args = parser.parse_args()
     if args.device < 0 or args.repeats < 3 or args.output.exists() or args.profile_repeats < 1:
         parser.error("require an assigned device, 3+ repeats and a new output")
@@ -84,6 +86,8 @@ def main():
         parser.error("tune-paged requires backend=all and query-tile=16")
     if args.compare_full_history and args.backend != "paged":
         parser.error("compare-full-history requires backend=paged")
+    if args.compare_short_span and (args.backend != "paged" or args.compare_full_history):
+        parser.error("compare-short-span requires backend=paged without compare-full-history")
     if args.context != 512 and (args.backend != "paged" or args.query_tile != 16 or args.tune_paged):
         parser.error("1024 context requires standalone paged backend with query tile 16")
     if args.q_heads % args.kv_heads:
@@ -135,6 +139,8 @@ def main():
             backends.append("paged32")
         if args.compare_full_history:
             backends.append("paged_full_history")
+        if args.compare_short_span:
+            backends.append("paged_short64")
         programs = {}
         configurations = {}
         for backend in backends:
@@ -143,7 +149,12 @@ def main():
             candidate_shape = AttentionShape(query_tile=tile, context=shape.context, page_size=shape.page_size,
                                              q_heads=shape.q_heads, kv_heads=shape.kv_heads)
             configurations[backend] = dict(query_tile=tile)
+            capacity = None
+            if args.compare_short_span:
+                capacity = 64 if backend == "paged_short64" else 128
+                configurations[backend]["score_capacity"] = capacity
             factory = (make_paged_attention(candidate_shape, physical_pages=kp.shape[2], pool_layers=2,
+                                            capacity=capacity,
                                             skip_full_history_zero=backend == "paged_full_history") if backend.startswith("paged") else
                        make_attention(shape, backend=backend, physical_pages=kp.shape[2], pool_layers=2))
             programs[backend] = factory[1].compile(*tensors, 0, 32, 0, config=config)
@@ -174,6 +185,12 @@ def main():
             cases += ((481, 32), (511, 8), (512, 32), (895, 32), (992, 32), (1022, 2))
         if args.compare_full_history:
             cases += ((128, 8), (255, 8), (256, 8), (384, 8), (504, 8))
+        if args.compare_short_span:
+            cases = ((0, 8), (0, 32), (15, 8), (16, 8), (31, 32), (32, 32), (55, 8), (56, 8), (62, 2))
+        report["measurement"] = dict(warmup_per_case=5, repeats_per_case=args.repeats,
+                                     profile_repeats=args.profile_repeats if args.profile else 0,
+                                     seed=173, dtype="BF16 Q/K/V/gate, FP32 bias and softmax",
+                                     pool_layers=2, physical_pages=physical_pages)
         for case_index, (past, width) in enumerate(cases):
             cache_layer = case_index % 2
             pages = (past + shape.page_size - 1) // shape.page_size
@@ -212,7 +229,7 @@ def main():
                 compiled = programs[backend]
                 worker.run(compiled, *handles, past, width, cache_layer, config=config)
                 worker.copy_from(output.data_ptr(), handles[-1].data_ptr, output.numel() * output.element_size())
-                if args.compare_full_history:
+                if args.compare_full_history or args.compare_short_span:
                     compared_outputs[backend] = output.clone()
                 for host, original, handle in zip(before, tensors[:-1], handles[:-1], strict=True):
                     worker.copy_from(host.data_ptr(), handle.data_ptr, host.numel() * host.element_size())
@@ -251,6 +268,11 @@ def main():
                 print(json.dumps(row), flush=True)
             if args.compare_full_history and not torch.equal(compared_outputs["paged"], compared_outputs["paged_full_history"]):
                 raise AssertionError(f"complete-history path changed output at past={past}, width={width}")
+            if args.compare_short_span:
+                reference, candidate = compared_outputs["paged"], compared_outputs["paged_short64"]
+                for row in report["cases"][-2:]:
+                    row["pair_max_abs"] = (reference.float() - candidate.float()).abs().max().item()
+                    row["pair_bitwise"] = torch.equal(reference, candidate)
         report["passed"] = True
     except BaseException as error:
         report["error"] = repr(error)

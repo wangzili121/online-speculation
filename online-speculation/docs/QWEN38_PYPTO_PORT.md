@@ -387,6 +387,8 @@ Orthrus HTTP 检查在 61 的单张 A2 上通过，加载的是 TP2 在线 last-
 
 ## 推理开销对照
 
+[算子与 Serving 优化台账](QWEN38_PYPTO_OPTIMIZATION_LOG.md) 按实验记录配置、时长、精度和采用情况。
+
 在同一张 A2、同一个真实 TP4 测试 head 和相同历史前缀上，分别测量初版和参数缓冲版本。CPU 使用 4 个线程，所有 NPU 调用同步完成后计时结束；不计入启动、缓存哈希和落盘时间。记录见 `validation/pypto-qwen38/optimization-20261105/`。
 
 | 项目 | 初版 | 参数缓冲版本 |
