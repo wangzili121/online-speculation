@@ -1116,6 +1116,32 @@ def test_offline_worker_rejects_serving_mode():
         worker.orthrus_offline_step([3, 5, 8, 9], 0)
 
 
+@pytest.mark.parametrize("candidates", [1, 2, 3])
+@torch.no_grad()
+def test_offline_probe_matches_sequential_greedy_verification(candidates):
+    from blockspec.parallel.qwen38_training import offline_probe
+
+    hf = fixture()
+    model = from_native_model(native_fixture(hf, inference=True), hf.config,
+                              tp=TensorParallel(), block_size=4, mask_token_id=1)
+    tokens = torch.tensor([[3, 5, 8, 9, 11, 12, 13]])
+    anchor = 3
+    history = model(tokens[:, :anchor]).cache
+    noisy = torch.full((1, 1 + candidates), 1, dtype=torch.long)
+    noisy[:, 0] = tokens[:, anchor]
+    proposed = model(noisy, view="draft", cache=history).logits[0, :candidates].argmax(-1)
+    prefix = tokens[:, :anchor + 1]
+    accepted = 0
+    for token in proposed.view(-1, 1):
+        if token.item() != model(prefix).logits[0, -1].argmax().item():
+            break
+        accepted += 1
+        prefix = torch.cat((prefix, token.view(1, 1)), dim=1)
+    result = offline_probe(model, tokens, anchor, candidates)
+    assert result["accepted_candidates"] == accepted
+    assert result["kl"] >= 0
+
+
 def test_cpu_offload_keeps_each_mixer_parameter_dtype():
     from blockspec.parallel.qwen38_training import offline_feedback
     hf = fixture().to(torch.bfloat16)

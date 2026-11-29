@@ -72,6 +72,14 @@ class OrthrusWorkerExtension:
         return {"rank": draft.tp.rank, "version": draft.learner.version,
                 "directory": str(root / f"version{draft.learner.version}")}
 
+    def orthrus_offline_probe(self, token_ids, anchor, candidates):
+        from ..parallel.qwen38_training import offline_probe
+        draft = self.model_runner.drafter
+        if not getattr(draft, "qwen38_native_proposer", False) or not draft.options.get("offline", False):
+            raise RuntimeError("offline validation requires an offline Orthrus worker")
+        tokens = torch.tensor([token_ids], device=draft.model.embedding.weight.device, dtype=torch.long)
+        return offline_probe(draft.model, tokens, anchor, candidates)
+
 
 class Qwen38OrthrusProposer:
     qwen38_native_proposer = True

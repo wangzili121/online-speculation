@@ -20,3 +20,25 @@ def offline_feedback(model, tokens, anchor):
     noisy[:, 0] = clean[:, 0]
     boundary = model.draft_boundary(noisy, history)
     return Feedback(noisy, history, teacher, width - 1, boundary)
+
+
+@torch.no_grad()
+def offline_probe(model, tokens, anchor, candidates):
+    """Measure teacher KL and actual greedy prefix acceptance at a fixed anchor."""
+    from ..losses import divergence
+
+    item = offline_feedback(model, tokens, anchor)
+    if not 1 <= candidates <= item.valid:
+        raise ValueError("probe candidates must fit the draft block")
+    student = model.forward_suffix(item.boundary, cache=item.cache, logit_range=(0, item.valid)).logits[0]
+    loss = divergence(student, item.teacher_logits, "forward_kl").mean()
+    if not torch.isfinite(loss):
+        raise ValueError("nonfinite validation KL")
+    if candidates != item.valid:
+        noisy = item.inputs[:, :candidates + 1]
+        student = model(noisy, view="draft", cache=item.cache).logits[0, :candidates]
+    proposed = student.argmax(-1)
+    verify = torch.cat((item.inputs[:, :1], proposed[None, :-1]), dim=1)
+    target = model(verify, cache=item.cache).logits[0].argmax(-1)
+    accepted = (proposed == target).to(torch.int32).cumprod(0).sum()
+    return {"kl": float(loss), "accepted_candidates": int(accepted)}
