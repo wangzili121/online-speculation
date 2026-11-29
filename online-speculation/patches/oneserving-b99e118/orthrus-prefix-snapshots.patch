@@ -1,0 +1,41 @@
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -22,6 +22,7 @@
+ N_COPY = pl.dynamic('QWEN_COPY_PAGES')
+ SIG_ROWS = pl.dynamic('QWEN_SIG_ROWS')
+ SIG_COLS = pl.dynamic('QWEN_SIG_COLS')
++ORTHRUS_VERIFY_PREFIX_SNAPSHOTS = True
+
+ @pl.jit.inline
+ def linear_partial_m16(x: pl.Tensor, w: pl.Tensor, out: pl.Tensor):
+@@ -375,7 +376,8 @@
+         w2 = pl.cast(pl.slice(weight, [1, 256], [2, col]), pl.FP32)
+         w3 = pl.cast(pl.slice(weight, [1, 256], [3, col]), pl.FP32)
+         for seq in pl.range(sequence_lane, batch, sequence_groups):
+-            count = pl.min(pl.read(counts, [seq]), 4)
++            request_count = pl.read(counts, [seq])
++            count = pl.min(request_count, 4)
+             offset_row = pl.read(row_offsets, [seq])
+             if count > 0:
+                 slot = pl.read(slots, [seq])
+@@ -396,7 +398,9 @@
+                     s1 = s2
+                     s2 = s3
+                     s3 = x
+-                    if snapshot_mode > 0 and token < 4:
++                    # Orthrus can restore only a strict prefix when at most four rows execute.
++                    if (snapshot_mode > 0 and token < 4
++                            and (snapshot_mode != 2 or token + 1 < request_count)):
+                         snapshots[token:token + 1, slot:slot + 1, layer:layer + 1, 0:1, col:col + 256] = pl.reshape(pl.cast(s0, pl.BF16, mode='rint'), [1, 1, 1, 1, 256])
+                         snapshots[token:token + 1, slot:slot + 1, layer:layer + 1, 1:2, col:col + 256] = pl.reshape(pl.cast(s1, pl.BF16, mode='rint'), [1, 1, 1, 1, 256])
+                         snapshots[token:token + 1, slot:slot + 1, layer:layer + 1, 2:3, col:col + 256] = pl.reshape(pl.cast(s2, pl.BF16, mode='rint'), [1, 1, 1, 1, 256])
+@@ -1125,7 +1129,8 @@
+                     c16_kernel_1_carried = pl.add(c16_kernel_1_decayed, pl.col_expand_mul(pl.row_expand_mul(pl.full([64, 128], dtype=pl.FP32, value=1.0), c16_kernel_1_delta), c16_kernel_1_key))
+                     c16_kernel_1_result = pl.reshape(pl.row_sum(pl.col_expand_mul(c16_kernel_1_carried, c16_kernel_1_query)), [1, 64])
+                     out[c16_kernel_1_row:c16_kernel_1_row + 1, c16_kernel_1_head * 128 + c16_kernel_1_value_start:c16_kernel_1_head * 128 + c16_kernel_1_value_start + 64] = pl.cast(c16_kernel_1_result, pl.BF16, mode='rint')
+-                    if snapshot_mode > 0 and c16_kernel_1_token < 4:
++                    if (snapshot_mode > 0 and c16_kernel_1_token < 4
++                            and (snapshot_mode != 2 or c16_kernel_1_token + 1 < c16_kernel_1_count)):
+                         c16_kernel_1_snap_start = ((c16_kernel_1_token * 32 + c16_kernel_1_slot) * 48 + layer) * 3072 + c16_kernel_1_head * 128 + c16_kernel_1_value_start
+                         snapshot_rows[c16_kernel_1_snap_start:c16_kernel_1_snap_start + 64, 0:128] = c16_kernel_1_carried
+                 states[c16_kernel_1_slot:c16_kernel_1_slot + 1, layer:layer + 1, c16_kernel_1_head:c16_kernel_1_head + 1, c16_kernel_1_value_start:c16_kernel_1_value_start + 64, 0:128] = pl.reshape(c16_kernel_1_carried, [1, 1, 1, 64, 128])

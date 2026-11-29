@@ -302,6 +302,10 @@ def main(*, guard=None):
                    help="use 16 compute rows for single drafts of logical width at most 16")
     p.add_argument("--audit-row-layout", action="store_true",
                    help="diagnostic paired logits comparison against padded32; excluded from performance")
+    p.add_argument("--verify-prefix-snapshots", action="store_true",
+                   help="save only strict-prefix GDN snapshots with the matching OneServing patch")
+    p.add_argument("--verify-restore", choices=("native", "parallel"), default="native",
+                   help="choose the GDN rollback kernel for Orthrus verification")
     p.add_argument("--compile-only", action="store_true")
     args = p.parse_args()
     if args.training_rows == 16 and (args.last_layers != 1 or args.parameterization != "dense"):
@@ -405,6 +409,8 @@ def main(*, guard=None):
                                               online=trainer, kv_pages=args.kv_pages,
                                               stochastic=bool(args.temperature), lazy_sampling=args.lazy_sampling,
                                               verify_chunk_size=args.verify_chunk_size,
+                                              verify_prefix_snapshots=args.verify_prefix_snapshots,
+                                              verify_restore=args.verify_restore,
                                               ring_heap_min_mib=args.ring_heap_mib,
                                               on_cache_event=engine._on_cache,
                                               draft_convolution=args.draft_convolution,
@@ -467,6 +473,8 @@ def main(*, guard=None):
                    stop_on_eos=args.stop_on_eos, candidates=args.candidates,
                    draft_width=args.draft_width, gdn_valid_rows=args.gdn_valid_rows,
                    verify_chunk_size=args.verify_chunk_size,
+                   verify_prefix_snapshots=args.verify_prefix_snapshots,
+                   verify_restore=args.verify_restore,
                    requests=total_requests, ar_checked_requests=ar_requests, output_tokens_per_request=args.tokens,
                    prompts_sha256=hashlib.sha256(args.prompts.read_bytes()).hexdigest(),
                    holdout_sha256=hashlib.sha256(args.holdout.read_bytes()).hexdigest(),

@@ -29,6 +29,16 @@ def test_verification_chunks_stay_within_native_snapshot_capacity(rows):
         OrthrusTP2Runner(config, "unused", verify_chunk_size=rows)
 
 
+def test_prefix_snapshots_require_matching_native_kernel(monkeypatch):
+    from serving import model
+
+    monkeypatch.setattr(model, "ORTHRUS_VERIFY_PREFIX_SNAPSHOTS", False, raising=False)
+    config = SimpleNamespace(speculative_tokens=0, prefix_cache=False, max_model_len=512,
+                             long_prefill_token_threshold=4, max_num_batched_tokens=128, max_num_seqs=2)
+    with pytest.raises(ValueError, match="matching OneServing kernel patch"):
+        OrthrusTP2Runner(config, "unused", verify_prefix_snapshots=True)
+
+
 @pytest.mark.parametrize("stops,previous,emitted,expected,finished", [
     ((12,), 0, [11, 12, 55, 66], [11, 12], True),
     ((), 0, [11, 12, 55, 66], [11, 12, 55, 66], False),
@@ -71,12 +81,21 @@ def test_sampling_does_not_read_target_rows_after_an_accepted_eos():
     assert reads == [0]
 
 
-@pytest.mark.parametrize("can_reject,stochastic,corrupt", [
-    (True, False, False), (True, False, True), (True, True, False), (False, False, False),
+@pytest.mark.parametrize("can_reject,stochastic,corrupt,prefix,phase,mode", [
+    (True, False, False, False, "decode", 1),
+    (True, False, True, False, "decode", 1),
+    (True, True, False, False, "decode", 1),
+    (False, False, False, False, "decode", 0),
+    (True, False, False, True, "decode", 2),
+    (True, True, False, True, "decode", 2),
+    (True, False, False, True, "prefill", 1),
+    (False, False, False, True, "decode", 0),
 ])
-def test_verifier_decision_route_preserves_native_output_and_versions(monkeypatch, can_reject, stochastic, corrupt):
+def test_verifier_decision_route_preserves_native_output_and_versions(
+        monkeypatch, can_reject, stochastic, corrupt, prefix, phase, mode):
     runner = object.__new__(OrthrusTP2Runner)
     runner._verify_host_packet = torch.empty(2 * 16 * 16)
+    runner.verify_prefix_snapshots = prefix
     runner.spec_stats = Counter()
     runner.calls = 9
     key = ("target", 4, 16)
@@ -85,7 +104,7 @@ def test_verifier_decision_route_preserves_native_output_and_versions(monkeypatc
 
     def execute(kind, slots, chunks, positions, snapshot_mode):
         _, scratch = runner._scratch(kind, 4, 16)
-        assert scratch[:2] == outputs[:2] and snapshot_mode == int(can_reject)
+        assert scratch[:2] == outputs[:2] and snapshot_mode == mode
         if can_reject and not stochastic:
             packet = scratch[2]
             assert packet.data_ptr() == runner._verify_host_packet.data_ptr()
@@ -101,7 +120,7 @@ def test_verifier_decision_route_preserves_native_output_and_versions(monkeypatc
         return 4, None
 
     runner._execute = execute
-    slots = [SimpleNamespace(position=5)]
+    slots = [SimpleNamespace(position=5, phase=phase)]
     if corrupt:
         with pytest.raises(ValueError, match="invalid logits"):
             runner._verify_target(slots, [[5]], can_reject=can_reject, stochastic=stochastic)
@@ -168,3 +187,34 @@ def test_real_runner_stops_verification_and_restores_the_eos_prefix(
     assert committed == ([(pages, 11), (pages, 12)] if chunk_size == 1 else [(pages, 12)])
     assert runner.spec_stats["accepted"] == accepted
     assert runner.spec_stats["rejected_rounds"] == rejected
+
+
+def test_parallel_restore_receives_the_current_control_span():
+    calls = []
+    runner = object.__new__(OrthrusTP2Runner)
+    runner.online = None
+    runner.stochastic = False
+    runner.output_candidates = 7
+    runner.draft_batch_size = 2
+    runner.spec_stats = Counter()
+    runner.control_ids = torch.empty((2, 32), dtype=torch.int32)
+    runner.control_values = torch.empty_like(runner.control_ids)
+    runner.orthrus_restore, runner.runconfig, runner.resident = object(), None, [None] * 6
+    runner.requests = {str(i): dict(slot=10 + i, pages=object()) for i in range(2)}
+    runner.cache = SimpleNamespace(commit=lambda *_: None)
+    runner._reserve = lambda *_: None
+    runner.propose_many = lambda *_a, **_k: [[5] * 7, [5] * 7]
+    runner._execute = lambda *_a, **_k: (4, None)
+    runner._distribution = lambda _batch, _index, _row, _request: 6
+    runner._worker_call = lambda *_a, **_k: calls.append(_a)
+    slots = [
+        Slot(SimpleNamespace(request_id=str(i), max_tokens=10, generated=[],
+                             sampling=SimpleNamespace(temperature=0)),
+             "decode", 10, (4,))
+        for i in range(2)
+    ]
+    assert runner.run_batch(slots) == [[6], [6]]
+    assert len(calls) == 1 and calls[0][1] is runner.orthrus_restore
+    assert calls[0][-1] == 2
+    assert runner.control_ids[0, :2].tolist() == [10, 11]
+    assert runner.control_values[0, :2].tolist() == [1, 1]

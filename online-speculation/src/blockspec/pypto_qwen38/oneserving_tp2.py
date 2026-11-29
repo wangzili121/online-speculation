@@ -202,12 +202,15 @@ class OrthrusTP2Runner(TensorParallelRunner):
     verify_chunk_size = VERIFY_ROWS
     _verify_host_active = False
     _verify_host_packet = None
+    verify_prefix_snapshots = False
+    orthrus_restore = None
 
     def __init__(self, config, head_directory, *, output_candidates=31, group_layers=GROUP_LAYERS,
                  attention_backend="paged", draft_batch_size=1, online=None, kv_pages=None, stochastic=False,
                  lazy_sampling=False, ring_heap_min_mib=256, verify_chunk_size=VERIFY_ROWS, on_cache_event=None,
                  draft_convolution="sequential", audit_convolution=False, draft_width=BLOCK,
-                 gdn_valid_rows=False, compact_paired_rows=False, compact_single_rows=False, audit_row_layout=False):
+                 gdn_valid_rows=False, compact_paired_rows=False, compact_single_rows=False, audit_row_layout=False,
+                 verify_prefix_snapshots=False, verify_restore="native"):
         if (config.speculative_tokens or config.prefix_cache or config.max_model_len not in CONTEXTS
                 or config.long_prefill_token_threshold != VERIFY_ROWS
                 or config.max_num_batched_tokens < config.max_num_seqs * VERIFY_ROWS):
@@ -241,6 +244,14 @@ class OrthrusTP2Runner(TensorParallelRunner):
         if type(verify_chunk_size) is not int or verify_chunk_size not in (1, 2, VERIFY_ROWS):
             raise ValueError("verification chunk must contain one, two or four rows")
         self.verify_chunk_size = verify_chunk_size
+        if verify_prefix_snapshots:
+            from serving import model
+            if not getattr(model, "ORTHRUS_VERIFY_PREFIX_SNAPSHOTS", False):
+                raise ValueError("prefix snapshots require the matching OneServing kernel patch")
+        self.verify_prefix_snapshots = verify_prefix_snapshots
+        if verify_restore not in ("native", "parallel"):
+            raise ValueError("verify_restore must be native or parallel")
+        self.verify_restore = verify_restore
         if draft_convolution not in ("sequential", "parallel64", "parallel128"):
             raise ValueError("unsupported draft convolution backend")
         if type(audit_convolution) is not bool or audit_convolution and draft_convolution == "sequential":
@@ -303,6 +314,17 @@ class OrthrusTP2Runner(TensorParallelRunner):
 
     def compile_programs(self):
         entries = super().compile_programs()
+        if self.verify_restore == "parallel":
+            from .tp2_restore import restore_prefix_host
+
+            def meta(shape, dtype):
+                return torch.empty((2, *shape), dtype=dtype, device="meta")
+
+            controls = meta((SLOTS,), torch.int32)
+            states = [meta(shape, dtype) for shape, dtype in self.state_specs]
+            self.orthrus_restore = restore_prefix_host.compile(
+                controls, controls, states[4], states[5], states[0], states[1], 2, config=self.runconfig)
+            entries.append(self.orthrus_restore)
         self.orthrus = self.compile_draft()
         entries.append(self.orthrus)
         if self.draft_batch_size == 2:
@@ -341,11 +363,14 @@ class OrthrusTP2Runner(TensorParallelRunner):
 
     def _verify_target(self, slots, chunks, *, can_reject, stochastic):
         direct = self._verify_host_packet is not None and can_reject and not stochastic
+        snapshot_mode = int(can_reject)
+        if can_reject and self.verify_prefix_snapshots and all(s.phase == "decode" for s in slots):
+            snapshot_mode = 2
         started = time.monotonic_ns()
         self._verify_host_active = direct
         try:
             batch, _ = self._execute("target", slots, chunks, [s.position for s in slots],
-                                     snapshot_mode=int(can_reject))
+                                     snapshot_mode=snapshot_mode)
         finally:
             self._verify_host_active = False
         self.spec_stats["verify_ns"] += time.monotonic_ns() - started
@@ -739,9 +764,11 @@ class OrthrusTP2Runner(TensorParallelRunner):
                 offsets[i] += count
             if needs_restore:
                 start = time.monotonic_ns()
-                self._worker_call("run", self.restore, self.control_ids, self.control_values,
+                program = self.restore if self.orthrus_restore is None else self.orthrus_restore
+                extra = () if self.orthrus_restore is None else (len(batch_slots),)
+                self._worker_call("run", program, self.control_ids, self.control_values,
                                   self.resident[4], self.resident[5], self.resident[0], self.resident[1],
-                                  config=self.runconfig)
+                                  *extra, config=self.runconfig)
                 self.spec_stats["restore_ns"] += time.monotonic_ns() - start
             for pages, end in committed:
                 self.cache.commit(pages, end)

@@ -81,19 +81,44 @@ def records(path):
             yield row
     elif "physical_block_rows" in report:
         for i, case in enumerate(report["cases"]):
-            shape = as_json(dict(physical_rows=report["physical_block_rows"], widths=case["widths"],
-                                 value_heads=24, head_dim=128, nonzero_initial_state=True))
-            for variant in ("padded", "valid", "clear"):
+            shape = dict(physical_rows=report["physical_block_rows"], widths=case["widths"],
+                         value_heads=24, head_dim=128, nonzero_initial_state=True)
+            for variant in ("padded", "valid", "clear", "tile32"):
                 key = variant + "_median_ns"
                 if key in case:
-                    yield dict(base, kernel="TP2-local GDN recurrence", case=i, variant=variant, shape=shape,
-                               dtype="BF16 projection/output, FP32 recurrent state",
-                               resident_median_us=case[key] / 1000,
-                               resident_repeats=len(case[variant + "_call_ns"]),
+                    config = as_json({**shape, "value_tile": 32 if variant == "tile32" else 64})
+                    bitwise_key = f"{variant}_bitwise" if variant not in ("padded", "valid") else "active_prefix_bitwise"
+                    row = dict(base, kernel="TP2-local GDN recurrence", case=i, variant=variant, shape=config,
+                               dtype="BF16 projection/output, FP32 recurrent state", warmup=report.get("warmup_per_case", ""),
+                               resident_median_us=case[key] / 1000, resident_repeats=len(case[variant + "_call_ns"]),
                                torch_max_abs=case.get("CPU_max_abs") if variant == "valid" else None,
                                torch_relative_l2=case.get("CPU_relative_L2") if variant == "valid" else None,
-                               bitwise=case.get("clear_bitwise" if variant == "clear" else "active_prefix_bitwise"),
-                               readonly=report.get("history_bitwise_unchanged"))
+                               bitwise=case.get(bitwise_key), readonly=report.get("history_bitwise_unchanged"))
+                    windows = case.get("device_windows_us", {}).get(variant, [])
+                    if windows:
+                        row.update(device_window_median_us=median(windows), device_repeats=len(windows))
+                    yield row
+    elif scope == "resident TP2-local GDN prefix restore":
+        for i, case in enumerate(report["cases"]):
+            shape = {**report["shapes"], "controls": case["controls"], "entry_count": case["entry_count"]}
+            for variant, wall in case["resident_median_us"].items():
+                tile = report.get("state_tiles", {}).get(variant, 64 if variant == "candidate" else None)
+                variant_shape = as_json({**shape, "state_tile": tile})
+                yield dict(base, kernel="TP2-local GDN prefix restore", case=i, variant=variant, shape=variant_shape,
+                           dtype=as_json(report["dtypes"]), warmup=report["warmup"],
+                           resident_median_us=wall, resident_repeats=report["repeats"],
+                           device_window_median_us=case["device_median_us"][variant],
+                           device_repeats=report["profile_repeats"], bitwise=case["restored_bitwise"],
+                           readonly=case["snapshot_and_unrelated_slot_bitwise"])
+    elif scope == "native convolution write audit":
+        for i, case in enumerate(report["cases"]):
+            shape = as_json(dict(state_shape=report["state_shape"], physical_rows=report["physical_rows"],
+                                 logical_slots=report["logical_slots"], lengths=case["lengths"]))
+            for variant, wall in case["resident_median_us"].items():
+                yield dict(base, kernel="validation convolution snapshots", case=i, variant=f"mode{variant}",
+                           shape=shape, dtype="BF16", warmup=report["warmup"], resident_median_us=wall,
+                           resident_repeats=report["repeats"], bitwise=case["output_and_state_bitwise_equal"],
+                           status="snapshot write mask checked" if case["exact_written_and_unwritten_snapshot_rows"] else "")
     elif scope == "single NPU with TP2-local Qwen3.8 draft projections":
         for name, case in report["cases"].items():
             for rows in case["compute_rows"]:
