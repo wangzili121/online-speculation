@@ -134,6 +134,7 @@ def test_verifier_decision_route_preserves_native_output_and_versions(
 
 
 @pytest.mark.parametrize("stochastic", [False, True])
+@pytest.mark.parametrize("parallel_restore", [False, True])
 @pytest.mark.parametrize("chunk_size", [1, 2, 4])
 @pytest.mark.parametrize("guesses,selected,accepted,rejected", [
     ([11, 12, 55, 66], [11, 12, 55, 66], 2, 0),  # EOS is accepted; no later chunk is needed.
@@ -141,7 +142,7 @@ def test_verifier_decision_route_preserves_native_output_and_versions(
     ([11, 55, 55, 66], [11, 12, 55, 66], 1, 1),  # Rejection correction itself emits EOS.
 ])
 def test_real_runner_stops_verification_and_restores_the_eos_prefix(
-        stochastic, chunk_size, guesses, selected, accepted, rejected):
+        stochastic, parallel_restore, chunk_size, guesses, selected, accepted, rejected):
     runner = object.__new__(OrthrusTP2Runner)
     runner.online = None
     runner.stochastic, runner.lazy_sampling = stochastic, False
@@ -151,6 +152,8 @@ def test_real_runner_stops_verification_and_restores_the_eos_prefix(
     runner.control_ids = torch.empty((2, 32), dtype=torch.int32)
     runner.control_values = torch.empty_like(runner.control_ids)
     runner.restore, runner.runconfig, runner.resident = object(), None, [None] * 6
+    if parallel_restore:
+        runner.orthrus_restore = object()
     request = SimpleNamespace(request_id="r", max_tokens=128, generated=[],
                               sampling=SimpleNamespace(temperature=int(stochastic)),
                               generator=torch.Generator().manual_seed(743), stop_token_ids=frozenset([12]))
@@ -179,7 +182,12 @@ def test_real_runner_stops_verification_and_restores_the_eos_prefix(
     runner._distribution = lambda batch, index, row, req: (
         torch.nn.functional.one_hot(torch.tensor(selected[cursor[0] + row]), 128).float()
         if stochastic else selected[cursor[0] + row])
-    runner._worker_call = lambda *_a, **_kw: restored.append(runner.control_values[:, 0].tolist())
+    def restore(method, program, *args, **kwargs):
+        assert method == "run"
+        assert program is (runner.orthrus_restore if parallel_restore else runner.restore)
+        assert args[6:] == ((1,) if parallel_restore else ())
+        restored.append(runner.control_values[:, 0].tolist())
+    runner._worker_call = restore
 
     assert runner.run_batch([slot]) == [[11, 12]]
     assert len(executions) == (2 if chunk_size == 1 else 1)

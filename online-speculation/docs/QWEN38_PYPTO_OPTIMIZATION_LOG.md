@@ -69,6 +69,7 @@
 | 11-28 单请求紧凑行接回 | 同一双卡、同请求和同设置，逻辑宽8，物理32→16，只改变56次草稿调用中的10次单请求调用，双请求路径仍16+16 | 在线 draft 3.044→2.973 s，固定起草24.38→24.66，在线23.45→23.63，AR23.54→23.49 tok/s | 历史/输出仍遵循K32契约。Greedy、接受数、6次更新的非计时字段和一次发布均一致。67项相关 CPU 检查通过 用 `--compact-single-rows` 选择。数值来自同一对卡的独立短流。[真实 27B 记录][compact16] |
 | 11-29 验证省掉尾行快照 | 同两张 A2，TP2，step128，8条 GSM8K ×32 token，并发2，K8，单/双紧凑行，last-1 每16轮更新、每4步发布 | 保持4格物理快照深度，只省写最后一个已提交状态。在线验证累计7.133→7.160 s，在线23.63→23.47，AR23.49→23.50 tok/s | Greedy、接受数、更新和发布轨迹一致。当前默认完整快照。[双卡记录][snap29] |
 | 11-29 并行回滚接回服务 | 同一双卡短流及配置，保留原生快照，回滚 tile64 | 在线累计回滚 106.24→84.16 ms（−20.8%），固定组 106.10→83.85 ms。AR / 固定 / 在线吞吐各为 23.49→23.60 / 24.66→24.71 / 23.63→23.59 tok/s | Greedy、133个接受候选、102轮、6次更新及1次发布一致。全套 CPU 1185 项通过。保留可选路径，默认原生。[双卡记录][serving-restore29] |
+| 11-29 并行回滚随机采样复验 | 同两张 A2，27B TP2，step128，8 条 GSM8K ×32 token，并发 2，K8，每轮最多 7 个候选，temperature=1，原生快照，last-1 每 16 轮更新、每 4 步发布 | AR / 固定 / 在线为 16.10 / 10.12 / 9.85 tok/s。在线组累计回滚 129.34 ms，起草采样及随机校验共 14.39 s | 在线组经历 103 轮拒绝，完成 6 次更新、1 次发布，继续完成留出请求。181 项相关 CPU 检查通过。该短流用于复验并行回滚在采样模式下的功能。[采样记录][serving-restore-t129] |
 
 ## 和 DSpark 的接入边界
 
@@ -133,3 +134,4 @@ Orthrus 已有 head 校验、原生 AR、目标 KV/GDN 历史只读起草、候�
 [snap29]: validation/pypto-qwen38/optimization-20261129/serving-prefix-snapshots.json
 [restore-tiles29]: validation/pypto-qwen38/optimization-20261129/restore-tiles.json
 [serving-restore29]: validation/pypto-qwen38/optimization-20261129/serving-parallel-restore.json
+[serving-restore-t129]: validation/pypto-qwen38/optimization-20261129/serving-parallel-restore-temperature1.json
