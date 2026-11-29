@@ -94,9 +94,12 @@ def summarize(rows, *, tail_seconds=0.0, tail_stats=None):
         stats[key] += value
     total_tokens = sum(sum(map(len, row["tokens"])) for row in rows)
     seconds = sum(row["seconds"] for row in rows) + tail_seconds
+    token_bytes = json.dumps([tokens for row in rows for tokens in row["tokens"]],
+                             separators=(",", ":")).encode()
     return dict(tokens=total_tokens, seconds=seconds, tail_seconds=tail_seconds, tok_s=total_tokens / seconds,
                 tpot_median_ms=median(m["tpot_ms"] for row in rows for m in row["metrics"]),
                 accepted_per_round=stats["accepted"] / stats["rounds"] if stats["rounds"] else None,
+                output_tokens_sha256=hashlib.sha256(token_bytes).hexdigest(),
                 stats=stats)
 
 
