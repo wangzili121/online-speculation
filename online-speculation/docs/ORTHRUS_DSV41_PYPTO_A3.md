@@ -6,7 +6,7 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `a3ccfa0d3ffa353754b761807842c90aff8aeaac` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `23f45c508c3cfee45c88dedd93e40aa5ca2d083b` |
 | [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `f9be762fb185867f31f6df62ec64eb57823e953b` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
@@ -113,6 +113,7 @@ K16 的 embedding 和 Engram 两个输入字段为每 rank 140 KiB，之前为 1
 
 - 单卡 910B3 使用 W8A8 checkpoint 第 2 层验证 C2A。K8/K16 的全部有效前缀、跨逻辑页和非连续物理页共 29 组，检查保留的环形状态、FP4 数据、scale 和后续输出，结果逐位一致。单层首拒绝对照的中位数由 35.31 ms 降到 16.66 ms。[原始数据](validation/dsv41/pypto-a3-prefix-c2a.json)
 - 单卡修改已提交前缀之外的数百个物理缓存行，Draft 的 SWA 输出及 C1A/C2A Indexer 的 Top-K 结果逐位一致。[原始数据](validation/dsv41/pypto-a3-prefix-cache-visibility.json)
+- Lib 23f45c5 的驻留 Draft SWA 直接读取已解包滑窗。K8/K16/K32 的 12 组修改尾部和配对实卡验证通过，输出与 LSE 零容差逐元素一致。DP4/TP4/EP16 的 K8 冻结和 K16 last-1 Draft 整图重新编译通过，上下文容量 512，每 DP 两个 slot。该提交的 EP16 整模吞吐待实机测量。[原始数据](validation/dsv41/pypto-a3-attention-optimization-20261129.json)
 - 单卡验证全词表 greedy 和设备有限值标志，覆盖跨词表分块并列及 NaN、正负无穷。原版与新版本的阻塞提交中位数均约 17.18 ms。[原始数据](validation/dsv41/pypto-a3-prefix-sampler.json)
 - 单卡按 `1+3+3` 行收集真实路径所用的 TV 教师反馈。拒绝行填 NaN，前缀反馈与一次性输入同一批有效行的 GPU loss 和梯度逐位一致。相对 Torch 的梯度最大绝对误差为 `2.85e-8`。[原始数据](validation/dsv41/pypto-a3-prefix-online-teacher.json)
 - Lib 和 Serving 联动的 27 个宿主测试通过。512 上下文下的 Prefill、Decode、Draft 和 last-1、last-2 在线图已通过编译。使用的是 111 的兼容工具链，上公司机时按 Serving 的 `pypto.pin` 构建。
