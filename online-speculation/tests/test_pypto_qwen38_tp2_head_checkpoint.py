@@ -6,11 +6,40 @@ import pytest
 import torch
 
 pytest.importorskip("serving.runtime")
+from blockspec.pypto_qwen38.oneserving_tp2 import rank_weights
 from blockspec.pypto_qwen38.tp2_head_checkpoint import export_served_head, restore_tensor_layout
 
 
 def key(layer, name):
     return f"layers.{layer}.attention.draft.{name}"
+
+
+def test_full_checkpoint_banks_keep_layer_order_and_native_padding(tmp_path):
+    from safetensors.torch import save_file
+
+    projections = ("in_proj_qkv.weight", "in_proj_z.weight", "out_proj.weight",
+                   "in_proj_a.weight", "in_proj_b.weight")
+    tensors = {}
+    for layer in (0, 4, 3, 7):
+        prefix = f"layers.{layer}.attention.draft."
+        if layer % 4 == 3:
+            shapes = {name: (2, 2) for name in ("q_proj.weight", "k_proj.weight",
+                                              "v_proj.weight", "o_proj.weight")}
+            shapes.update({name: (2,) for name in ("q_norm.weight", "k_norm.weight")})
+        else:
+            shapes = {name: (2, 2) for name in projections}
+            shapes.update({"conv1d.weight": (2, 1, 4), "A_log": (24,), "dt_bias": (24,), "norm.weight": (2,)})
+        for name, shape in shapes.items():
+            tensors[prefix + name] = torch.full(shape, layer + 1, dtype=torch.bfloat16)
+    path = tmp_path / "rank0.safetensors"
+    save_file(tensors, path)
+    banks = list(rank_weights(path, (0, 4), (3, 7)))
+    assert banks[0][:, 0].tolist() == [1, 1, 5, 5]
+    assert banks[3][[0, 2, 128, 130], 0].tolist() == [1, 0, 5, 0]
+    assert banks[5][:, 0].tolist() == [1] * 4 + [5] * 4
+    assert banks[6].dtype == torch.float32 and banks[6][:, [0, 24]].tolist() == [[1, 0], [5, 0]]
+    assert banks[9][:, 0].tolist() == [4, 4, 8, 8]
+    assert banks[12][:, 0].tolist() == [5, 9]
 
 
 def fixture():

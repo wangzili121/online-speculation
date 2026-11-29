@@ -283,6 +283,8 @@ def main(*, guard=None):
                    help="save each final published head outside the timed stream")
     p.add_argument("--gather-feedback", action="store_true", help="pack paged training history on the NPU")
     p.add_argument("--temperature", default=0, type=float, choices=(0, 1))
+    p.add_argument("--top-p", default=1.0, type=float)
+    p.add_argument("--top-k", type=int)
     p.add_argument("--lazy-sampling", action="store_true")
     p.add_argument("--seed", default=743, type=int)
     p.add_argument("--background", action="store_true", help="train on the learner while serving")
@@ -308,6 +310,10 @@ def main(*, guard=None):
                    help="choose the GDN rollback kernel for Orthrus verification")
     p.add_argument("--compile-only", action="store_true")
     args = p.parse_args()
+    if not 0 < args.top_p <= 1 or (args.top_k is not None and args.top_k < 1):
+        p.error("sampling requires 0 < top-p <= 1 and positive top-k")
+    if args.temperature == 0 and (args.top_p != 1 or args.top_k is not None):
+        p.error("sampling filters require a positive temperature")
     if args.training_rows == 16 and (args.last_layers != 1 or args.parameterization != "dense"):
         p.error("16-row training requires a dense last-1 learner")
     if args.export_heads is not None and args.export_heads.exists():
@@ -466,7 +472,7 @@ def main(*, guard=None):
                    teacher_targets=args.teacher_targets,
                    audit_replay=args.audit_replay,
                    online_update_policy=policy,
-                   temperature=args.temperature, seed=args.seed,
+                   temperature=args.temperature, top_p=args.top_p, top_k=args.top_k, seed=args.seed,
                    sampler=("host_full_vocab_lazy" if args.lazy_sampling else "host_full_vocab")
                            if args.temperature else "device_greedy",
                    replay_blocks=args.replay_blocks, publish_every=args.publish_every, inner_steps=args.inner_steps,
@@ -499,7 +505,8 @@ def main(*, guard=None):
 
     def issue(pair, tokens, index=0):
         params = None if not args.temperature else [
-            SamplingParams(temperature=args.temperature, seed=args.seed + args.stream_window * index + rank)
+            SamplingParams(temperature=args.temperature, top_p=args.top_p, top_k=args.top_k,
+                           seed=args.seed + args.stream_window * index + rank)
             for rank in range(len(pair))
         ]
         budgets = None if output_budgets is None else [min(tokens, output_budgets[q]) for q in pair]

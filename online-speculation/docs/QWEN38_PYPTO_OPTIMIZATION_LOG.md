@@ -70,6 +70,7 @@
 | 11-29 验证省掉尾行快照 | 同两张 A2，TP2，step128，8条 GSM8K ×32 token，并发2，K8，单/双紧凑行，last-1 每16轮更新、每4步发布 | 保持4格物理快照深度，只省写最后一个已提交状态。在线验证累计7.133→7.160 s，在线23.63→23.47，AR23.49→23.50 tok/s | Greedy、接受数、更新和发布轨迹一致。当前默认完整快照。[双卡记录][snap29] |
 | 11-29 并行回滚接回服务 | 同一双卡短流及配置，保留原生快照，回滚 tile64 | 在线累计回滚 106.24→84.16 ms（−20.8%），固定组 106.10→83.85 ms。AR / 固定 / 在线吞吐各为 23.49→23.60 / 24.66→24.71 / 23.63→23.59 tok/s | Greedy、133个接受候选、102轮、6次更新及1次发布一致。全套 CPU 1185 项通过。保留可选路径，默认原生。[双卡记录][serving-restore29] |
 | 11-29 并行回滚随机采样复验 | 同两张 A2，27B TP2，step128，8 条 GSM8K ×32 token，并发 2，K8，每轮最多 7 个候选，temperature=1，原生快照，last-1 每 16 轮更新、每 4 步发布 | AR / 固定 / 在线为 16.10 / 10.12 / 9.85 tok/s。在线组累计回滚 129.34 ms，起草采样及随机校验共 14.39 s | 在线组经历 103 轮拒绝，完成 6 次更新、1 次发布，继续完成留出请求。181 项相关 CPU 检查通过。该短流用于复验并行回滚在采样模式下的功能。[采样记录][serving-restore-t129] |
+| 11-29 原生 MTP3 与 Orthrus 同机对照 | 双 A2 TP2，24 道 GSM8K，每题 96 token，并发 2，temperature=1、top-p 0.95、top-k 20。Orthrus 用 K8，起点 step128。另在 167 对照离线全 64 层冻结 head | 61 的 AR / MTP3 / 固定 / 在线分别为 7.67 / 4.65 / 4.68 / 4.66 tok/s。167 的 AR / MTP3 / 全层冻结为 8.23 / 5.29 / 4.81 tok/s。Orthrus 的采样及随机校验占 83%–84% | 61 的在线组完成 61 次更新和 15 次发布。167 已验证 TP4 训练导出重分片后在 TP2 冻结运行。各组均生成 2304 个 token。161 项 CPU 回归通过。[完整记录][mtp29] |
 
 ## 和 DSpark 的接入边界
 
@@ -135,3 +136,4 @@ Orthrus 已有 head 校验、原生 AR、目标 KV/GDN 历史只读起草、候�
 [restore-tiles29]: validation/pypto-qwen38/optimization-20261129/restore-tiles.json
 [serving-restore29]: validation/pypto-qwen38/optimization-20261129/serving-parallel-restore.json
 [serving-restore-t129]: validation/pypto-qwen38/optimization-20261129/serving-parallel-restore-temperature1.json
+[mtp29]: validation/pypto-qwen38/mtp-comparison-20261129/README.md

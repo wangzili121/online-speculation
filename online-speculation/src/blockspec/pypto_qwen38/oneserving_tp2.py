@@ -15,7 +15,7 @@ from serving.runtime import BLOCK_SIZE, HIDDEN, SLOTS, TensorParallelRunner, TP_
 from serving.weight import TP_BANK_SPECS, TextWeights
 
 from ..sampling import SamplingConfig, draw, probabilities, residual
-from .head import POLICY, tensor_schema
+from .head import HeadSource, POLICY, tensor_schema
 from .oneserving_tp2_programs import GROUP_LAYERS, make_draft_program
 from .lazy_proposals import LazyProposals
 from .oneserving_resources import bounded_ring_policy
@@ -86,14 +86,14 @@ def checkpoint_manifest(directory, model_root):
     return manifest
 
 
-def rank_weights(path):
+def rank_weights(path, linear_layers=LAYERS[:3], full_layers=LAYERS[-1:]):
     """Match the packed worker's local projection layout and constant padding."""
     with safe_open(path, framework="pt", device="cpu") as weights:
         def read(layer, name):
             return weights.get_tensor(f"layers.{layer}.attention.draft.{name}")
 
-        def stack(name, convert=None):
-            values = [read(layer, name) for layer in LAYERS[:3]]
+        def stack(name, convert=None, *, layers=linear_layers):
+            values = [read(layer, name) for layer in layers]
             return torch.cat([convert(value) for value in values] if convert else values)
 
         def projection(value):
@@ -102,8 +102,8 @@ def rank_weights(path):
         def constant(value):
             return pad(value.reshape(1, -1), (0, 8))
 
-        def gamma(name):
-            return (1 + read(63, name).float()).reshape(1, -1)
+        def gamma(value):
+            return (1 + value.float()).reshape(1, -1)
 
         yield stack("in_proj_qkv.weight")
         yield stack("in_proj_z.weight")
@@ -111,15 +111,15 @@ def rank_weights(path):
         yield stack("in_proj_a.weight", projection)
         yield stack("in_proj_b.weight", projection)
         yield stack("conv1d.weight", lambda value: value.squeeze(1).T.contiguous())
-        yield stack("A_log", constant)
+        yield stack("A_log", lambda value: constant(value.float()))
         yield stack("dt_bias", constant)
         yield stack("norm.weight", lambda value: value.reshape(1, -1))
-        yield read(63, "q_proj.weight")
-        yield read(63, "k_proj.weight")
-        yield read(63, "v_proj.weight")
-        yield gamma("q_norm.weight")
-        yield gamma("k_norm.weight")
-        yield read(63, "o_proj.weight")
+        yield stack("q_proj.weight", layers=full_layers)
+        yield stack("k_proj.weight", layers=full_layers)
+        yield stack("v_proj.weight", layers=full_layers)
+        yield stack("q_norm.weight", gamma, layers=full_layers)
+        yield stack("k_norm.weight", gamma, layers=full_layers)
+        yield stack("o_proj.weight", layers=full_layers)
 
 
 def check_chunk(sequence, offset, selected):
@@ -210,7 +210,7 @@ class OrthrusTP2Runner(TensorParallelRunner):
                  lazy_sampling=False, ring_heap_min_mib=256, verify_chunk_size=VERIFY_ROWS, on_cache_event=None,
                  draft_convolution="sequential", audit_convolution=False, draft_width=BLOCK,
                  gdn_valid_rows=False, compact_paired_rows=False, compact_single_rows=False, audit_row_layout=False,
-                 verify_prefix_snapshots=False, verify_restore="native"):
+                 verify_prefix_snapshots=False, verify_restore="native", full_head=False):
         if (config.speculative_tokens or config.prefix_cache or config.max_model_len not in CONTEXTS
                 or config.long_prefill_token_threshold != VERIFY_ROWS
                 or config.max_num_batched_tokens < config.max_num_seqs * VERIFY_ROWS):
@@ -259,7 +259,19 @@ class OrthrusTP2Runner(TensorParallelRunner):
         self.draft_convolution, self.audit_convolution = draft_convolution, audit_convolution
         self.convolution_audits = []
         self.head_directory = Path(head_directory)
-        self.head = checkpoint_manifest(self.head_directory, config.model_root)
+        self.full_head = full_head
+        if full_head:
+            if online is not None:
+                raise ValueError("full-layer head loading requires frozen execution")
+            source = HeadSource(config.model_root, self.head_directory)
+            if source.tp != 2 or source.prepared_manifest is not None:
+                raise ValueError("use the raw TP2 training export for a frozen full-layer head")
+            self.head = dict(source_head_contract=dict(mask_token_id=source.mask_token_id),
+                             rank_files=[dict(name=f"rank{rank}.safetensors",
+                                              sha256=digest(self.head_directory / f"rank{rank}.safetensors"))
+                                         for rank in range(2)])
+        else:
+            self.head = checkpoint_manifest(self.head_directory, config.model_root)
         self.output_candidates = output_candidates
         self.group_layers = group_layers
         self.attention_backend = attention_backend
@@ -419,6 +431,11 @@ class OrthrusTP2Runner(TensorParallelRunner):
     def _check_memory_admission(self):
         super()._check_memory_admission()
         extra = sum(torch.empty(shape, dtype=dtype, device="meta").nbytes for shape, dtype in SHAPES)
+        if self.full_head:
+            extra += sum(torch.empty(shape, dtype=getattr(torch, dtype), device="meta").nbytes
+                         for _, shape, dtype in TP_BANK_SPECS[8:23])
+        # The draft uses FP32 decay rather than the BF16 bank ABI of the target.
+        extra += torch.empty(TP_BANK_SPECS[DECAY_BANK][1], dtype=torch.float32, device="meta").nbytes
         # Native MTP is disabled. Charge each resident draft program's own buffer and TP window.
         for size in range(1, self.draft_batch_size + 1):
             rows = size * BLOCK
@@ -436,7 +453,27 @@ class OrthrusTP2Runner(TensorParallelRunner):
         for rank in self.admission:
             rank["orthrus_extra_bytes"] = extra
             if rank["headroom_bytes"] < extra:
-                raise RuntimeError(f"Insufficient NPU memory for resident Orthrus suffix on rank {rank['rank']}")
+                raise RuntimeError(f"Insufficient NPU memory for resident Orthrus weights on rank {rank['rank']}")
+
+    def _load_draft_banks(self):
+        self.draft_banks = self.banks[:23]
+        if self.full_head:
+            linear = tuple(layer for layer in range(64) if layer % 4 != 3)
+            full = tuple(range(3, 64, 4))
+            ranks = [rank_weights(self.head_directory / f"rank{rank}.safetensors", linear, full)
+                     for rank in range(2)]
+            for index, pair in enumerate(zip(*ranks, strict=True), start=8):
+                _, shape, name = TP_BANK_SPECS[index]
+                dtype = torch.float32 if index == DECAY_BANK else getattr(torch, name)
+                if any(value.shape != shape or value.dtype != dtype for value in pair):
+                    raise ValueError("Incorrect resident draft bank shape or dtype")
+                self.draft_banks[index] = self._allocate(shape, dtype, pair)
+            return
+        text = TextWeights(self.settings.model_root)
+        decay_shape = TP_BANK_SPECS[DECAY_BANK][1]
+        decay = torch.stack([text.layer(layer, "linear_attn.A_log") for layer in text.linear_layers])
+        decay = [pad(value.bfloat16().float(), (0, 8)).contiguous() for value in decay.chunk(2, dim=1)]
+        self.draft_banks[DECAY_BANK] = self._allocate(decay_shape, torch.float32, decay)
 
     def start(self):
         super().start()
@@ -456,12 +493,7 @@ class OrthrusTP2Runner(TensorParallelRunner):
                     self._allocate((rows, TP_VOCAB), torch.bfloat16),
                     self._allocate((rows, 16), torch.float32),
                 )
-            text = TextWeights(self.settings.model_root)
-            decay_shape = TP_BANK_SPECS[DECAY_BANK][1]
-            decay = torch.stack([text.layer(layer, "linear_attn.A_log") for layer in text.linear_layers])
-            decay = [pad(value.bfloat16().float(), (0, 8)).contiguous() for value in decay.chunk(2, dim=1)]
-            self.draft_banks = self.banks[:23]
-            self.draft_banks[DECAY_BANK] = self._allocate(decay_shape, torch.float32, decay)
+            self._load_draft_banks()
             if self.online is not None:
                 self.online.start(self)
         except BaseException:
