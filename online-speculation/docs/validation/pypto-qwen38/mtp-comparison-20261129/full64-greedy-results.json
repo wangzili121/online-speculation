@@ -1,0 +1,288 @@
+{
+  "configuration": {
+    "requests": 24,
+    "output_tokens_per_request": 96,
+    "temperature": 0,
+    "top_p": 1,
+    "top_k": null,
+    "seed": 743,
+    "prompts_sha256": "dd296d67315cdac848403b65c4c485f79e3870124f40a4606d7a8baf196e005b",
+    "max_model_len": 512,
+    "stop_on_eos": false,
+    "concurrency": 2,
+    "max_num_batched_tokens": 128,
+    "prefill_cap": 4,
+    "prefix_cache": false,
+    "mtp_candidates": 3,
+    "orth_candidates": 7,
+    "orth_draft_width": 8,
+    "orth_learner_layers": 1,
+    "orth_learner_start_step": 128,
+    "update_stride": 16,
+    "publish_every": 4,
+    "native_kv_pages": 2304,
+    "orthrus_kv_pages": 32,
+    "full_head_kv_pages": 32
+  },
+  "hardware": "2 x Ascend A2 910B3 per host",
+  "model": "Qwen3.8-27B BF16",
+  "upstream": "b99e1188fad98b8e071e7b0bb90320381324ea4b",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "data": {
+    "repository_revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+    "train_source_sha256": "17f347dc51477c50d4efb83959dbb7c56297aba886e5544ee2aaed3024813465",
+    "test_source_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+    "selection_seed": 20261129,
+    "scope": "GSM8K main train, exact normalized test questions excluded",
+    "window_tokens": 128,
+    "minimum_answer_tokens": 31,
+    "sets": {
+      "train": {
+        "records": 5389,
+        "sha256": "892d66fb341c222feff076907ed3cc706d11749be02cf2fa98c5402f029c2898"
+      },
+      "validation": {
+        "records": 128,
+        "sha256": "914c1e831087929bced71f5c29bae1d909ddc23d5130a4f414c8a398562aab3c"
+      }
+    }
+  },
+  "head": {
+    "initial": "wikitext-512-step4",
+    "training_tp": 4,
+    "training_loss": "forward_kl",
+    "draft_block_size": 32,
+    "learning_rate": 3e-05,
+    "validation_stride": 64,
+    "validation_patience": 4,
+    "minimum_steps": 256,
+    "kl_improvement_threshold": 0.01,
+    "acceptance_improvement_threshold": 0.05,
+    "gradient_layers_verified_every_step": 64,
+    "best_step": 960,
+    "stop_step": 1216,
+    "stop_reason": "plateau",
+    "shard_sha256": [
+      "2054a70a9f838dc4ee892a72751ab8460130c2c97650242dc9864f42514f4ae2",
+      "58093e71786d72f7d2de7c08c780df4cee0047f5513e6bde4dd9ca69f9cc4e97"
+    ],
+    "target_unchanged": true,
+    "validation": [
+      {
+        "step": 0,
+        "kl": 4.281134083867073,
+        "accepted_candidates": 0.9791666666666666,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 64,
+        "kl": 3.4052052795886993,
+        "accepted_candidates": 1.3541666666666667,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 128,
+        "kl": 3.4359276990095773,
+        "accepted_candidates": 1.4791666666666667,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 192,
+        "kl": 3.3110831727584205,
+        "accepted_candidates": 1.5416666666666667,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 256,
+        "kl": 3.4167697578668594,
+        "accepted_candidates": 1.6458333333333333,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 320,
+        "kl": 3.291589284936587,
+        "accepted_candidates": 1.75,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 384,
+        "kl": 3.3328544050455093,
+        "accepted_candidates": 1.5625,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 448,
+        "kl": 3.207685728867849,
+        "accepted_candidates": 1.8125,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 512,
+        "kl": 3.2694172859191895,
+        "accepted_candidates": 2.125,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 576,
+        "kl": 3.1958568493525186,
+        "accepted_candidates": 2.0625,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 640,
+        "kl": 3.21214397251606,
+        "accepted_candidates": 2,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 704,
+        "kl": 3.2115280528863273,
+        "accepted_candidates": 2.0625,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 768,
+        "kl": 3.1369306991497674,
+        "accepted_candidates": 1.9791666666666667,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 832,
+        "kl": 3.215540185570717,
+        "accepted_candidates": 1.8125,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 896,
+        "kl": 3.195959364374479,
+        "accepted_candidates": 2.1666666666666665,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 960,
+        "kl": 3.1974914421637854,
+        "accepted_candidates": 2.2083333333333335,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 1024,
+        "kl": 3.134523183107376,
+        "accepted_candidates": 2.0416666666666665,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 1088,
+        "kl": 3.1631138821442923,
+        "accepted_candidates": 1.9583333333333333,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 1152,
+        "kl": 3.160504475235939,
+        "accepted_candidates": 2,
+        "probes": 48,
+        "candidates": 7
+      },
+      {
+        "step": 1216,
+        "kl": 3.1835045367479324,
+        "accepted_candidates": 1.875,
+        "probes": 48,
+        "candidates": 7
+      }
+    ]
+  },
+  "measurement": {
+    "ar": {
+      "tokens": 2304,
+      "seconds": 75.0764188664034,
+      "tok_s": 30.688730693187566,
+      "accepted_per_round": null,
+      "tpot_median_ms": 53.5254333368421,
+      "stats": {
+        "proposed": 0,
+        "accepted": 0,
+        "rejected_rounds": 0,
+        "draft_ns": 0,
+        "verify_ns": 70664693554,
+        "rounds": 0,
+        "verify_calls": 0,
+        "restore_ns": 0,
+        "draft_batches": 0,
+        "draft_pair_batches": 0,
+        "verify_decisions_ns": 0
+      },
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d"
+    },
+    "mtp3": {
+      "tokens": 2304,
+      "seconds": 55.86396557698026,
+      "tok_s": 41.243044173530784,
+      "accepted_per_round": 2.470319634703196,
+      "tpot_median_ms": 30.5451507,
+      "stats": {
+        "proposed": 1937,
+        "accepted": 1623,
+        "rejected_rounds": 178,
+        "draft_ns": 11833057869,
+        "verify_ns": 31498583323,
+        "rounds": 657
+      },
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d"
+    },
+    "orth_full_frozen": {
+      "tokens": 2304,
+      "seconds": 61.79029412847012,
+      "tok_s": 37.28740949524665,
+      "accepted_per_round": 1.854033290653009,
+      "tpot_median_ms": 40.72897990526316,
+      "stats": {
+        "proposed": 5308,
+        "accepted": 1448,
+        "rejected_rounds": 764,
+        "draft_ns": 21749619511,
+        "verify_ns": 38492539385,
+        "rounds": 781,
+        "verify_calls": 471,
+        "restore_ns": 647821013,
+        "draft_batches": 409,
+        "draft_pair_batches": 372,
+        "verify_decisions_ns": 119006654
+      },
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d"
+    }
+  },
+  "comparison": {
+    "cards": [
+      6,
+      7
+    ],
+    "tp": 2,
+    "released_project_locks": true,
+    "script_sha256": {
+      "mtp3": "c7ccd88d7fa07158aa8e9293be07819823deeb52b859910956c66e9a34e70bdd",
+      "full-frozen": "c7ccd88d7fa07158aa8e9293be07819823deeb52b859910956c66e9a34e70bdd"
+    },
+    "orth_vs_ar_pct": 21.501960664420338,
+    "orth_vs_mtp3_pct": -9.591034700641243,
+    "previous_full_frozen": 31.268356588755186
+  }
+}
