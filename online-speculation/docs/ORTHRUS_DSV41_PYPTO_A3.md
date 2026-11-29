@@ -72,6 +72,8 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
 
 `phase_seconds` 还分别记录 Draft 准备、上传与绑定、整图和回读，以及 Verify 准备与上传、整图、ID 回读和提交与教师回读。子项包含在对应的大阶段耗时中。
 
+整模长度扫描、算子逐轮和代表层的统计口径见 [性能日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md)。
+
 ## K8 与 K16 冻结 head 对照
 
 使用同一个初始化 head 和同一份留出集，将下面的命令在一个已分配的 16 卡组上执行一次。两组 Verify 都用 8 行，Draft 分别用 8 和 16 个有效位置。K8 的部分算子仍使用 16 行对齐的工作区。K8 当前只支持冻结推理，做在线实验时沿用上面的 K16 命令。按宽度训练的 head 要与导出的宽度一致。
