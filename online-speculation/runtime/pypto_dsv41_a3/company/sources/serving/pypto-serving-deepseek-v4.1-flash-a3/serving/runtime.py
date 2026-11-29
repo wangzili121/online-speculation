@@ -8,6 +8,7 @@
 # -----------------------------------------------------------------------------------------------------------
 """Bind a long-lived service to the native A3 Prefill and Decode programs."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 import json
@@ -204,7 +205,7 @@ def open_session(settings, *, prepare_only=False):
         options, list(settings.devices), weights, engram, memory, metadata,
         prefill_slab_rows=prefill["moe_slab_rows"], extra_program_dirs=extra_program_dirs,
         **graph_options,
-    ) as graphs:
+    ) as graphs, ThreadPoolExecutor(max_workers=model.TP_SIZE) as draft_uploads:
         session = NativeSession(graphs, tokenizer, eos_id, settings, metadata)
         if extra_program_dirs:
             from models.deepseek_v4_1_flash_a3.packed import PackedSession
@@ -212,7 +213,7 @@ def open_session(settings, *, prepare_only=False):
 
             draft = ResidentDraft(
                 graphs, graphs.extra_programs[0], geometry, settings.orthrus_head, head,
-                inputs=inputs, capture_inputs=capture,
+                inputs=inputs, upload_workers=draft_uploads, capture_inputs=capture,
             )
             packed = PackedSession(graphs, 1, settings.context, (prefill_capacity, 16))
             learner = None

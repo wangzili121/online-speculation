@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import torch
 from models.deepseek_v4_1_flash_a3.config import FLASH, MAX_LOGIT_ROWS, SAMPLED_FINITE_COLUMN, SAMPLED_IDS_PAD, TP_SIZE
-from models.deepseek_v4_1_flash_a3.orthrus_draft.resident import make_draft_input_images
+from models.deepseek_v4_1_flash_a3.orthrus_draft.resident import ResidentDraft, make_draft_input_images
 from models.deepseek_v4_1_flash_a3.packed import PackedSession
 from pypto.backend import BackendType
 from pypto.ir import DistributedConfig
@@ -37,6 +37,9 @@ def measure(worker, ranks, block, context, staging, named, pool, warmup, rounds)
     uploads = {"per_dispatch": [], "resident_pool": []}
     if named is not None:
         uploads["registered_images"] = []
+        uploads["registered_pool"] = []
+        draft = ResidentDraft.__new__(ResidentDraft)
+        draft.inputs, draft.upload_workers, draft.runtime = named, pool, worker
     outputs = [torch.empty_like(images[0]) for _ in ranks]
 
     def verify(source_images):
@@ -51,7 +54,9 @@ def measure(worker, ranks, block, context, staging, named, pool, warmup, rounds)
             selected.upload(worker, rank, 0)
 
         start = perf_counter_ns()
-        if mode == "resident_pool":
+        if mode == "registered_pool":
+            draft._upload_ranks(ranks, 0)
+        elif mode == "resident_pool":
             list(pool.map(upload, ranks))
         else:
             with ThreadPoolExecutor(max_workers=TP_SIZE) as workers:
@@ -62,7 +67,7 @@ def measure(worker, ranks, block, context, staging, named, pool, warmup, rounds)
     for index in range(warmup + rounds):
         offset = index % len(modes)
         for mode in modes[offset:] + modes[:offset]:
-            selected = named if mode == "registered_images" else staging
+            selected = named if mode.startswith("registered_") else staging
             selected.images[1:, 0] = 1 + (index * len(modes) + modes.index(mode)) % 255
             elapsed = run(mode, selected)
             verify(selected.images)

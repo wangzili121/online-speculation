@@ -6,16 +6,25 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 from statistics import median
+import sys
 from time import perf_counter
 from types import SimpleNamespace
 
 from validate_dsv41_pypto_packed_wo import reference_output
 
 
-def make_capture(block, world, model, tp):
+def make_capture(block, world, model, tp, resident_a3):
     import pypto.language as pl
     import pypto.language.distributed as pld
-    from blockspec.pypto_dsv41_draft import make_packed_draft_output, make_packed_draft_output_tape
+    if resident_a3:
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.projections import make_packed_draft_output_tape
+        capture = make_packed_draft_output_tape(block, 2)
+    else:
+        from blockspec.pypto_dsv41_draft import make_packed_draft_output, make_packed_draft_output_tape
+        capture = make_packed_draft_output_tape(block, 2)
+        project = pl.jit.inline(auto_scope=False)(make_packed_draft_output(
+            block_size=block, head_major=(block == 16),
+        )._func)
 
     hidden, dim = model.hidden_size, model.head_dim
     heads, groups = model.num_attention_heads // tp, model.o_groups // tp
@@ -24,9 +33,6 @@ def make_capture(block, world, model, tp):
     b_shape = (middle, hidden)
     phase = (block, model.qk_rope_head_dim // 2)
     head_major = int(block == 16)
-    project = pl.jit.inline(auto_scope=False)(make_packed_draft_output(block_size=block,
-                                                                       head_major=bool(head_major))._func)
-    capture = make_packed_draft_output_tape(block, 2)
 
     @pl.jit
     def forward(
@@ -38,10 +44,13 @@ def make_capture(block, world, model, tp):
         latent: pl.InOut[pl.Tensor[[block * 2, middle], pl.BF16]],
         slot: pl.Scalar[pl.INT32],
     ):
-        if slot >= -1:
+        if resident_a3:
             capture(attention, a, b, cos, sin, out, rotated, latent, head_major, slot)
         else:
-            project(attention, a, b, cos, sin, out)
+            if slot >= -1:
+                capture(attention, a, b, cos, sin, out, rotated, latent, head_major, slot)
+            else:
+                project(attention, a, b, cos, sin, out)
         return out, rotated, latent
 
     @pl.jit.host
@@ -66,15 +75,35 @@ def main():
     parser.add_argument("--block", type=int, choices=(16, 32), default=32)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--compile-only", action="store_true")
+    parser.add_argument("--a3-baseline", type=Path, help="Pinned A3 wo_vjp.py for timing and byte-exact comparison")
+    parser.add_argument("--rounds", type=int, default=4)
+    parser.add_argument("--warmup", type=int, default=1)
     args = parser.parse_args()
+    if args.rounds < 1 or args.warmup < 1:
+        parser.error("Require positive warmup and timed round counts")
     devices = [int(value) for value in args.devices.split(",")]
     world, block = len(devices), args.block
     if not args.compile_only and args.checkpoint is None:
         parser.error("--checkpoint is required for execution")
 
     import torch
-    from blockspec.dsv41_packed_wo_vjp import PackedWoInputVJP, make_packed_wo_input_vjp
-    from blockspec.pypto_dsv41_draft import OUTPUT_TENSORS, pack_draft_output_projection, prepare_output
+    if args.a3_baseline:
+        from importlib.util import module_from_spec, spec_from_file_location
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.online.wo_vjp import (
+            PackedWoInputVJP, make_packed_wo_input_vjp,
+        )
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.projections import (
+            OUTPUT_TENSORS, pack_draft_output_projection, prepare_output,
+        )
+        spec = spec_from_file_location(
+            "models.deepseek_v4_1_flash_a3.orthrus_draft.online._wo_baseline", args.a3_baseline,
+        )
+        prior = module_from_spec(spec)
+        sys.modules[spec.name] = prior
+        spec.loader.exec_module(prior)
+    else:
+        from blockspec.dsv41_packed_wo_vjp import PackedWoInputVJP, make_packed_wo_input_vjp
+        from blockspec.pypto_dsv41_draft import OUTPUT_TENSORS, pack_draft_output_projection, prepare_output
     from models.deepseek_v4_1_flash_a3.config import FLASH as model, TP_SIZE as tp
     from models.deepseek_v4_1_flash_a3.device_views import resident_graph_argument
     from models.deepseek_v4_1_flash_a3.o_proj import golden_grouped_output, rope_interleave
@@ -93,7 +122,12 @@ def main():
     if args.compile_only:
         print(json.dumps(dict(passed=True, compiled=True, block=block, tp=tp, world=world)))
         return
-    forward = make_capture(block, world, model, tp).compile(config=config)
+    backwards = {"current": backward}
+    if args.a3_baseline:
+        backwards["baseline"] = prior.make_packed_wo_input_vjp(
+            block, model, tp, world=world, parameters=True,
+        ).compile(config=config)
+    forward = make_capture(block, world, model, tp, bool(args.a3_baseline)).compile(config=config)
     checkpoint = Checkpoint(args.checkpoint)
     hidden, dim = model.hidden_size, model.head_dim
     tail, heads = model.qk_rope_head_dim, model.num_attention_heads // tp
@@ -107,7 +141,7 @@ def main():
     cos, sin = cosine[1, position:position + block], sine[1, position:position + block]
     raw = {key: checkpoint.tensor(f"layers.{layer}.attn.{key}") for key in OUTPUT_TENSORS}
 
-    with DistributedWorker([forward, backward], config, persistent=True) as runtime:
+    with DistributedWorker([forward, *backwards.values()], config, persistent=True) as runtime:
         ranks = tuple(range(world))
 
         def upload(value, device):
@@ -151,14 +185,15 @@ def main():
         args_device = [resident_graph_argument(list(handles), ranks, parameter)
                        for handles, parameter in zip(zip(*forwards, strict=True), forward._get_metadata()[0][:-1],
                                                      strict=True)]
-        timing = {slot: [] for slot in (-2, -1, 1)}
+        check_slots = (-1,) if args.a3_baseline else (-2, -1)
+        timing = {slot: [] for slot in (*check_slots, 1)}
         for _ in range(8):
             for slot in timing:
                 start = perf_counter()
                 runtime.run(forward, *args_device, slot, config=config)
                 timing[slot].append((perf_counter() - start) * 1000)
         captured = [read(handles[5], device) for device, handles in enumerate(forwards)]
-        for mode in (-2, -1):
+        for mode in check_slots:
             runtime.run(forward, *args_device, mode, config=config)
             for device, handles in enumerate(forwards):
                 assert torch.equal(captured[device], read(handles[5], device)), (mode, device)
@@ -180,7 +215,8 @@ def main():
         proposer = SimpleNamespace(runtime=runtime, config=config, world=world, block=block, tp=tp, ranks=bank,
                                    last_layers=nr)
         geometry = SimpleNamespace(**{**asdict(model), "num_hidden_layers": bank_layers})
-        actor = PackedWoInputVJP(proposer, backward, geometry, parameters=True)
+        actors = {name: PackedWoInputVJP(proposer, graph, geometry, parameters=True)
+                  for name, graph in backwards.items()}
         cases = []
         for active in (1, 7, block):
             seed = torch.randn(block, hidden, generator=rng) * .1
@@ -188,8 +224,25 @@ def main():
                 runtime.copy_to(seeds[device].data_ptr, seed.data_ptr(), seed.nbytes, worker_id=device)
             student = SimpleNamespace(owner=0, position=position, rows=active, ffn_tape=tapes)
             gradient = SimpleNamespace(owner=0, layer=bank_slot, rows=active, delta=stack(seeds), residual=None)
-            runs = [actor(student, gradient) for _ in range(5)]
-            result = runs[-1]
+            timings = {name: [] for name in actors}
+            order = tuple(actors)
+            expected = None
+            for step in range(args.warmup + args.rounds):
+                for name in order if step % 2 == 0 else order[::-1]:
+                    result = actors[name](student, gradient)
+                    if step >= args.warmup:
+                        timings[name].append(result.seconds * 1000)
+                    if args.a3_baseline and step in (0, args.warmup, args.warmup + args.rounds - 1):
+                        outputs = (result.context, *result.parameter_gradients.values())
+                        snapshot = [[read(stack.shards[device], device) for stack in outputs] for device in ranks]
+                        if expected is None:
+                            expected = snapshot
+                        else:
+                            for device, (before, after) in enumerate(zip(expected, snapshot, strict=True)):
+                                for label, a, b in zip(("context", "wo_a", "wo_b"), before, after, strict=True):
+                                    assert torch.equal(a.view(torch.uint8), b.view(torch.uint8)), (
+                                        device, active, name, label, float((a - b).abs().max()),
+                                    )
             metrics = []
             for device, (xr, z) in enumerate(state):
                 w = weights[device]
@@ -213,8 +266,10 @@ def main():
                     assert relative < 2e-5, (name, device, active, relative)
                     row[name] = dict(relative_l2=relative, max_abs=float(error.abs().max()))
                 metrics.append(row)
-            cases.append(dict(active_rows=active, median_ms=1e3 * median(run.seconds for run in runs[1:]),
-                              lanes=metrics))
+            cases.append(dict(active_rows=active, median_ms=median(timings["current"]), lanes=metrics))
+            if args.a3_baseline:
+                cases[-1].update(byte_exact=True, samples_ms=timings,
+                                 medians_ms={name: median(values) for name, values in timings.items()})
     print(json.dumps(dict(passed=True, block=block, tp=tp, world=world, layer=layer,
                           output_byte_exact=True, earlier_slot_untouched=True,
                           capture_median_ms={slot: median(times[1:]) for slot, times in timing.items()},

@@ -6,8 +6,8 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `23f45c508c3cfee45c88dedd93e40aa5ca2d083b` |
-| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `f9be762fb185867f31f6df62ec64eb57823e953b` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `9feedd8ab068d3e386bd7665a75c38da644273e3` |
+| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `d8568c5f3e9439d4ff49f3f18a9745d0ca0ea1df` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
 Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_ROOT` 加载对应模型包，并处理请求和流式输出。本仓维护效果实验、数据集和报告。更新 Lib 或 Serving 时，在这里更新配套提交和受影响的验证命令。
@@ -49,7 +49,7 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
   --orthrus-head "$HEAD_DIR" --online-last-layers 1 --update-every 1
 ```
 
-通过条件是 greedy 输出与 AR 逐 token 一致，且完成至少一次在线更新。复用图时，取终端 `A3_SERVING_GRAPH_DIR` 后的可写目录。本次更新涉及 loss 图，从旧版升级时要重新编译匹配的在线后缀图。
+通过条件是 greedy 输出与 AR 逐 token 一致，且完成至少一次在线更新。复用图时，取终端 `A3_SERVING_GRAPH_DIR` 后的可写目录。从旧版升级时使用新目录，重新编译匹配的 Draft 和在线后缀图。
 
 在同一个 smoke 进程加 `--verify-gate` 可复用已加载权重，遍历当前 Verify 宽度的全部接受长度，并检查连续拒绝、跨页续算和教师行对齐。加 `--verify-width 16` 可用宽度 16 执行相同门槛。新版本的图清单会显示 `v41-a3-u8-paged128-prefix-commit-v2`。
 
@@ -93,7 +93,7 @@ done
 
 K16 的 embedding 和 Engram 两个输入字段为每 rank 140 KiB，之前为 1664 KiB。111 单卡用真实 checkpoint 的数据验证了 312 组 Engram 历史哈希，以及 K8/K16/K32 的主机准备和设备展开，结果逐位一致。K16 单 rank 这两个字段的上传中位数为 0.374 → 0.265 ms。该计时只覆盖输入传输。K8 的 SWA、C1A 和 C2A 在长历史、非连续物理页上通过拒绝后缀隔离检查。K8 SWA 与 Torch FP32 参考的输出最大绝对误差为 2.08e-6 以内。升级后让脚本用新目录编译，Draft 清单为 `a3-orthrus-draft-v2`。[输入验证数据](validation/dsv41/pypto-a3-compact-draft-seed.json) · [K8 缓存验证数据](validation/dsv41/pypto-a3-k8-cache-visibility.json)
 
-本页固定的 Lib 和 Serving 使用真实 W8A8 checkpoint 与同一份初始化 head 通过了宿主启动预检。Prefill 容量为 128，上下文容量为 512。K16 last-1 校验了 33 张图的 56 个 callable，K8 四 DP 冻结复用其基模编译目录，校验了 3 张图的 3 个 callable。
+此前的 Lib 23f45c5 与 Serving f9be762 使用真实 W8A8 checkpoint 与同一份初始化 head 通过了宿主启动预检。Prefill 容量为 128，上下文容量为 512。K16 last-1 校验了 33 张图的 56 个 callable，K8 四 DP 冻结复用其基模编译目录，校验了 3 张图的 3 个 callable。
 
 ## 冻结 head 的多 DP 对照
 
@@ -116,6 +116,7 @@ K16 的 embedding 和 Engram 两个输入字段为每 rank 140 KiB，之前为 1
 - 单卡 910B3 使用 W8A8 checkpoint 第 2 层验证 C2A。K8/K16 的全部有效前缀、跨逻辑页和非连续物理页共 29 组，检查保留的环形状态、FP4 数据、scale 和后续输出，结果逐位一致。单层首拒绝对照的中位数由 35.31 ms 降到 16.66 ms。[原始数据](validation/dsv41/pypto-a3-prefix-c2a.json)
 - 单卡修改已提交前缀之外的数百个物理缓存行，Draft 的 SWA 输出及 C1A/C2A Indexer 的 Top-K 结果逐位一致。[原始数据](validation/dsv41/pypto-a3-prefix-cache-visibility.json)
 - Lib 23f45c5 的驻留 Draft SWA 直接读取已解包滑窗。K8/K16/K32 的 12 组修改尾部和配对实卡验证通过，输出与 LSE 零容差逐元素一致。DP4/TP4/EP16 的 K8 冻结和 K16 last-1 Draft 整图重新编译通过，上下文容量 512，每 DP 两个 slot。该提交的 EP16 整模吞吐待实机测量。[原始数据](validation/dsv41/pypto-a3-attention-optimization-20261129.json)
+- Draft 在会话内复用上传线程。两卡 L3 的注册图像上传通过逐字节校验，新版本的 K8 冻结和 K16 last-1 Draft 图通过 EP16 重编译。在线梯度统计归约通过 10 组单卡对照、真实参数尺寸的单卡梯度准备检查和 EP16 编译。最新配套版本的 EP16 整模吞吐待实测。详见 [性能日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md)。
 - 单卡验证全词表 greedy 和设备有限值标志，覆盖跨词表分块并列及 NaN、正负无穷。原版与新版本的阻塞提交中位数均约 17.18 ms。[原始数据](validation/dsv41/pypto-a3-prefix-sampler.json)
 - 单卡按 `1+3+3` 行收集真实路径所用的 TV 教师反馈。拒绝行填 NaN，前缀反馈与一次性输入同一批有效行的 GPU loss 和梯度逐位一致。相对 Torch 的梯度最大绝对误差为 `2.85e-8`。[原始数据](validation/dsv41/pypto-a3-prefix-online-teacher.json)
 - Lib 和 Serving 联动的 27 个宿主测试通过。512 上下文下的 Prefill、Decode、Draft 和 last-1、last-2 在线图已通过编译。使用的是 111 的兼容工具链，上公司机时按 Serving 的 `pypto.pin` 构建。
