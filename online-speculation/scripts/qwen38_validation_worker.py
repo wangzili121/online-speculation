@@ -113,7 +113,7 @@ class ValidationWorker(OrthrusWorkerExtension):
     def orthrus_draft_mask_audit(self):
         return self._draft_mask_rows
 
-    def orthrus_timed_offline_step(self, token_ids, anchor):
+    def orthrus_timed_offline_step(self, token_ids, anchor, width=None):
         """Validation barriers; backward includes replay, communication and any offload."""
         learner = self.model_runner.drafter.learner
         phases = {}
@@ -158,7 +158,7 @@ class ValidationWorker(OrthrusWorkerExtension):
                 patch.object(learner, "clip_gradients", checked_clip), \
                 patch.object(learner.optimizer, "step", measured("optimizer_step", learner.optimizer.step)), \
                 patch.object(learner, "publish", measured("publish_to_npu", learner.publish)):
-            result = self.orthrus_offline_step(token_ids, anchor)
+            result = self.orthrus_offline_step(token_ids, anchor, width)
         result["phase_seconds"] = phases
         if norm_audit:
             result["gradient_norm_audit"] = norm_audit

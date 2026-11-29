@@ -1116,10 +1116,10 @@ def test_offline_worker_rejects_serving_mode():
         worker.orthrus_offline_step([3, 5, 8, 9], 0)
 
 
-@pytest.mark.parametrize("candidates", [1, 2, 3])
+@pytest.mark.parametrize(("candidates", "fit_width"), [(1, None), (2, None), (3, None), (2, 3)])
 @torch.no_grad()
-def test_offline_probe_matches_sequential_greedy_verification(candidates):
-    from blockspec.parallel.qwen38_training import offline_probe
+def test_offline_probe_matches_sequential_greedy_verification(candidates, fit_width):
+    from blockspec.parallel.qwen38_training import offline_feedback, offline_probe
 
     hf = fixture()
     model = from_native_model(native_fixture(hf, inference=True), hf.config,
@@ -1137,7 +1137,13 @@ def test_offline_probe_matches_sequential_greedy_verification(candidates):
             break
         accepted += 1
         prefix = torch.cat((prefix, token.view(1, 1)), dim=1)
-    result = offline_probe(model, tokens, anchor, candidates)
+    if fit_width is not None:
+        feedback = offline_feedback(model, tokens, anchor, fit_width)
+        assert feedback.inputs.shape == (1, fit_width)
+        assert feedback.teacher_logits.shape[0] == fit_width - 1
+        expected = model(tokens).logits[0, anchor:anchor + fit_width - 1]
+        torch.testing.assert_close(feedback.teacher_logits, expected, rtol=2e-4, atol=2e-5)
+    result = offline_probe(model, tokens, anchor, candidates, fit_width)
     assert result["accepted_candidates"] == accepted
     assert result["kl"] >= 0
 

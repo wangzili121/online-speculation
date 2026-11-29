@@ -10,6 +10,16 @@ import time
 from benchmark_qwen38_oneserving_tp2_online import finish_engine, load_pairs, run_pair, summarize
 
 
+def verification_arm(value):
+    try:
+        candidates, chunk = map(int, value.split("/"))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("use CANDIDATES/VERIFY_ROWS") from error
+    if not 1 <= candidates <= 15 or chunk not in (1, 2, 4):
+        raise argparse.ArgumentTypeError("use 1–15 candidates and 1, 2 or 4 verification rows")
+    return candidates, chunk
+
+
 def main(*, guard=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
@@ -17,6 +27,9 @@ def main(*, guard=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--orthrus-full-head", type=Path,
                         help="measure a frozen raw TP2 draft export in place of MTP3")
+    parser.add_argument("--draft-width", type=int, default=8)
+    parser.add_argument("--verification-arm", type=verification_arm, action="append",
+                        help="measure CANDIDATES/VERIFY_ROWS, interleaved with AR and other arms")
     parser.add_argument("--tokens", type=int, required=True)
     parser.add_argument("--temperature", type=float, default=1.0, choices=(0, 1))
     parser.add_argument("--top-p", type=float, default=1.0)
@@ -25,6 +38,12 @@ def main(*, guard=None):
     args = parser.parse_args()
     if not 0 < args.top_p <= 1 or (args.top_k is not None and args.top_k < 1):
         parser.error("sampling requires 0 < top-p <= 1 and positive top-k")
+    arms = args.verification_arm or [(args.draft_width - 1, 4)]
+    if (not 2 <= args.draft_width <= 16 or len(set(arms)) != len(arms)
+            or any(n >= args.draft_width for n, _ in arms)):
+        parser.error("use a draft width of 2–16 and distinct candidate budgets below that width")
+    if (args.verification_arm or args.draft_width != 8) and not args.orthrus_full_head:
+        parser.error("verification arms and draft width require a frozen Orthrus head")
 
     from pypto.runtime import configure_log
     from serving.distributed import SamplingParams, ServingConfig
@@ -43,7 +62,8 @@ def main(*, guard=None):
 
         runner = engine.runner = OrthrusTP2Runner(
             config, full_head, full_head=True, draft_batch_size=2,
-            output_candidates=7, draft_width=8, gdn_valid_rows=True,
+            output_candidates=arms[0][0], draft_width=args.draft_width, gdn_valid_rows=True,
+            verify_chunk_size=arms[0][1],
             compact_paired_rows=True, compact_single_rows=True,
             draft_convolution="parallel128", verify_restore="parallel",
             stochastic=bool(args.temperature), lazy_sampling=bool(args.temperature),
@@ -77,6 +97,8 @@ def main(*, guard=None):
                   output_tokens_per_request=args.tokens, stop_on_eos=False,
                   prompts_sha256=hashlib.sha256(args.prompts.read_bytes()).hexdigest())
     if full_head:
+        result["draft_width"] = args.draft_width
+        result["verify_chunk_size"] = arms[0][1]
         result["head_shard_sha256"] = [item["sha256"] for item in runner.head["rank_files"]]
 
     def persist():
@@ -95,18 +117,25 @@ def main(*, guard=None):
         engine.start()
         result["startup_seconds"] = time.monotonic() - started
         persist()
-        issue(pairs[0], 0)
         if full_head:
-            runner.output_candidates = 0
+            variants = {arm: [] for arm in [(0, 4), *arms]}
+
+            def issue_arm(arm, pair, index):
+                runner.output_candidates, runner.verify_chunk_size = arm
+                return issue(pair, index)
+
+            order = list(variants)
+            for arm in order:
+                issue_arm(arm, pairs[0], 0)
+        else:
             issue(pairs[0], 0)
-        rows, ar = [], []
+        rows = []
         previous = time.monotonic()
         for index, pair in enumerate(pairs):
             if full_head:
-                order = (ar, rows) if index % 2 else (rows, ar)
-                for arm in order:
-                    runner.output_candidates = 0 if arm is ar else result["speculative_tokens"]
-                    arm.append(issue(pair, index))
+                offset = index % len(order)
+                for arm in order[offset:] + order[:offset]:
+                    variants[arm].append(issue_arm(arm, pair, index))
                 result["measured_pairs"] = index + 1
                 persist()
             else:
@@ -115,12 +144,21 @@ def main(*, guard=None):
                 row["seconds"] = finished - previous
                 previous = finished
                 rows.append(row)
-        result["stream"] = summarize(rows)
-        result["rows"] = rows
         if full_head:
-            result["ar"] = dict(stream=summarize(ar), rows=ar)
-            if args.temperature == 0 and [row["tokens"] for row in rows] != [row["tokens"] for row in ar]:
-                raise RuntimeError("full-layer head changed greedy output")
+            result["ar"] = dict(stream=summarize(variants[0, 4]), rows=variants[0, 4])
+            runs = {}
+            for (candidates, chunk), samples in variants.items():
+                if not candidates:
+                    continue
+                if args.temperature == 0 and [row["tokens"] for row in samples] != [
+                        row["tokens"] for row in result["ar"]["rows"]]:
+                    raise RuntimeError(f"candidate budget {candidates}/{chunk} changed greedy output")
+                runs[f"{candidates}/{chunk}"] = dict(stream=summarize(samples), rows=samples)
+            result.update(runs[f"{arms[0][0]}/{arms[0][1]}"])
+            if args.verification_arm:
+                result["verification_arms"] = runs
+        else:
+            result.update(stream=summarize(rows), rows=rows)
         if result["stream"]["stats"]["proposed"] <= 0:
             raise RuntimeError("no draft candidates were proposed")
         result["completed"] = True

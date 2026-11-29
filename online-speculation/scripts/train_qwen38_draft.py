@@ -19,10 +19,10 @@ def sample_window(stream, block_size, torch):
     return tokens[0], anchor
 
 
-def validate(llm, probes, candidates):
+def validate(llm, probes, candidates, width):
     results = []
     for tokens, anchor in probes:
-        ranks = llm.collective_rpc("orthrus_offline_probe", args=(tokens, anchor, candidates))
+        ranks = llm.collective_rpc("orthrus_offline_probe", args=(tokens, anchor, candidates, width))
         sample = ranks[0]
         if any(row["accepted_candidates"] != sample["accepted_candidates"]
                or abs(row["kl"] - sample["kl"]) > 1e-5 for row in ranks):
@@ -30,7 +30,7 @@ def validate(llm, probes, candidates):
         results.append(sample)
     return {"kl": mean(row["kl"] for row in results),
             "accepted_candidates": mean(row["accepted_candidates"] for row in results),
-            "probes": len(results), "candidates": candidates}
+            "probes": len(results), "candidates": candidates, "width": width}
 
 
 def main():
@@ -40,6 +40,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--sequence-length", type=int, default=256)
+    parser.add_argument("--fit-width", type=int, help="logical draft width for fitting and validation")
     parser.add_argument("--seed", type=int, default=731)
     parser.add_argument("--audit", action="store_true", help="hash frozen target and draft before/after fitting")
     parser.add_argument("--timing", action="store_true", help="measure synchronized update phases in validation workers")
@@ -50,10 +51,12 @@ def main():
     parser.add_argument("--min-steps", type=int, default=256)
     parser.add_argument("--patience", type=int, default=4, help="validation intervals without material improvement")
     args = arguments(parser, defaults=dict(optimizer_device="cpu", checkpoint_layers=True))
-    if args.online or args.steps < 1 or not args.block_size <= args.sequence_length <= args.max_model_len:
-        parser.error("offline fitting requires positive steps and block_size <= sequence_length <= max_model_len")
+    width = args.block_size if args.fit_width is None else args.fit_width
+    if (args.online or args.steps < 1 or not 2 <= width <= args.block_size
+            or not width <= args.sequence_length <= args.max_model_len):
+        parser.error("offline fitting requires positive steps and 2 <= fit_width <= block_size within the sequence window")
     if args.validation and (min(args.validation_count, args.validation_every, args.min_steps, args.patience) < 1
-                            or not 1 <= args.probe_candidates < args.block_size
+                            or not 1 <= args.probe_candidates < width
                             or args.min_steps > args.steps or args.validation_every > args.steps):
         parser.error("invalid fixed-probe or early stopping schedule")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -75,7 +78,7 @@ def main():
             parser.error("validation must supply distinct held-out records")
         validation_stream = BatchStream(validation_dataset, args.seed + 1)
         for _ in range(args.validation_count):
-            tokens, anchor = sample_window(validation_stream, args.block_size, torch)
+            tokens, anchor = sample_window(validation_stream, width, torch)
             probes.append((tokens.tolist(), anchor))
     args.online, args.all_draft_layers = False, True
     args.checkpoint_dir = str(args.output / "head")
@@ -93,7 +96,7 @@ def main():
     last_improvement, stopped_on_plateau = 0, False
 
     def check(step):
-        row = dict(step=step, **validate(llm, probes, args.probe_candidates))
+        row = dict(step=step, **validate(llm, probes, args.probe_candidates, width))
         validation_rows.append(row)
         with (args.output / "validation.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps(row) + "\n")
@@ -105,10 +108,10 @@ def main():
         best_kl, best_acceptance = initial["kl"], initial["accepted_candidates"]
     with (args.output / "loss.jsonl").open("w") as log:
         for step in range(args.steps):
-            tokens, anchor = sample_window(stream, args.block_size, torch)
+            tokens, anchor = sample_window(stream, width, torch)
             start = time.perf_counter()
             method = "orthrus_timed_offline_step" if args.timing else "orthrus_offline_step"
-            ranks = llm.collective_rpc(method, args=(tokens.tolist(), anchor))
+            ranks = llm.collective_rpc(method, args=(tokens.tolist(), anchor, width))
             record = {"step": step + 1, "anchor": anchor, "seconds": time.perf_counter() - start,
                       "sequence_sha256": hashlib.sha256(tokens.numpy().tobytes()).hexdigest(), "ranks": ranks}
             if any(row["layers"] != text.num_hidden_layers
@@ -140,7 +143,7 @@ def main():
         head = llm.collective_rpc("orthrus_checkpoint")
     report = {"mode": "offline_all_draft", "data_sha256": dataset.fingerprint, "steps": len(records),
               "eligible_records": len(dataset), "skipped_records": dataset.skipped,
-              "seed": args.seed, "loss": "forward_kl", "optimizer_device": args.optimizer_device,
+              "seed": args.seed, "loss": "forward_kl", "fit_width": width, "optimizer_device": args.optimizer_device,
               "checkpoint_layers": args.checkpoint_layers, "head": head, "records": records,
               "stats": llm.collective_rpc("orthrus_stats")}
     if probes:

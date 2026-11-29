@@ -49,14 +49,14 @@ class OrthrusWorkerExtension:
                 "head_dir": draft.options.get("head_dir"),
                 "history_backend": draft.history_reader.backend, "history_reads": draft.history_reader.reads}
 
-    def orthrus_offline_step(self, token_ids, anchor):
+    def orthrus_offline_step(self, token_ids, anchor, width=None):
         from ..parallel.qwen38_training import offline_feedback
         draft = self.model_runner.drafter
         if not getattr(draft, "qwen38_native_proposer", False) or not draft.options.get("offline", False):
             raise RuntimeError("offline updates require a separate offline worker, not a serving learner")
         with torch.inference_mode(False), torch.enable_grad():
             tokens = torch.tensor([token_ids], device=draft.model.embedding.weight.device, dtype=torch.long)
-            feedback = offline_feedback(draft.model, tokens, anchor)
+            feedback = offline_feedback(draft.model, tokens, anchor, width)
             result = draft.learner.observe(feedback)
             draft.learner.clear_replay()
         return {"rank": draft.tp.rank, "layers": draft.learner.config.last_layers,
@@ -72,13 +72,13 @@ class OrthrusWorkerExtension:
         return {"rank": draft.tp.rank, "version": draft.learner.version,
                 "directory": str(root / f"version{draft.learner.version}")}
 
-    def orthrus_offline_probe(self, token_ids, anchor, candidates):
+    def orthrus_offline_probe(self, token_ids, anchor, candidates, width=None):
         from ..parallel.qwen38_training import offline_probe
         draft = self.model_runner.drafter
         if not getattr(draft, "qwen38_native_proposer", False) or not draft.options.get("offline", False):
             raise RuntimeError("offline validation requires an offline Orthrus worker")
         tokens = torch.tensor([token_ids], device=draft.model.embedding.weight.device, dtype=torch.long)
-        return offline_probe(draft.model, tokens, anchor, candidates)
+        return offline_probe(draft.model, tokens, anchor, candidates, width)
 
 
 class Qwen38OrthrusProposer:
