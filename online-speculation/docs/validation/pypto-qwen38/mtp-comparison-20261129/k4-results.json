@@ -1,0 +1,170 @@
+{
+  "device_ids": [
+    6,
+    7
+  ],
+  "draft_width": 4,
+  "candidates": 3,
+  "verification_rows": 4,
+  "baseline_paired_rows_per_request": 16,
+  "optimized_paired_rows_per_request": 8,
+  "audit": [
+    {
+      "key": [
+        [
+          128,
+          4
+        ],
+        [
+          128,
+          4
+        ]
+      ],
+      "paired_physical_rows": 8,
+      "candidate_rows": 6,
+      "relative_L2": 0.0,
+      "maximum_TV": 0.0,
+      "logits_bitwise_equal": true,
+      "argmax_matches": 6
+    },
+    {
+      "key": [
+        [
+          128,
+          4
+        ],
+        [
+          256,
+          4
+        ]
+      ],
+      "paired_physical_rows": 8,
+      "candidate_rows": 6,
+      "relative_L2": 0.0,
+      "maximum_TV": 0.0,
+      "logits_bitwise_equal": true,
+      "argmax_matches": 6
+    },
+    {
+      "key": [
+        [
+          256,
+          4
+        ],
+        [
+          256,
+          4
+        ]
+      ],
+      "paired_physical_rows": 8,
+      "candidate_rows": 6,
+      "relative_L2": 0.0,
+      "maximum_TV": 0.0,
+      "logits_bitwise_equal": true,
+      "argmax_matches": 6
+    }
+  ],
+  "settings": {
+    "tp": 2,
+    "max_model_len": 512,
+    "max_num_seqs": 2,
+    "max_num_batched_tokens": 128,
+    "prefill_cap": 4,
+    "temperature": 0.0,
+    "requests": 24,
+    "output_tokens_per_request": 96,
+    "prompts_sha256": "dd296d67315cdac848403b65c4c485f79e3870124f40a4606d7a8baf196e005b",
+    "head_shard_sha256": [
+      "843adee2624c7bab6d022b5c08a8ca2ca21443b0be172f18533bbd44505aac23",
+      "ebef7401e1e844353fc708496c6ef7422db25e7cdcb087ed4b28c60fed0eb689"
+    ]
+  },
+  "streams": {
+    "ar": {
+      "tokens": 2304,
+      "seconds": 76.93954170867801,
+      "tail_seconds": 0.0,
+      "tok_s": 29.945590379571133,
+      "tpot_median_ms": 54.995240947368416,
+      "accepted_per_round": null,
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d",
+      "stats": {
+        "proposed": 0,
+        "accepted": 0,
+        "rejected_rounds": 0,
+        "draft_ns": 0,
+        "verify_ns": 71747010969,
+        "rounds": 0,
+        "verify_calls": 0,
+        "restore_ns": 0,
+        "draft_batches": 0,
+        "draft_pair_batches": 0,
+        "verify_decisions_ns": 0
+      }
+    },
+    "mtp3": {
+      "tokens": 2304,
+      "seconds": 55.800548610975966,
+      "tail_seconds": 0.0,
+      "tok_s": 41.28991662900611,
+      "tpot_median_ms": 30.367788884210526,
+      "accepted_per_round": 2.470319634703196,
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d",
+      "stats": {
+        "proposed": 1937,
+        "accepted": 1623,
+        "rejected_rounds": 178,
+        "draft_ns": 11793069078,
+        "verify_ns": 31566120387,
+        "rounds": 657
+      }
+    },
+    "baseline": {
+      "tokens": 2304,
+      "seconds": 55.98433401691727,
+      "tail_seconds": 0.0,
+      "tok_s": 41.15437006545046,
+      "tpot_median_ms": 36.4532606368421,
+      "accepted_per_round": 2.017591339648173,
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d",
+      "stats": {
+        "proposed": 2194,
+        "accepted": 1491,
+        "rejected_rounds": 429,
+        "draft_ns": 20235718421,
+        "verify_ns": 34226902107,
+        "rounds": 739,
+        "verify_calls": 384,
+        "restore_ns": 496472529,
+        "draft_batches": 384,
+        "draft_pair_batches": 355,
+        "verify_decisions_ns": 143504474
+      }
+    },
+    "packed": {
+      "tokens": 2304,
+      "seconds": 54.70233795256354,
+      "tail_seconds": 0.0,
+      "tok_s": 42.118857917882224,
+      "tpot_median_ms": 35.21499417368421,
+      "accepted_per_round": 2.013531799729364,
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d",
+      "stats": {
+        "proposed": 2194,
+        "accepted": 1488,
+        "rejected_rounds": 432,
+        "draft_ns": 18802513176,
+        "verify_ns": 34347240987,
+        "rounds": 739,
+        "verify_calls": 384,
+        "restore_ns": 502092974,
+        "draft_batches": 384,
+        "draft_pair_batches": 355,
+        "verify_decisions_ns": 144915231
+      }
+    }
+  },
+  "upstream": "b99e1188fad98b8e071e7b0bb90320381324ea4b",
+  "output_token_match": true,
+  "released_devices": true
+}
