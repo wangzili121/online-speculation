@@ -1,0 +1,82 @@
+{
+  "passed": true,
+  "scope": "PackedLoss L3 operator integration",
+  "devices": [
+    0,
+    1
+  ],
+  "shape": [
+    16,
+    129280
+  ],
+  "ep16_compiled": true,
+  "cases": [
+    {
+      "kind": "tv",
+      "owner": 0,
+      "rows": 1,
+      "abs_loss": 1.685348682833876e-08,
+      "grad_relative_l2": 0.0016149598058238768
+    },
+    {
+      "kind": "tv",
+      "owner": 1,
+      "rows": 7,
+      "abs_loss": 2.9364351505911657e-09,
+      "grad_relative_l2": 0.0016510543670596263
+    },
+    {
+      "kind": "tv",
+      "owner": 0,
+      "rows": 15,
+      "abs_loss": 3.215145261137309e-09,
+      "grad_relative_l2": 0.0017390439575008215
+    },
+    {
+      "kind": "forward_kl",
+      "owner": 0,
+      "rows": 1,
+      "abs_loss": 5.575814105603094e-07,
+      "grad_relative_l2": 0.0016444506723329966
+    },
+    {
+      "kind": "forward_kl",
+      "owner": 1,
+      "rows": 7,
+      "abs_loss": 5.684202116981729e-08,
+      "grad_relative_l2": 0.0016658984558855232
+    },
+    {
+      "kind": "forward_kl",
+      "owner": 0,
+      "rows": 15,
+      "abs_loss": 5.941902636585894e-09,
+      "grad_relative_l2": 0.001665919167567247
+    }
+  ],
+  "environment": {
+    "date": "2026-11-29",
+    "lab": "111",
+    "device": "Ascend 910B3",
+    "cann": "9.0.0",
+    "driver": "25.5.1",
+    "pypto": "2e31e0c2a604c3c859c1268a937f97b0ee2d747f",
+    "simpler": "a5349f42c71666bb8cacfb3759f34eeda1572beb",
+    "pto_isa": "45435c0624c1d0d056bf38aa60d4f56dc0ef3b6b",
+    "ptoas": "0.78",
+    "physical_devices": [
+      6,
+      7
+    ]
+  },
+  "baseline_lib": "6be1aa9861975d33d632c36b473b5ffe3fde3e30",
+  "candidate_lib": "a3ccfa0d3ffa353754b761807842c90aff8aeaac",
+  "seed": 5719,
+  "teacher_noise_std": 0.22,
+  "logits_dtype": "float32",
+  "gradient_dtype": "bfloat16",
+  "dp": 2,
+  "tp": 1,
+  "loss_atol": 2e-05,
+  "gradient_relative_l2_limit": 0.005
+}

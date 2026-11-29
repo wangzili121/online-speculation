@@ -6,7 +6,7 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `6be1aa9861975d33d632c36b473b5ffe3fde3e30` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `a3ccfa0d3ffa353754b761807842c90aff8aeaac` |
 | [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `f9be762fb185867f31f6df62ec64eb57823e953b` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
@@ -49,7 +49,7 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
   --orthrus-head "$HEAD_DIR" --online-last-layers 1 --update-every 1
 ```
 
-通过条件是 greedy 输出与 AR 逐 token 一致，且完成至少一次在线更新。复用图时，取终端 `A3_SERVING_GRAPH_DIR` 后的目录。切换配套源码后首次执行让脚本重新编译。
+通过条件是 greedy 输出与 AR 逐 token 一致，且完成至少一次在线更新。复用图时，取终端 `A3_SERVING_GRAPH_DIR` 后的可写目录。本次更新涉及 loss 图，从旧版升级时要重新编译匹配的在线后缀图。
 
 在同一个 smoke 进程加 `--verify-gate` 可复用已加载权重，遍历当前 Verify 宽度的全部接受长度，并检查连续拒绝、跨页续算和教师行对齐。加 `--verify-width 16` 可用宽度 16 执行相同门槛。新版本的图清单会显示 `v41-a3-u8-paged128-prefix-commit-v2`。
 
@@ -101,7 +101,7 @@ K16 的 embedding 和 Engram 两个输入字段为每 rank 140 KiB，之前为 1
 
 每个 DP 同时持有一个请求，空位可在一轮结束后立即补入新请求。同一轮里有 Draft 的时候，回退到逐 token Decode 的请求以一行输入进入 Verify。全部回退时直接用常规 Decode。Orthrus 的常规 Prefill 或单行 Decode 只回读 32 B 的采样记录。111 单卡单行回读与主机判定的中位数为 3.03 → 0.32 ms，输入与采样记录预先放在设备上，Python 侧使用一个 Torch 线程。在线更新的教师反馈按需回读全词表。[回读原始数据](validation/dsv41/pypto-a3-greedy-readback.json)
 
-新版本的 Lib 和 Serving 通过了 36 个宿主测试，覆盖共享采样缓冲、同轮四 DP、拒绝诊断、队列取消、活跃请求取消、slot 复用和由 Verify 转到逐 token Decode 后的教师反馈。HTTP 宿主对照覆盖四个并发请求，其中两个流式、两个非流式。真实模型的 EP16 并行一致性和吞吐仍需实测。
+新版本通过了 37 个宿主测试，覆盖共享采样缓冲、教师张量在缓冲复用后仍有效、同轮四 DP、拒绝诊断、请求取消及 slot 复用。HTTP 宿主对照覆盖四个并发请求，其中两个流式、两个非流式。真实模型的 EP16 并行一致性和吞吐仍需实测。
 
 ## Greedy 采样算子
 

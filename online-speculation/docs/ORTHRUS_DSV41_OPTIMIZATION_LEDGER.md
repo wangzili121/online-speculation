@@ -20,6 +20,86 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-11-29 在线反向与教师回读
+
+111 Ascend 910B3，基线 Lib 6be1aa9，CANN 9.0.0、PyPTO 2e31e0c、Simpler a5349f4、PTOAS 0.78。每个配置 5 次预热、100 次配对计时，交替顺序。原始 JSON 保存版本、设备、逐次样本、输入配置和数值结果。
+
+### 全词表 TV / Forward KL 反向
+
+Lib c8f4dbe 先在各向量 lane 内累计跨 tile 的最大值，词表扫描结束后做一次横向归约。TV 还把学生和教师的归一化分母移出后续循环。输入为 FP32 16×129280，tile 1280，输出 BF16 梯度。每组的 loss 与梯度和基线精确相等，非活跃行全零。首行学生与教师相同，其余行含边界词及正负整体偏移。计时范围是单个驻留 loss 算子。
+
+| Loss | 有效教师行 | 设备窗口 μs | 阻塞调用 ms | 相对 Torch FP64 的 loss / 梯度最大绝对差 |
+| --- | ---: | ---: | ---: | ---: |
+| TV | 1 | 900.87 → 700.76 | 17.955 → 17.733 | 0.00e+00 / 0.00e+00 |
+| TV | 7 | 902.74 → 702.79 | 17.786 → 17.582 | 1.81e-08 / 1.24e-05 |
+| TV | 15 | 904.79 → 705.16 | 17.784 → 17.561 | 1.64e-08 / 3.75e-06 |
+| KL | 1 | 573.66 → 416.52 | 17.214 → 17.056 | 0.00e+00 / 3.11e-18 |
+| KL | 7 | 575.58 → 418.19 | 17.223 → 17.017 | 1.27e-07 / 6.80e-05 |
+| KL | 15 | 577.33 → 419.72 | 17.245 → 16.975 | 5.64e-08 / 2.77e-05 |
+
+两卡 L3 用 Serving 的 PackedLoss 入口，按 owner 0→1→0 运行 1/7/15 行，最大梯度相对 L2 为 0.174%，loss 最大绝对差 5.58e-7。DP4/TP4/EP16 的两个 loss 入口通过编译。[单卡逐轮计时](validation/dsv41/pypto-a3-online-loss-reduction.json) · [两卡 L3](validation/dsv41/pypto-a3-online-loss-l3.json)
+
+### Verify / 回退 Decode 教师回读
+
+Lib a3ccfa0 复用 Worker 已注册的 logits 缓冲，回读后返回独立张量。后续 Verify 覆写共享缓冲时，先前捕获的教师数据仍可训练。单卡 L3，FP32 源 16×129280，在同一个 rank 使用相同的行偏移，覆盖非零偏移。计时含 D2H 与建立独立的宿主张量。每个样本在一整组采集后校验全部反馈块，内容逐字节一致。
+
+| 分次回读行数 | 传输字节 | Torch 1 线程 ms | Torch 16 线程 ms |
+| --- | ---: | ---: | ---: |
+| 1 | 517,120 | 2.010 → 0.985 | 1.875 → 0.547 |
+| 3 | 1,551,360 | 3.895 → 2.516 | 3.693 → 1.070 |
+| 7 | 3,619,840 | 7.654 → 2.914 | 7.437 → 1.987 |
+| 1+3+3 | 3,619,840 | 7.043 → 2.813 | 9.309 → 2.594 |
+| 1+1+1+1+1+1+1 | 3,619,840 | 13.208 → 3.636 | 13.196 → 2.723 |
+| 16 | 8,273,920 | 17.674 → 5.687 | 18.323 → 2.371 |
+
+[每轮原始计时和精确行偏移](validation/dsv41/pypto-a3-teacher-readback-registered.json)
+
+### 上一轮驻留缓冲的四卡复验
+
+同一套 910B3 环境，使用四张卡复跑上一轮候选，5 次预热、100 次配对计时。Draft 镜像覆盖一个 TP4 组。回读对照用一或四个设备上的独立采样记录模拟多个 owner 顺序读取。输出均逐字节一致。两个实验各自计时，不含前向图。
+
+| 实卡 | K | 历史容量 | 每 rank B | 临时缓冲＋每轮池 ms | 临时缓冲＋复用池 ms | 注册镜像＋每轮池 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| L3 四卡 | 8 | 512 | 157184 | 4.061 | 3.292 | 1.683 |
+| L3 四卡 | 8 | 16384 | 157184 | 3.957 | 3.211 | 1.637 |
+| L3 四卡 | 16 | 512 | 157184 | 3.953 | 3.191 | 1.622 |
+| L3 四卡 | 16 | 16384 | 157184 | 3.933 | 3.199 | 1.596 |
+| L3 四卡 | 32 | 512 | 165376 | 4.005 | 3.291 | 1.613 |
+| L3 四卡 | 32 | 16384 | 165376 | 4.073 | 3.511 | 1.695 |
+
+[四卡 Draft 上传逐轮样本](validation/dsv41/pypto-a3-draft-upload-registered-l3-4card.json)
+
+| owner 数 | 行/owner | B/owner | 临时缓冲 ms | 注册缓冲 ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 32 | 0.938 | 0.222 |
+| 4 | 1 | 32 | 4.038 | 0.793 |
+| 1 | 7 | 224 | 0.974 | 0.228 |
+| 4 | 7 | 224 | 3.668 | 0.758 |
+| 1 | 8 | 256 | 0.948 | 0.213 |
+| 4 | 8 | 256 | 3.703 | 0.744 |
+| 1 | 16 | 512 | 0.986 | 0.221 |
+| 4 | 16 | 512 | 3.644 | 0.744 |
+
+[四卡采样回读逐轮样本](validation/dsv41/pypto-a3-sampled-readback-registered-l3-4card.json)
+
+### 复跑
+
+```bash
+export PYTHONPATH="$LIB_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+SCRIPTS=online-speculation/scripts
+KERNEL=models/deepseek_v4_1_flash_a3/orthrus_draft/online/loss_kernels.py
+git -C "$LIB_ROOT" show 6be1aa9:"$KERNEL" > "$RESULTS/loss-baseline.py"
+SIMPLER_DEVICE_STRACE_ENABLE=1 python "$SCRIPTS/benchmark_dsv41_a3_online_loss.py" \
+  --baseline "$RESULTS/loss-baseline.py" --device 0 --output "$RESULTS/loss.json" \
+  --trace-log "$RESULTS/loss.log" > "$RESULTS/loss.log" 2>&1
+python "$SCRIPTS/benchmark_dsv41_a3_staging_pool.py" --teacher-readback --devices 0 \
+  --output "$RESULTS/teacher-readback.json"
+python "$SCRIPTS/benchmark_dsv41_a3_staging_pool.py" --registered-images --devices 0,1,2,3 \
+  --output "$RESULTS/upload-tp4.json"
+python "$SCRIPTS/benchmark_dsv41_a3_staging_pool.py" --sampled-readback --devices 0,1,2,3 \
+  --output "$RESULTS/sample-read-tp4.json"
+```
+
 ## 2026-11-28 分块和驻留缓冲实测
 
 111 的 Ascend 910B3，CANN 9.0.0、driver 25.5.1、PyPTO 2e31e0c、Simpler a5349f4、PTOAS 0.78、PTO ISA 45435c0。各组预热 5 次，计时 100 次，轮换各实现的执行顺序。工具链与当前 Serving 的生产 pin 分别记录。
