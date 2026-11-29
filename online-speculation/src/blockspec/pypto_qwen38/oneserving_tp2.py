@@ -210,7 +210,7 @@ class OrthrusTP2Runner(TensorParallelRunner):
                  lazy_sampling=False, ring_heap_min_mib=256, verify_chunk_size=VERIFY_ROWS, on_cache_event=None,
                  draft_convolution="sequential", audit_convolution=False, draft_width=BLOCK,
                  gdn_valid_rows=False, compact_paired_rows=False, compact_single_rows=False, audit_row_layout=False,
-                 verify_prefix_snapshots=False, verify_restore="native", full_head=False):
+                 verify_prefix_snapshots=False, verify_restore="native", full_head=False, pack_k8_pairs=False):
         if (config.speculative_tokens or config.prefix_cache or config.max_model_len not in CONTEXTS
                 or config.long_prefill_token_threshold != VERIFY_ROWS
                 or config.max_num_batched_tokens < config.max_num_seqs * VERIFY_ROWS):
@@ -229,6 +229,11 @@ class OrthrusTP2Runner(TensorParallelRunner):
                 and (draft_batch_size != 2 or draft_width > 16)):
             raise ValueError("compact paired rows require batch two and a logical width <= 16")
         self.compact_paired_rows = compact_paired_rows
+        if (type(pack_k8_pairs) is not bool or pack_k8_pairs and
+                (not full_head or online is not None or not compact_paired_rows
+                 or draft_width > 8 or attention_backend != "paged")):
+            raise ValueError("packed K8 pairs require a frozen full head and paged Attention")
+        self.pack_k8_pairs = pack_k8_pairs
         if (type(compact_single_rows) is not bool or compact_single_rows
                 and (draft_width > 16 or attention_backend != "paged")):
             raise ValueError("compact single rows require paged Attention and a logical width <= 16")
@@ -349,7 +354,8 @@ class OrthrusTP2Runner(TensorParallelRunner):
                 self.reference_orthrus_pair = self.compile_draft(2, convolution="sequential")
                 entries.append(self.reference_orthrus_pair)
         if self.audit_row_layout:
-            self.reference_orthrus_pair = self.compile_draft(2, physical_block_rows=BLOCK)
+            reference_rows = 16 if self.pack_k8_pairs else BLOCK
+            self.reference_orthrus_pair = self.compile_draft(2, physical_block_rows=reference_rows)
             entries.append(self.reference_orthrus_pair)
         if self.online is not None:
             if self.online.gather_feedback:
@@ -412,7 +418,8 @@ class OrthrusTP2Runner(TensorParallelRunner):
         suffix = [meta(shape, dtype) for shape, dtype in SHAPES]
         state = [meta(shape, dtype) for shape, dtype in self.state_specs[:4]]
         compact = self.compact_single_rows if batch_size == 1 else self.compact_paired_rows
-        physical_rows = (16 if compact else BLOCK) if physical_block_rows is None else physical_block_rows
+        paired_rows = 8 if batch_size == 2 and self.pack_k8_pairs else 16
+        physical_rows = (paired_rows if compact else BLOCK) if physical_block_rows is None else physical_block_rows
         draft = make_draft_program(pool_pages=self.pool_blocks, group_layers=self.group_layers,
                                    attention_backend=self.attention_backend, batch_size=batch_size,
                                    compact_tp=self.draft_batch_size == 2,
@@ -596,7 +603,7 @@ class OrthrusTP2Runner(TensorParallelRunner):
                 left, right = [torch.cat(values, dim=-1).float() for values in (reference_logits, actual_logits)]
                 error = float((right-left).norm()/left.norm().clamp_min(1e-30))
                 tv = float((right.softmax(-1)-left.softmax(-1)).abs().sum(-1).mul(.5).max())
-                self.row_layout_audits.append(dict(key=layout_key, paired_physical_rows=16,
+                self.row_layout_audits.append(dict(key=layout_key, paired_physical_rows=8 if self.pack_k8_pairs else 16,
                     candidate_rows=len(valid_indices), relative_L2=error, maximum_TV=tv,
                     logits_bitwise_equal=torch.equal(left, right),
                     argmax_matches=int((left.argmax(-1)==right.argmax(-1)).sum())))

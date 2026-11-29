@@ -1,0 +1,174 @@
+{
+  "device_ids": [
+    0,
+    1
+  ],
+  "selected_fit_width": 8,
+  "candidates": 3,
+  "verification_rows": 4,
+  "baseline_paired_rows_per_request": 16,
+  "optimized_paired_rows_per_request": 8,
+  "audit": [
+    {
+      "key": [
+        [
+          128,
+          8
+        ],
+        [
+          128,
+          8
+        ]
+      ],
+      "paired_physical_rows": 8,
+      "candidate_rows": 6,
+      "relative_L2": 0.0,
+      "maximum_TV": 0.0,
+      "logits_bitwise_equal": true,
+      "argmax_matches": 6
+    },
+    {
+      "key": [
+        [
+          256,
+          8
+        ],
+        [
+          128,
+          8
+        ]
+      ],
+      "paired_physical_rows": 8,
+      "candidate_rows": 6,
+      "relative_L2": 0.0,
+      "maximum_TV": 0.0,
+      "logits_bitwise_equal": true,
+      "argmax_matches": 6
+    },
+    {
+      "key": [
+        [
+          256,
+          8
+        ],
+        [
+          256,
+          8
+        ]
+      ],
+      "paired_physical_rows": 8,
+      "candidate_rows": 6,
+      "relative_L2": 0.0,
+      "maximum_TV": 0.0,
+      "logits_bitwise_equal": true,
+      "argmax_matches": 6
+    }
+  ],
+  "settings": {
+    "tp": 2,
+    "max_model_len": 512,
+    "max_num_seqs": 2,
+    "max_num_batched_tokens": 128,
+    "prefill_cap": 4,
+    "temperature": 0.0,
+    "requests": 24,
+    "output_tokens_per_request": 96,
+    "prompts_sha256": "dd296d67315cdac848403b65c4c485f79e3870124f40a4606d7a8baf196e005b",
+    "head_shard_sha256": [
+      "214596b815ce669e9d3d1148a2e791b1a819f167dbad6ed8d8477d41f995a9a2",
+      "5244ac446c15b418b867f878e8c32ba8d3c2e410c92be1282634303ec063e42c"
+    ]
+  },
+  "streams": {
+    "ar": {
+      "tokens": 2304,
+      "seconds": 76.28079631691799,
+      "tail_seconds": 0.0,
+      "tok_s": 30.20419438763785,
+      "tpot_median_ms": 54.48843065789474,
+      "accepted_per_round": null,
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d",
+      "stats": {
+        "proposed": 0,
+        "accepted": 0,
+        "rejected_rounds": 0,
+        "draft_ns": 0,
+        "verify_ns": 71299065980,
+        "rounds": 0,
+        "verify_calls": 0,
+        "restore_ns": 0,
+        "draft_batches": 0,
+        "draft_pair_batches": 0,
+        "verify_decisions_ns": 0
+      }
+    },
+    "mtp3": {
+      "tokens": 2304,
+      "seconds": 56.20107979886234,
+      "tail_seconds": 0.0,
+      "tok_s": 40.99565361102972,
+      "tpot_median_ms": 30.524636689473684,
+      "accepted_per_round": 2.470319634703196,
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d",
+      "stats": {
+        "proposed": 1937,
+        "accepted": 1623,
+        "rejected_rounds": 178,
+        "draft_ns": 12104556700,
+        "verify_ns": 31484523052,
+        "rounds": 657
+      }
+    },
+    "baseline": {
+      "tokens": 2304,
+      "seconds": 58.781820030650124,
+      "tail_seconds": 0.0,
+      "tok_s": 39.195792147957384,
+      "tpot_median_ms": 38.49674832631579,
+      "accepted_per_round": 1.8613607188703467,
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d",
+      "stats": {
+        "proposed": 2313,
+        "accepted": 1450,
+        "rejected_rounds": 525,
+        "draft_ns": 21846317222,
+        "verify_ns": 35320308643,
+        "rounds": 779,
+        "verify_calls": 407,
+        "restore_ns": 577362557,
+        "draft_batches": 407,
+        "draft_pair_batches": 372,
+        "verify_decisions_ns": 157477910
+      }
+    },
+    "packed": {
+      "tokens": 2304,
+      "seconds": 57.24422718747519,
+      "tail_seconds": 0.0,
+      "tok_s": 40.248599958461945,
+      "tpot_median_ms": 37.075146631578946,
+      "accepted_per_round": 1.8637532133676094,
+      "output_tokens_sha256": "ffcffd25203311f47f143f457d3acf81e7e9bf9dd13dec28355cb8884732971d",
+      "stats": {
+        "proposed": 2310,
+        "accepted": 1450,
+        "rejected_rounds": 523,
+        "draft_ns": 20300451806,
+        "verify_ns": 35338431234,
+        "rounds": 778,
+        "verify_calls": 407,
+        "restore_ns": 569586479,
+        "draft_batches": 407,
+        "draft_pair_batches": 371,
+        "verify_decisions_ns": 153121966
+      }
+    }
+  },
+  "upstream": "b99e1188fad98b8e071e7b0bb90320381324ea4b",
+  "scripts": {
+    "mtp3": "8f9275b0d2a2c88f260aaf0d6c9ef2bbcd52f4b2247608f5bf5d271d198175b6",
+    "full-frozen": "8f9275b0d2a2c88f260aaf0d6c9ef2bbcd52f4b2247608f5bf5d271d198175b6"
+  },
+  "output_token_match": true,
+  "released_devices": true
+}

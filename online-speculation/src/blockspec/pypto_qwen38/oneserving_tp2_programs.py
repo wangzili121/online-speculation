@@ -26,6 +26,8 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS, attention_backe
     if type(gdn_valid_rows) is not bool:
         raise ValueError("gdn_valid_rows must be a boolean")
     capture_feedback = capture_layer is not None
+    if physical_block_rows == 8 and (capture_feedback or attention_backend != "paged"):
+        raise ValueError("packed K8 pairs require frozen paged Attention")
     # JIT 会解析条件分支；关闭反馈时也须保持层号比较为数值类型。
     capture_index = capture_layer if capture_feedback else -1
     fused_residual = batch_size == 2
@@ -48,7 +50,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS, attention_backe
     pack_rope = make_pack(batch_size, physical_block_rows, 64)
     expand_hidden = make_expand(batch_size, physical_block_rows, 5120)
     expand_logits = make_expand(batch_size, physical_block_rows, 124160)
-    capture_input = make_feedback(physical_block_rows)
+    capture_input = make_feedback(max(physical_block_rows, 16))
 
     # 专门化器需要从实参或 create_tensor 直接推导 LM 输出形状。
     if physical_block_rows == 32:
@@ -140,8 +142,10 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS, attention_backe
             beta[row:row + 16, 0:32] = pl.cast(pl.cast(y, pl.BF16, mode="rint"), pl.FP32)
         return decay, beta
 
-    shape = AttentionShape(block_size=physical_block_rows, q_heads=12, kv_heads=2, page_size=128,
-                           query_tile=16 if context > 512 else physical_block_rows, context=context)
+    attention_rows = max(16, physical_block_rows)
+    copy_rows = min(physical_block_rows, 16)
+    shape = AttentionShape(block_size=attention_rows, q_heads=12, kv_heads=2, page_size=128,
+                           query_tile=16 if context > 512 else attention_rows, context=context)
     if attention_backend == "paged":
         attention, _ = make_paged_attention(shape, physical_pages=pool_pages, pool_layers=17)
     else:
@@ -154,6 +158,20 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS, attention_backe
 
     from .tp2_gdn_rows import make_recurrence
     recurrent = make_recurrence(batch_size, valid_rows=gdn_valid_rows, block_rows=physical_block_rows)
+
+    def make_attention_input(columns):
+        @pl.jit.inline
+        def padded(source: pl.Tensor, first: pl.Scalar[pl.INT32]):
+            result = pl.create_tensor([16, columns], dtype=pl.BF16)
+            with pl.spmd(columns // 128, name_hint="orthrus_pad_attention_rows"):
+                col = pl.tile.get_block_idx() * 128
+                result[:8, col:col + 128] = pl.slice(source, [8, 128], [first, col])
+                result[8:, col:col + 128] = pl.full([8, 128], dtype=pl.BF16, value=0.)
+            return result
+        return padded
+
+    attention_queries = make_attention_input(3072)
+    attention_keys = make_attention_input(512)
 
     @pl.jit.inline(auto_scope=False)
     def gdn(x: pl.Tensor, qw: pl.Tensor, zw: pl.Tensor, ow: pl.Tensor, aw: pl.Tensor,
@@ -213,19 +231,25 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS, attention_backe
                 table_row = pl.slice(table, [1, history_pages], [seq, 0])
                 local_table: pl.Tensor[[history_pages], pl.INT32] = pl.reshape(table_row, [history_pages])
                 local_bias = pl.slice(bias, [1, context], [seq, 0])
-                local_q = pl.slice(q, [physical_block_rows, 3072], [first, 0])
-                local_k = pl.slice(k, [physical_block_rows, 512], [first, 0])
-                local_v = pl.slice(v, [physical_block_rows, 512], [first, 0])
-                local_gate = pl.slice(gate, [physical_block_rows, 3072], [first, 0])
-                local_output = pl.create_tensor([physical_block_rows, 3072], dtype=pl.BF16)
+                if physical_block_rows == 8:
+                    local_q = attention_queries(q, first)
+                    local_k = attention_keys(k, first)
+                    local_v = attention_keys(v, first)
+                    local_gate = attention_queries(gate, first)
+                else:
+                    local_q = pl.slice(q, [attention_rows, 3072], [first, 0])
+                    local_k = pl.slice(k, [attention_rows, 512], [first, 0])
+                    local_v = pl.slice(v, [attention_rows, 512], [first, 0])
+                    local_gate = pl.slice(gate, [attention_rows, 3072], [first, 0])
+                local_output = pl.create_tensor([attention_rows, 3072], dtype=pl.BF16)
                 attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
                           local_table, local_bias, local_output, local_past, local_width, layer)
-                with pl.spmd(physical_block_rows // 16 * 24, name_hint="orthrus_store_attention_block"):
+                with pl.spmd(physical_block_rows // copy_rows * 24, name_hint="orthrus_store_attention_block"):
                     tile = pl.tile.get_block_idx()
-                    row = tile // 24 * 16
+                    row = tile // 24 * copy_rows
                     col = tile % 24 * 128
-                    attended[first + row:first + row + 16, col:col + 128] = pl.slice(
-                        local_output, [16, 128], [row, col])
+                    attended[first + row:first + row + copy_rows, col:col + 128] = pl.slice(
+                        local_output, [copy_rows, 128], [row, col])
             row_projection(attended, ow, partial)
         return partial
 

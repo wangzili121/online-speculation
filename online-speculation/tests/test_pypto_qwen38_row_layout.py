@@ -11,12 +11,13 @@ from blockspec.pypto_qwen38.tp2_row_layout import row_geometry
 
 
 @pytest.mark.parametrize("batch,rows,expected",
-                         [(1, 32, (32, 32)), (1, 16, (32, 16)), (2, 32, (64, 64)), (2, 16, (64, 32))])
+                         [(1, 32, (32, 32)), (1, 16, (32, 16)), (2, 32, (64, 64)),
+                          (2, 16, (64, 32)), (2, 8, (64, 16))])
 def test_storage_contract_and_computation_are_distinct(batch, rows, expected):
     assert row_geometry(batch, rows) == expected
 
 
-@pytest.mark.parametrize("batch,rows", [(0, 32), (3, 32), (True, 32), (2, True), (2, 8), (1, 8)])
+@pytest.mark.parametrize("batch,rows", [(0, 32), (3, 32), (True, 32), (2, True), (2, 4), (1, 8)])
 def test_unsupported_layouts_fail_without_importing_pypto(batch, rows):
     with pytest.raises(ValueError):
         row_geometry(batch, rows)

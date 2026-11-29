@@ -28,6 +28,8 @@ def main(*, guard=None):
     parser.add_argument("--orthrus-full-head", type=Path,
                         help="measure a frozen raw TP2 draft export in place of MTP3")
     parser.add_argument("--draft-width", type=int, default=8)
+    parser.add_argument("--pack-k8-pairs", action="store_true",
+                        help="also measure 8 dense rows per paired draft")
     parser.add_argument("--verification-arm", type=verification_arm, action="append",
                         help="measure CANDIDATES/VERIFY_ROWS, interleaved with AR and other arms")
     parser.add_argument("--tokens", type=int, required=True)
@@ -42,8 +44,10 @@ def main(*, guard=None):
     if (not 2 <= args.draft_width <= 16 or len(set(arms)) != len(arms)
             or any(n >= args.draft_width for n, _ in arms)):
         parser.error("use a draft width of 2–16 and distinct candidate budgets below that width")
-    if (args.verification_arm or args.draft_width != 8) and not args.orthrus_full_head:
+    if (args.verification_arm or args.draft_width != 8 or args.pack_k8_pairs) and not args.orthrus_full_head:
         parser.error("verification arms and draft width require a frozen Orthrus head")
+    if args.pack_k8_pairs and (args.temperature or args.draft_width > 8):
+        parser.error("packed K8 audit requires greedy and draft width <=8")
 
     from pypto.runtime import configure_log
     from serving.distributed import SamplingParams, ServingConfig
@@ -65,6 +69,7 @@ def main(*, guard=None):
             output_candidates=arms[0][0], draft_width=args.draft_width, gdn_valid_rows=True,
             verify_chunk_size=arms[0][1],
             compact_paired_rows=True, compact_single_rows=True,
+            pack_k8_pairs=args.pack_k8_pairs, audit_row_layout=args.pack_k8_pairs,
             draft_convolution="parallel128", verify_restore="parallel",
             stochastic=bool(args.temperature), lazy_sampling=bool(args.temperature),
             kv_pages=32, ring_heap_min_mib=512, on_cache_event=engine._on_cache)
@@ -98,6 +103,7 @@ def main(*, guard=None):
                   prompts_sha256=hashlib.sha256(args.prompts.read_bytes()).hexdigest())
     if full_head:
         result["draft_width"] = args.draft_width
+        result["paired_physical_rows"] = 16
         result["verify_chunk_size"] = arms[0][1]
         result["head_shard_sha256"] = [item["sha256"] for item in runner.head["rank_files"]]
 
@@ -118,10 +124,20 @@ def main(*, guard=None):
         result["startup_seconds"] = time.monotonic() - started
         persist()
         if full_head:
-            variants = {arm: [] for arm in [(0, 4), *arms]}
+            layouts = {False: runner.orthrus_pair}
+            if args.pack_k8_pairs:
+                issue(pairs[0], 0)
+                result["row_layout_audits"] = runner.row_layout_audits
+                if not runner.row_layout_audits:
+                    raise RuntimeError("packed K8 validation did not exercise batched draft")
+                runner.audit_row_layout = False
+                layouts = {False: runner.reference_orthrus_pair, True: runner.orthrus_pair}
+            variants = {(0, 4, False): []}
+            variants.update({(*arm, packed): [] for arm in arms for packed in layouts})
 
             def issue_arm(arm, pair, index):
-                runner.output_candidates, runner.verify_chunk_size = arm
+                runner.output_candidates, runner.verify_chunk_size, packed = arm
+                runner.orthrus_pair = layouts[packed]
                 return issue(pair, index)
 
             order = list(variants)
@@ -145,18 +161,22 @@ def main(*, guard=None):
                 previous = finished
                 rows.append(row)
         if full_head:
-            result["ar"] = dict(stream=summarize(variants[0, 4]), rows=variants[0, 4])
-            runs = {}
-            for (candidates, chunk), samples in variants.items():
+            result["ar"] = dict(stream=summarize(variants[0, 4, False]), rows=variants[0, 4, False])
+            runs, packed_runs = {}, {}
+            for (candidates, chunk, packed), samples in variants.items():
                 if not candidates:
                     continue
                 if args.temperature == 0 and [row["tokens"] for row in samples] != [
                         row["tokens"] for row in result["ar"]["rows"]]:
                     raise RuntimeError(f"candidate budget {candidates}/{chunk} changed greedy output")
-                runs[f"{candidates}/{chunk}"] = dict(stream=summarize(samples), rows=samples)
+                group = packed_runs if packed else runs
+                group[f"{candidates}/{chunk}"] = dict(stream=summarize(samples), rows=samples)
             result.update(runs[f"{arms[0][0]}/{arms[0][1]}"])
             if args.verification_arm:
                 result["verification_arms"] = runs
+            if args.pack_k8_pairs:
+                result["packed_pair_arms"] = packed_runs
+                result["packed_pair_physical_rows"] = 8
         else:
             result.update(stream=summarize(rows), rows=rows)
         if result["stream"]["stats"]["proposed"] <= 0:
