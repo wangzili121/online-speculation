@@ -45,16 +45,24 @@ def measure(args, baseline):
 
             inputs = [upload(value) for value in (*inactive, *controls)]
             dest = [upload(value) for value in outputs]
-            for anchor in (0, 129, 397, 512):
-                controls = packed_index_controls(page_table, anchor, ratio, block, bucket=512)[1:]
+            for anchor in (0, 129, 397, 512, None):
+                mixed = anchor is None
+                if mixed:
+                    table = torch.tensor([[3, -1, 2, 1]], dtype=torch.int32)
+                    lengths = torch.tensor([0, 1, 127, 128, 129, 255, 397, 512], dtype=torch.int32)
+                    lengths = lengths.repeat(capacity // 8)
+                    controls = (table, torch.zeros_like(lengths), lengths)
+                else:
+                    controls = packed_index_controls(page_table, anchor, ratio, block, bucket=512)[1:]
                 for x, handle in zip(controls, inputs[-3:], strict=True):
                     worker.copy_to(handle.data_ptr, x.data_ptr(), x.nbytes)
-                visible = anchor // ratio
-                sequence = (torch.tensor(page_table)[:, None] * 128 + torch.arange(128)).flatten()
-                picked = torch.full((block, TOPK), -1, dtype=torch.int32)
-                picked[:, :visible] = sequence[:visible]
-                expected = (picked, torch.full((block,), visible, dtype=torch.int32),
-                            torch.where(picked >= 0, 0., -1e30))
+                table, _, lengths = controls
+                positions = torch.arange(TOPK, dtype=torch.int32)
+                selected_pages = table[0, positions // 128]
+                physical = 128 * selected_pages + positions % 128
+                valid = (positions < lengths[:block, None]) & (selected_pages >= 0)
+                picked = torch.where(valid, physical, -1)
+                expected = (picked, valid.sum(-1).int(), torch.where(valid, 0., -1e30))
                 duration = {name: [] for name in programs}
                 order = tuple(duration)
                 for step in range(args.rounds + args.warmup):
@@ -67,7 +75,8 @@ def measure(args, baseline):
                         for result, handle, reference in zip(outputs, dest, expected, strict=True):
                             worker.copy_from(result.data_ptr(), handle.data_ptr, result.nbytes)
                             assert torch.equal(result, reference), (ratio, anchor, name)
-                cases.append(dict(ratio=ratio, anchor=anchor, visible=visible, byte_exact=True, samples_us=duration,
+                cases.append(dict(ratio=ratio, anchor=anchor, visible=lengths[:block].tolist() if mixed else anchor // ratio,
+                                  page_table=table.tolist(), byte_exact=True, samples_us=duration,
                                   median_us={name: median(values) for name, values in duration.items()}))
     if args.trace_log:
         trace_device(cases, args.trace_log, args.warmup, args.rounds)

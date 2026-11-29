@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--block", type=int, choices=(8, 16, 32), default=32)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--compile-only", action="store_true")
+    parser.add_argument("--a3", action="store_true", help="Use the native A3 integration")
     parser.add_argument("--routed", action="store_true", help="Use the actual W8A8 experts selected by the gate")
     args = parser.parse_args()
     devices = [int(value) for value in args.devices.split(",")]
@@ -26,15 +27,7 @@ def main():
 
     import torch
     import torch.nn.functional as F
-    from blockspec.dsv41_packed_ep_dispatch import PackedExpertDispatch, make_packed_ep_dispatch
-    from blockspec.dsv41_packed_ep_reverse import (
-        PackedExpertGradients,
-        PackedExpertReverse,
-        make_packed_ep_reverse,
-    )
     from blockspec.dsv41_packed_expert_vjp import packed_expert_vjp_reference
-    from blockspec.dsv41_packed_ffn_input_vjp import PackedFFNInputVJP, make_packed_ffn_input_vjp
-    from blockspec.dsv41_packed_ffn_tape import PackedFFNPostGradient, packed_ffn_tape_shapes
     from models.deepseek_v4_1_flash_a3.config import FLASH as model, SHARED_NZ_PANEL
     from models.deepseek_v4_1_flash_a3.gate import golden_gate_reference
     from models.deepseek_v4_1_flash_a3.weights import Checkpoint, ResidentWeights, pack_projection_int8_nz
@@ -44,6 +37,15 @@ def main():
     from pypto.runtime.distributed_runner import DistributedWorker
     from simpler_setup.log_config import configure_logging
 
+    if args.a3:
+        from models.deepseek_v4_1_flash_a3.orthrus_draft import ffn_tape
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.online import expert_dispatch, expert_reverse, ffn_input_vjp
+    else:
+        from blockspec import dsv41_packed_ep_dispatch as expert_dispatch
+        from blockspec import dsv41_packed_ep_reverse as expert_reverse
+        from blockspec import dsv41_packed_ffn_input_vjp as ffn_input_vjp
+        from blockspec import dsv41_packed_ffn_tape as ffn_tape
+
     configure_logging("warn")
     torch.set_num_threads(4)
     dp, local, last_n = world // tp, block // tp, 4
@@ -51,12 +53,13 @@ def main():
     hidden, topk = model.hidden_size, model.num_experts_per_tok
     config = RunConfig(backend_type=BackendType.Ascend910, execution_mode=ExecutionMode.ONBOARD,
                        distributed_config=DistributedConfig(device_ids=devices, num_sub_workers=0))
-    graph = make_packed_ffn_input_vjp(block, last_n, model, dp, tp).compile(config=config)
+    graph = ffn_input_vjp.make_packed_ffn_input_vjp(block, last_n, model, dp, tp).compile(config=config)
     if args.compile_only:
         print(json.dumps(dict(passed=True, compiled=True, block=block, tp=tp, dp=dp, ep=world, last_n=last_n)))
         return
-    dispatch_graph = make_packed_ep_dispatch(block, last_n, hidden, model.hc_mult, topk,
-                                             model.n_routed_experts, dp, tp).compile(config=config)
+    dispatch_graph = expert_dispatch.make_packed_ep_dispatch(
+        block, last_n, hidden, model.hc_mult, topk, model.n_routed_experts, dp, tp,
+    ).compile(config=config)
 
     checkpoint = Checkpoint(args.checkpoint)
     weights = ResidentWeights(checkpoint)
@@ -85,14 +88,15 @@ def main():
     route_ids = route_ids.reshape(dp, block, topk)
     routed_dx = torch.randn((dp, block, hidden), generator=generator) * .003
     droute = torch.randn((dp, block, 8), generator=generator) * .1
-    shapes = packed_ffn_tape_shapes(block, last_n, tp, hidden, model.hc_mult)
+    shapes = ffn_tape.packed_ffn_tape_shapes(block, last_n, tp, hidden, model.hc_mult)
     tape_names = ("ffn_tape_vectors", "ffn_tape_route_ids", "ffn_tape_route_weights")
     fixtures = ((owners[0], 1), (owners[-1], min(block, 7)), (owners[0], 3))
     programs = [dispatch_graph, graph]
     routed_weights = {}
     if args.routed:
-        programs.append(make_packed_ep_reverse(block, hidden, model.moe_intermediate_size, model.swiglu_limit,
-                                               topk, model.n_routed_experts, dp, tp).compile(config=config))
+        programs.append(expert_reverse.make_packed_ep_reverse(
+            block, hidden, model.moe_intermediate_size, model.swiglu_limit, topk, model.n_routed_experts, dp, tp,
+        ).compile(config=config))
         active_experts = {value for owner, active in fixtures
                           for value in route_ids[owner // tp, :active].flatten().tolist()}
         for expert in sorted(active_experts):
@@ -134,11 +138,11 @@ def main():
                                    block=block, last_layers=last_n)
         first_layer = resident_layer - tape_slot
         post = SimpleNamespace(owners=owners, first_layer=first_layer, outputs=(owner_grad,))
-        dispatch = PackedExpertDispatch(proposer, post, dispatch_graph, topk, hidden)
+        dispatch = expert_dispatch.PackedExpertDispatch(proposer, post, dispatch_graph, topk, hidden)
         actor_model = SimpleNamespace(num_hidden_layers=first_layer + last_n, hidden_size=hidden,
                                       moe_intermediate_size=model.moe_intermediate_size,
                                       n_routed_experts=model.n_routed_experts)
-        complete = PackedFFNInputVJP(proposer, graph, banks, actor_model)
+        complete = ffn_input_vjp.PackedFFNInputVJP(proposer, graph, banks, actor_model)
         if args.routed:
             local_experts = model.n_routed_experts // world
             bank_keys = ("routed_w1", "routed_w1_scale", "routed_w3", "routed_w3_scale", "routed_w2", "routed_w2_scale")
@@ -154,8 +158,9 @@ def main():
                     offset = (resident_layer * local_experts + index) * tensor.nbytes
                     runtime.copy_to(banks[rank][key].data_ptr, tensor.data_ptr(), tensor.nbytes,
                                     dst_offset=offset, worker_id=rank)
-            reverse = PackedExpertReverse(runtime, config, programs[-1], banks, block, hidden,
-                                          model.moe_intermediate_size, topk, local_experts, tp)
+            reverse = expert_reverse.PackedExpertReverse(
+                runtime, config, programs[-1], banks, block, hidden, model.moe_intermediate_size, topk, local_experts, tp,
+            )
         else:
             routed = stacked(routed_dx)
             droutes = stacked(droute)
@@ -163,14 +168,16 @@ def main():
             replica = owner // tp
             student = SimpleNamespace(owner=owner, ffn_tape={rank: ranks_tape[rank]
                                                            for rank in range(owner, owner + tp)})
-            boundary = PackedFFNPostGradient(owner, resident_layer, active, owner_grad.shards[replica], None, None, 0.)
+            boundary = ffn_tape.PackedFFNPostGradient(
+                owner, resident_layer, active, owner_grad.shards[replica], None, None, 0.,
+            )
             packets = dispatch(student, boundary)
             for rank in range(owner, owner + tp):
                 positions = torch.arange(local) * tp + rank - owner
                 expected = torch.where((positions < active)[:, None], dy[replica, positions], 0.)
                 torch.testing.assert_close(read(packets.local_gradient.shards[rank], rank), expected, atol=0, rtol=0)
             returned = (reverse(packets) if args.routed else
-                        PackedExpertGradients(owner, resident_layer, active, routed, droutes, 0.))
+                        expert_reverse.PackedExpertGradients(owner, resident_layer, active, routed, droutes, 0.))
             steps = [complete(student, packets, returned) for _ in range(6)]
             result = read(steps[-1].collapsed, owner)
 

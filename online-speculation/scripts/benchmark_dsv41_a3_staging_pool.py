@@ -11,8 +11,11 @@ from types import SimpleNamespace
 
 import torch
 from models.deepseek_v4_1_flash_a3.config import FLASH, MAX_LOGIT_ROWS, SAMPLED_FINITE_COLUMN, SAMPLED_IDS_PAD, TP_SIZE
+from models.deepseek_v4_1_flash_a3.host import prepare_prefill_inputs
 from models.deepseek_v4_1_flash_a3.orthrus_draft.resident import ResidentDraft, make_draft_input_images
 from models.deepseek_v4_1_flash_a3.packed import PackedSession
+from models.deepseek_v4_1_flash_a3.replay import DecodeInputs
+from models.deepseek_v4_1_flash_a3.utils import prepare_decode_inputs
 from pypto.backend import BackendType
 from pypto.ir import DistributedConfig
 from pypto.runtime import ExecutionMode, RunConfig
@@ -109,6 +112,49 @@ def measure_sampled(worker, ranks, named, warmup, rounds):
     return cases
 
 
+def make_verify_images(context):
+    template = prepare_prefill_inputs(torch.empty(0, FLASH.hidden_size, dtype=torch.bfloat16), 16,
+                                      max_seq_len=context, request_slots=2)
+    fields = prepare_decode_inputs(template)
+    for name in ("freqs_cos", "freqs_sin"):
+        del fields[name]
+    return DecodeInputs(fields)
+
+
+def measure_verify_upload(worker, ranks, context, staging, pool, warmup, rounds):
+    images = staging.images
+    generator = torch.Generator().manual_seed(79962)
+    images.copy_(torch.randint(0, 256, images.shape, dtype=torch.uint8, generator=generator))
+    assert worker._named_host_buffer(images.data_ptr(), images[0].nbytes) is not None
+    for rank in ranks:
+        staging.bind(worker, rank)
+    baseline = PackedSession(None, 2, context, (16, 16))
+    current = PackedSession(None, 2, context, (16, 16), upload_workers=pool)
+    sessions = {"baseline": baseline, "current": current}
+    out = torch.empty_like(images[0])
+    samples = {name: [] for name in sessions}
+    order = tuple(sessions)
+    for step in range(warmup + rounds):
+        for name in order if step % 2 == 0 else order[::-1]:
+            images[:, 0] = (step * 7 + order.index(name) * 3) % 255
+            session = sessions[name]
+            start = perf_counter_ns()
+            with session._upload_pool() as workers:
+                if name == "baseline":
+                    list(workers.map(lambda rank: staging.upload(worker, rank, 0), ranks))
+                else:
+                    session._copy_ranks(workers, lambda rank: staging.upload(worker, rank, 0), ranks)
+            elapsed = (perf_counter_ns() - start) / 1000
+            for rank in ranks:
+                worker.copy_from(out.data_ptr(), staging.devices[rank].data_ptr, out.nbytes, worker_id=rank)
+                assert torch.equal(out, images[2 if rank == 0 else 1]), rank
+            if step >= warmup:
+                samples[name].append(elapsed)
+    return dict(capacity=16, context_capacity=context, request_slots=2, bytes_per_rank=out.nbytes,
+                byte_exact=True, median_us={name: median(values) for name, values in samples.items()},
+                samples_us=samples)
+
+
 def measure_teacher(worker, named, warmup, rounds):
     values = torch.randn(named.shape, dtype=named.dtype, generator=torch.Generator().manual_seed(41129))
     logits = worker.alloc_tensor(values.shape, values.dtype, init=values, worker_id=0)
@@ -145,13 +191,14 @@ def main():
     parser.add_argument("--registered-images", action="store_true")
     parser.add_argument("--sampled-readback", action="store_true")
     parser.add_argument("--teacher-readback", action="store_true")
+    parser.add_argument("--verify-upload", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     count = len(args.devices)
     counts = (1,) if args.teacher_readback else (2, TP_SIZE)
     if count not in counts or len(set(args.devices)) != count or min(args.rounds, args.warmup) < 1:
         parser.error("Provide one teacher device or two/four distinct staging devices and positive sample counts")
-    if sum((args.registered_images, args.sampled_readback, args.teacher_readback)) > 1:
+    if sum((args.registered_images, args.sampled_readback, args.teacher_readback, args.verify_upload)) > 1:
         parser.error("Choose one benchmark mode")
     torch.set_num_threads(1)
     ranks = tuple(range(count))
@@ -161,6 +208,8 @@ def main():
     geometries = [(block, context) for block in (8, 16, 32) for context in (512, 16384)]
     named = {shape: make_draft_input_images(*shape) for shape in geometries} if args.registered_images else {}
     registered = [images.images for images in named.values()]
+    verify = {context: make_verify_images(context) for context in (512, 16384)} if args.verify_upload else {}
+    registered.extend(images.images for images in verify.values())
     if args.sampled_readback:
         sampled = torch.empty((MAX_LOGIT_ROWS, SAMPLED_IDS_PAD), dtype=torch.int32).share_memory_()
         registered.append(sampled)
@@ -175,6 +224,11 @@ def main():
         elif args.sampled_readback:
             cases = measure_sampled(worker, ranks, sampled, args.warmup, args.rounds)
             scope = "host wall time for sequential D2H copies plus row materialization; no graph run"
+        elif args.verify_upload:
+            with ThreadPoolExecutor(TP_SIZE) as pool:
+                for context, images in verify.items():
+                    cases.append(measure_verify_upload(worker, ranks, context, images, pool, args.warmup, args.rounds))
+            scope = "host wall time for Verify/Decode TP staging uploads; no graph run"
         else:
             with ThreadPoolExecutor(TP_SIZE) as pool:
                 for block, context in geometries:
