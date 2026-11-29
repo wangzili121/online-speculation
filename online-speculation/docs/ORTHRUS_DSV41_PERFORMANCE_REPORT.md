@@ -117,9 +117,65 @@
 | FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 混合 0–511 行/查询 | 设备 μs | 219.82 | 205.43 | -6.55% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
 | FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 512 行/查询 | 设备 μs | 231.55 | 215.01 | -7.14% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
 
+### 2026-11-29 全流程复测进度
+
+本轮同时检查 Draft、Verify/Accept、在线反向和 Serving。下表记录本轮的逐项配对结果。采集清单另列编译覆盖与待测项。
+
+| 算子或阶段 | Case | 口径 | 基线 | 本次 | 延迟变化 | 精度 | 结果及证据 |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- |
+| Draft 短 Indexer | K8，C1A，anchor 0，有效 0 行 | 设备 μs | 47.250 | 47.030 | -0.47% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K8，C1A，anchor 129，有效 129 行 | 设备 μs | 47.549 | 46.970 | -1.22% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K8，C1A，anchor 397，有效 397 行 | 设备 μs | 47.360 | 47.030 | -0.70% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K8，C1A，anchor 512，有效 512 行 | 设备 μs | 47.570 | 47.270 | -0.63% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K8，C2A，anchor 0，有效 0 行 | 设备 μs | 47.220 | 46.960 | -0.55% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K8，C2A，anchor 129，有效 64 行 | 设备 μs | 47.010 | 46.849 | -0.34% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K8，C2A，anchor 397，有效 198 行 | 设备 μs | 47.170 | 47.040 | -0.28% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K8，C2A，anchor 512，有效 256 行 | 设备 μs | 47.450 | 47.190 | -0.55% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K16，C1A，anchor 0，有效 0 行 | 设备 μs | 53.020 | 53.080 | +0.11% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K16，C1A，anchor 129，有效 129 行 | 设备 μs | 53.060 | 53.020 | -0.08% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K16，C1A，anchor 397，有效 397 行 | 设备 μs | 52.990 | 52.640 | -0.66% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K16，C1A，anchor 512，有效 512 行 | 设备 μs | 53.029 | 52.830 | -0.38% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K16，C2A，anchor 0，有效 0 行 | 设备 μs | 52.890 | 52.609 | -0.53% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K16，C2A，anchor 129，有效 64 行 | 设备 μs | 52.760 | 52.710 | -0.09% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K16，C2A，anchor 397，有效 198 行 | 设备 μs | 53.200 | 52.650 | -1.03% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K16，C2A，anchor 512，有效 256 行 | 设备 μs | 53.029 | 52.510 | -0.98% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K32，C1A，anchor 0，有效 0 行 | 设备 μs | 59.240 | 58.580 | -1.11% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K32，C1A，anchor 129，有效 129 行 | 设备 μs | 59.590 | 58.320 | -2.13% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K32，C1A，anchor 397，有效 397 行 | 设备 μs | 59.610 | 58.849 | -1.28% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K32，C1A，anchor 512，有效 512 行 | 设备 μs | 59.459 | 58.620 | -1.41% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K32，C2A，anchor 0，有效 0 行 | 设备 μs | 59.130 | 58.420 | -1.20% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K32，C2A，anchor 129，有效 64 行 | 设备 μs | 59.309 | 58.410 | -1.52% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K32，C2A，anchor 397，有效 198 行 | 设备 μs | 58.940 | 58.370 | -0.97% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 短 Indexer | K32，C2A，anchor 512，有效 256 行 | 设备 μs | 59.349 | 58.230 | -1.89% | 页行号 / 长度 / bias 一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| QKV 反向 | K16，7 教师行，L39 单 rank | 阻塞 ms | 23.889 | 23.896 | +0.03% | 参数梯度 / dInput 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| QKV 反向 | K16，1 教师行，L39 单 rank | 阻塞 ms | 24.888 | 25.295 | +1.64% | 参数梯度 / dInput 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| QKV 反向 | K16，16 教师行，L39 单 rank | 阻塞 ms | 24.579 | 24.359 | -0.90% | 参数梯度 / dInput 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| QKV 反向 | K32，7 教师行，L39 单 rank | 阻塞 ms | 21.266 | 21.267 | +0.01% | 参数梯度 / dInput 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| QKV 反向 | K32，1 教师行，L39 单 rank | 阻塞 ms | 21.063 | 21.059 | -0.02% | 参数梯度 / dInput 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| QKV 反向 | K32，32 教师行，L39 单 rank | 阻塞 ms | 20.644 | 20.490 | -0.74% | 参数梯度 / dInput 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K16，16 教师行，滑窗 128 行，压缩选择 512 行上限 | 阻塞 ms | 22.839 | 22.884 | +0.20% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K16，7 教师行，滑窗 73 行，压缩选择 512 行上限 | 阻塞 ms | 22.767 | 22.646 | -0.53% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K16，1 教师行，滑窗 0 行，压缩选择 0 行上限 | 阻塞 ms | 22.242 | 22.277 | +0.16% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K16，7 教师行，滑窗 128 行，压缩选择 512 行上限 | 阻塞 ms | 22.168 | 22.148 | -0.09% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K16，7 教师行，滑窗 73 行，压缩选择 128 行上限 | 阻塞 ms | 22.013 | 21.989 | -0.11% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K32，32 教师行，滑窗 128 行，压缩选择 512 行上限 | 阻塞 ms | 25.263 | 25.337 | +0.29% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K32，7 教师行，滑窗 73 行，压缩选择 512 行上限 | 阻塞 ms | 25.334 | 25.383 | +0.20% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K32，1 教师行，滑窗 0 行，压缩选择 0 行上限 | 阻塞 ms | 25.381 | 25.275 | -0.41% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K32，7 教师行，滑窗 128 行，压缩选择 512 行上限 | 阻塞 ms | 25.213 | 25.320 | +0.42% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| 双向 Attention 反向 | K32，7 教师行，滑窗 73 行，压缩选择 128 行上限 | 阻塞 ms | 25.590 | 25.402 | -0.74% | dQ / dKV / dSink 逐字节一致 | 保留基线 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 输入准备 | K8，上下文容量 512，六种位置 | 主机 μs | 664.786 | 631.471 | -5.01% | 整个上传镜像逐字节一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 输入准备 | K8，上下文容量 16384，六种位置 | 主机 μs | 677.287 | 632.381 | -6.63% | 整个上传镜像逐字节一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 输入准备 | K16，上下文容量 512，六种位置 | 主机 μs | 609.466 | 577.966 | -5.17% | 整个上传镜像逐字节一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 输入准备 | K16，上下文容量 16384，六种位置 | 主机 μs | 661.411 | 609.961 | -7.78% | 整个上传镜像逐字节一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 输入准备 | K32，上下文容量 512，六种位置 | 主机 μs | 642.406 | 604.456 | -5.91% | 整个上传镜像逐字节一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Draft 输入准备 | K32，上下文容量 16384，六种位置 | 主机 μs | 674.596 | 622.036 | -7.79% | 整个上传镜像逐字节一致 | 采用 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+| Verify / Accept C2A | 单卡第 2 层，K8，anchor 31，提交 1 行 | 阻塞 ms | 38.562 | 18.266 | -52.63% | 29 组状态和续跑零容差一致 | 现版复测 / [本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json) |
+
+Draft 整图通过 EP16 编译和 manifest 校验，覆盖 K8 冻结 / 512、K16 last-1 / 512 和 K16 last-1 / 8192。K16 last-4 的反向和优化器入口共 31 张图、54 个 callable，通过 EP16 编译及宿主注册，覆盖 loss、LM head、末端 Norm/mHC、FFN 和 Attention 各边界、QKV/Wo、MoE/EP 与 Adam。编译结果单列，芯片上的阶段耗时仍按逐项采集清单记录。[本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json)
+
 ### 日报填表
 
-同一个日期内如有多次候选，分别用提交号或源码指纹标识。固定参考、上次和本次都写绝对值，同时写明单位和阶段。有上次同口径样本时计算「较上次」，有相同边界和形状的 vLLM 样本时填写参考列。原始报告随当日记录保留。
+每轮更新下面的逐项采集清单，覆盖 Draft、Verify/Accept、在线反向及 Serving。每项写明候选、配对结果、精度和采用决定，只有编译或功能证据的分项填入对应状态。同一个日期内如有多次候选，分别用提交号或源码指纹标识。固定参考、上次和本次都写绝对值，同时写明单位和阶段。有上次同口径样本时计算「较上次」，有相同边界和形状的 vLLM 样本时填写参考列。原始报告随当日记录保留。
 
 | 日期 / 提交 | Case / 阶段 | 算子或分组 | 统计范围 / 单位 | vLLM | 固定 PyPTO 基线 | 上次 PyPTO | 本次 PyPTO | 较上次 | 调用数 / 样本数 | 精度 / 证据 |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
@@ -128,44 +184,44 @@
 
 每个分项有自己的计数和用例。列表中的「历史」均指早期 resident／1122，详细配置与样本见[优化台账](ORTHRUS_DSV41_OPTIMIZATION_LEDGER.md)。
 
-| 路径 | 分项 | 当前 A3 计时覆盖 |
-| --- | --- | --- |
-| Draft 正向 | 输入 embedding / Engram / staging | 紧凑上传有配对；Engram lookup 和图内展开独立计时待测 |
-| Draft 正向 | Attention mHC Pre | 当前 A3 独立计时待测 |
-| Draft 正向 | Q-A/KV、Q-B 投影 | 有历史验证；当前 A3 独立计时待测 |
-| Draft 正向 | Q/KV RMSNorm、RoPE | 有历史验证；当前 A3 独立计时待测 |
-| Draft 正向 | MXFP8 滑窗解包和双向 SWA | 有 K8/K16/K32 配对；整图内分项待测 |
-| Draft 正向 | C1A Indexer Top-K / Reindex | K8 历史可见性验证通过；当前 A3 分项计时待测 |
-| Draft 正向 | C2A Indexer Top-K | K8 历史可见性验证通过；当前 A3 分项计时待测 |
-| Draft 正向 | FP4 压缩历史解包 / Reuse | 当前 A3 三种解包方案有 K8/K16/K32 配对；层间复用有历史对照 |
-| Draft 正向 | 压缩历史 Attention / SWA 合并 | 当前 A3 有 FP4 解包加稀疏合并配对；长上下文完整 Attention 子层待测 |
-| Draft 正向 | Wo-A/Wo-B、逆 RoPE | 有历史验证；当前 A3 分项计时待测 |
-| Draft 正向 | Attention TP 输出归并 | 有历史配对；当前 A3 分项计时待测 |
-| Draft 正向 | Attention mHC Post | 当前 A3 独立计时待测 |
-| Draft 正向 | FFN mHC Pre / Post | 前后两次独立计时，当前 A3 待测 |
-| Draft 正向 | MoE router | 记录路由分布、专家数与有效行；当前 A3 待测 |
-| Draft 正向 | MoE dispatch / EP 交换 | 记录有效包数、容量和字节；当前 A3 待测 |
-| Draft 正向 | MoE 共享专家 GEMM | 当前 A3 独立计时待测 |
-| Draft 正向 | MoE 路由专家 GEMM | 当前 A3 独立计时待测 |
-| Draft 正向 | MoE combine / FFN TP 归并 | 返回、合并与 TP 分开记；当前 A3 待测 |
-| Draft 正向 | LM head / Greedy / logits 回读 | Greedy、回读有配对；LM head 独立计时待测 |
-| Verify | 图内目标 Decode、输入准备、采样回读 | 回读有配对；按 Verify 宽度及活跃行分项测前向 |
-| Accept / rollback | SWA、C1A、C2A、拒绝后的回退或重放 | C2A 有单层配对；其它分项有历史对照，当前 A3 待测 |
-| Serving | 调度轮次、并发填空、D2H/H2D、可训练状态留存 | 有调度原型与单项传输对照；当前 A3 整轮待测 |
-| Online | 教师收集和传输 | 教师回读有配对；有效行、分次次数和完整反馈队列独立记录 |
-| Online | TV VJP、KL VJP | 有 1/7/15 行配对 |
-| Online | LM head VJP、TP 梯度分发与归并 | 有历史配对；当前 A3 分项待测 |
-| Online | Final RMSNorm VJP、mHC collapse VJP | 有历史验证；当前 A3 分项待测 |
-| Online | Attention post-mHC VJP | 有历史验证；当前 A3 分项待测 |
-| Online | Wo-A/Wo-B 参数及输入 VJP | 当前 A3 L39 的 K16/K32、有效 1/7/满行均有配对；保持原版 |
-| Online | 双向 Attention VJP | 有 K16/K32 dQ、dKV、dSink 配对；整层待测 |
-| Online | QKV、RMSNorm、RoPE 参数及输入 VJP | 有历史验证；当前 A3 分项待测 |
-| Online | FFN mHC Pre/Post VJP、Router VJP | 有历史验证；当前 A3 分项待测 |
-| Online | 共享专家 VJP、路由专家 VJP | 路由专家有 1/7/16 行配对；共享专家当前 A3 待测 |
-| Online | INT8 scale/反量化、EP dispatch、返回和恢复 | 有历史配对；当前 A3 分开测计算、包数、字节和通信 |
-| Online | 梯度统计与规约 | 有部分范数与有限性标志的单卡归约配对；通信仍按有效梯度、字节和组单独计时 |
-| Online | Adam | 有历史配对；当前 A3 分 last-1/2/4 和冷/热态 |
-| Online | D2D 权重发布 | 有历史配对；当前 A3 记录发布字节、rank 与版本切换耗时 |
+| 路径 | 分项 | 当前 A3 计时覆盖 | 本轮状态 |
+| --- | --- | --- | --- |
+| Draft 正向 | 输入 embedding / Engram / staging | 紧凑上传有配对；Engram lookup 和图内展开独立计时待测 | 整份 staging 镜像配对；lookup 数据预先准备 |
+| Draft 正向 | Attention mHC Pre | 当前 A3 独立计时待测 | 本轮未独立实测 |
+| Draft 正向 | Q-A/KV、Q-B 投影 | 有历史验证；当前 A3 独立计时待测 | 本轮未独立实测 |
+| Draft 正向 | Q/KV RMSNorm、RoPE | 有历史验证；当前 A3 独立计时待测 | 本轮未独立实测 |
+| Draft 正向 | MXFP8 滑窗解包和双向 SWA | 有 K8/K16/K32 配对；整图内分项待测 | 本轮未独立实测 |
+| Draft 正向 | C1A Indexer Top-K / Reindex | K8 历史可见性验证通过；当前 A3 分项计时待测 | 短分支新实测；长 Top-K 待复测 |
+| Draft 正向 | C2A Indexer Top-K | K8 历史可见性验证通过；当前 A3 分项计时待测 | 短分支新实测；长 Top-K 待复测 |
+| Draft 正向 | FP4 压缩历史解包 / Reuse | 当前 A3 三种解包方案有 K8/K16/K32 配对；层间复用有历史对照 | 本轮未独立实测 |
+| Draft 正向 | 压缩历史 Attention / SWA 合并 | 当前 A3 有 FP4 解包加稀疏合并配对；长上下文完整 Attention 子层待测 | 本轮未独立实测 |
+| Draft 正向 | Wo-A/Wo-B、逆 RoPE | 有历史验证；当前 A3 分项计时待测 | 本轮未独立实测 |
+| Draft 正向 | Attention TP 输出归并 | 有历史配对；当前 A3 分项计时待测 | 本轮未独立实测 |
+| Draft 正向 | Attention mHC Post | 当前 A3 独立计时待测 | 本轮未独立实测 |
+| Draft 正向 | FFN mHC Pre / Post | 前后两次独立计时，当前 A3 待测 | 本轮未独立实测 |
+| Draft 正向 | MoE router | 记录路由分布、专家数与有效行；当前 A3 待测 | 本轮未独立实测 |
+| Draft 正向 | MoE dispatch / EP 交换 | 记录有效包数、容量和字节；当前 A3 待测 | 本轮未独立实测 |
+| Draft 正向 | MoE 共享专家 GEMM | 当前 A3 独立计时待测 | 本轮未独立实测 |
+| Draft 正向 | MoE 路由专家 GEMM | 当前 A3 独立计时待测 | 本轮未独立实测 |
+| Draft 正向 | MoE combine / FFN TP 归并 | 返回、合并与 TP 分开记；当前 A3 待测 | 本轮未独立实测 |
+| Draft 正向 | LM head / Greedy / logits 回读 | Greedy、回读有配对；LM head 独立计时待测 | 本轮未独立实测 |
+| Verify | 图内目标 Decode、输入准备、采样回读 | 回读有配对；按 Verify 宽度及活跃行分项测前向 | C2A 子层回归；目标整图待测 |
+| Accept / rollback | SWA、C1A、C2A、拒绝后的回退或重放 | C2A 有单层配对；其它分项有历史对照，当前 A3 待测 | C2A 单卡实测；SWA/C1A 整图待测 |
+| Serving | 调度轮次、并发填空、D2H/H2D、可训练状态留存 | 有调度原型与单项传输对照；当前 A3 整轮待测 | Draft 输入准备实测；整轮调度待测 |
+| Online | 教师收集和传输 | 教师回读有配对；有效行、分次次数和完整反馈队列独立记录 | 本轮未独立实测 |
+| Online | TV VJP、KL VJP | 有 1/7/15 行配对 | TV last-4 编译与注册；KL 本轮未独立复测 |
+| Online | LM head VJP、TP 梯度分发与归并 | 有历史配对；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | Final RMSNorm VJP、mHC collapse VJP | 有历史验证；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | Attention post-mHC VJP | 有历史验证；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | Wo-A/Wo-B 参数及输入 VJP | 当前 A3 L39 的 K16/K32、有效 1/7/满行均有配对；保持原版 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | 双向 Attention VJP | 有 K16/K32 dQ、dKV、dSink 配对；整层待测 | K16/K32 单卡实测；保留基线 |
+| Online | QKV、RMSNorm、RoPE 参数及输入 VJP | 有历史验证；当前 A3 分项待测 | 真实 L39 局部分片单卡实测；保留基线 |
+| Online | FFN mHC Pre/Post VJP、Router VJP | 有历史验证；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | 共享专家 VJP、路由专家 VJP | 路由专家有 1/7/16 行配对；共享专家当前 A3 待测 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | INT8 scale/反量化、EP dispatch、返回和恢复 | 有历史配对；当前 A3 分开测计算、包数、字节和通信 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | 梯度统计与规约 | 有部分范数与有限性标志的单卡归约配对；通信仍按有效梯度、字节和组单独计时 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | Adam | 有历史配对；当前 A3 分 last-1/2/4 和冷/热态 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | D2D 权重发布 | 有历史配对；当前 A3 记录发布字节、rank 与版本切换耗时 | last-4 EP16 编译/注册；本轮未独立实测 |
 
 ## 3. 代表层对照
 

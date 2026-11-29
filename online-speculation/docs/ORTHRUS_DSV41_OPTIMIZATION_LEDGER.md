@@ -37,6 +37,14 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-11-29 Draft、Verify、在线反向与 Serving 同轮复测
+
+Draft 短 Indexer 直接写最终行号，保留原长度和 bias 逻辑。配对覆盖 K8/16/32，C1A/C2A、容量 512、空历史和跨物理页。每组 5 次预热、50 对样本。Serving 将经校验的页表和可见长度直接写进注册输入镜像，K8/16/32 与容量 512/16384 的六组配对均逐字节一致，6 种位置各循环混合采样，每组 24 次预热、600 对样本。
+
+反向测了 QKV Query RMS/RoPE 跳过无监督行，以及 Attention VJP 只派发有监督 query 的 cotangent 和 softmax。两项均用真实第 39 层权重构造输入，覆盖 K16/K32。对基线的有效梯度逐字节一致，FP64 参考门槛 3e-5 通过。两项阻塞耗时均无稳定改善。QKV 用一个局部 TP4 权重分片在单卡验证，真实 TP 交换速度未测。C2A 另重跑现有串行 Decode / Verify 前缀对照，29 个长度与页边界用例的 ring、FP4 payload、scale 和续跑输出通过零容差检查。
+
+全部分项的当轮状态及前后时间见[性能日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md)。[本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json)
+
 ## 2026-11-29 Orthrus Draft FP4 历史解包
 
 真实 PyPTO FP4 解包与稀疏 Attention 合并配对。111 910B3 单卡，K8/K16/K32，16 本地头，head dim 512，8 个物理页，Top-K 512，读取段 128，解包 tile 16。每组 5 次预热、60 次交替配对。离散选择逐 query 生成，页内连续用例打乱物理页顺序。设备窗口与阻塞调用分别统计。下表的选中行数是每个 query 的有效压缩行；混合用例为 0/1/127/128/129/256/385/511。
