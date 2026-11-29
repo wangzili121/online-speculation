@@ -95,6 +95,27 @@
 | 在线梯度统计归约 | 单卡 FP32 2048×8，分组 64 行 | 设备 μs | 95.460 | 47.549 | -50.19% | 有限输入逐位一致，NaN/Inf 标志一致 | 采用 9feedd8 / [逐轮计时](validation/dsv41/pypto-a3-gradient-reduce-fillpad-20261129.json) |
 | 在线梯度统计归约 | 单卡 FP32 2240×8，分组 64 行 | 设备 μs | 95.030 | 48.870 | -48.57% | 有限输入逐位一致，NaN/Inf 标志一致 | 采用 9feedd8 / [逐轮计时](validation/dsv41/pypto-a3-gradient-reduce-fillpad-20261129.json) |
 | 在线梯度统计归约 | 单卡 FP32 2560×8，分组 64 行 | 设备 μs | 99.370 | 48.880 | -50.81% | 有限输入逐位一致，NaN/Inf 标志一致 | 采用 9feedd8 / [逐轮计时](validation/dsv41/pypto-a3-gradient-reduce-fillpad-20261129.json) |
+| FP4 解包 / 跳过整段填零 | 单卡 K16，离散 73 行/查询 | 设备 μs | 146.42 | 147.12 | +0.48% | 输出与 LSE 逐字节一致 | 保留基线 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 跳过整段填零 | 单卡 K16，离散 512 行/查询 | 设备 μs | 142.07 | 142.76 | +0.49% | 输出与 LSE 逐字节一致 | 保留基线 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 运行时检测连续 tile | 单卡 K16，离散 73 行/查询 | 设备 μs | 146.90 | 145.90 | -0.68% | 输出与 LSE 逐字节一致 | 保留基线 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 运行时检测连续 tile | 单卡 K16，离散 512 行/查询 | 设备 μs | 143.07 | 145.66 | +1.81% | 输出与 LSE 逐字节一致 | 保留基线 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 运行时检测连续 tile | 单卡 K16，页内连续 73 行/查询 | 设备 μs | 145.52 | 146.50 | +0.67% | 输出与 LSE 逐字节一致 | 保留基线 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 运行时检测连续 tile | 单卡 K16，页内连续 512 行/查询 | 设备 μs | 144.28 | 138.58 | -3.95% | 输出与 LSE 逐字节一致 | 保留基线 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K8，页内连续 0 行/查询 | 设备 μs | 73.05 | 72.73 | -0.44% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K8，页内连续 1 行/查询 | 设备 μs | 108.59 | 107.92 | -0.62% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K8，页内连续 73 行/查询 | 设备 μs | 98.81 | 98.33 | -0.49% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K8，页内连续 混合 0–511 行/查询 | 设备 μs | 95.98 | 92.28 | -3.85% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K8，页内连续 512 行/查询 | 设备 μs | 102.22 | 98.49 | -3.65% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K16，页内连续 0 行/查询 | 设备 μs | 92.13 | 91.23 | -0.98% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K16，页内连续 1 行/查询 | 设备 μs | 165.80 | 165.93 | +0.08% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K16，页内连续 73 行/查询 | 设备 μs | 147.01 | 147.43 | +0.29% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K16，页内连续 混合 0–511 行/查询 | 设备 μs | 139.48 | 132.24 | -5.19% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K16，页内连续 512 行/查询 | 设备 μs | 144.35 | 135.90 | -5.85% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 0 行/查询 | 设备 μs | 125.85 | 125.59 | -0.21% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 1 行/查询 | 设备 μs | 277.35 | 277.74 | +0.14% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 73 行/查询 | 设备 μs | 239.78 | 239.98 | +0.08% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 混合 0–511 行/查询 | 设备 μs | 219.82 | 205.43 | -6.55% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
+| FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 512 行/查询 | 设备 μs | 231.55 | 215.01 | -7.14% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
 
 ### 日报填表
 
@@ -116,8 +137,8 @@
 | Draft 正向 | MXFP8 滑窗解包和双向 SWA | 有 K8/K16/K32 配对；整图内分项待测 |
 | Draft 正向 | C1A Indexer Top-K / Reindex | K8 历史可见性验证通过；当前 A3 分项计时待测 |
 | Draft 正向 | C2A Indexer Top-K | K8 历史可见性验证通过；当前 A3 分项计时待测 |
-| Draft 正向 | FP4 压缩历史解包 / Reuse | 层间复用有历史对照；当前 A3 分项计时待测 |
-| Draft 正向 | 压缩历史 Attention / SWA 合并 | 有历史对照；当前 A3 短、长历史分项计时待测 |
+| Draft 正向 | FP4 压缩历史解包 / Reuse | 当前 A3 三种解包方案有 K8/K16/K32 配对；层间复用有历史对照 |
+| Draft 正向 | 压缩历史 Attention / SWA 合并 | 当前 A3 有 FP4 解包加稀疏合并配对；长上下文完整 Attention 子层待测 |
 | Draft 正向 | Wo-A/Wo-B、逆 RoPE | 有历史验证；当前 A3 分项计时待测 |
 | Draft 正向 | Attention TP 输出归并 | 有历史配对；当前 A3 分项计时待测 |
 | Draft 正向 | Attention mHC Post | 当前 A3 独立计时待测 |
@@ -136,7 +157,7 @@
 | Online | LM head VJP、TP 梯度分发与归并 | 有历史配对；当前 A3 分项待测 |
 | Online | Final RMSNorm VJP、mHC collapse VJP | 有历史验证；当前 A3 分项待测 |
 | Online | Attention post-mHC VJP | 有历史验证；当前 A3 分项待测 |
-| Online | Wo-A/Wo-B 参数及输入 VJP | 有历史验证；当前 A3 分项待测 |
+| Online | Wo-A/Wo-B 参数及输入 VJP | 当前 A3 L39 的 K16/K32、有效 1/7/满行均有配对；保持原版 |
 | Online | 双向 Attention VJP | 有 K16/K32 dQ、dKV、dSink 配对；整层待测 |
 | Online | QKV、RMSNorm、RoPE 参数及输入 VJP | 有历史验证；当前 A3 分项待测 |
 | Online | FFN mHC Pre/Post VJP、Router VJP | 有历史验证；当前 A3 分项待测 |

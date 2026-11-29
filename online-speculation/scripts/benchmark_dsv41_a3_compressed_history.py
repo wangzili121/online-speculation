@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Pair native FP4 history gather and sparse Draft Attention on the same cache."""
+
+import argparse
+from importlib.util import module_from_spec, spec_from_file_location
+import json
+from pathlib import Path
+import re
+from statistics import median
+import sys
+from time import perf_counter_ns
+
+import pypto.language as pl
+import torch
+from models.deepseek_v4_1_flash_a3.orthrus_draft.attention_history import make_packed_selection_gather
+from models.deepseek_v4_1_flash_a3.orthrus_draft.history import PAGE_ROWS, ROW_TILE, packed_history_lookup
+from models.deepseek_v4_1_flash_a3.orthrus_draft.sparse_attention import HEAD_TILE, TILE, TOPK, make_sparse_attention
+from models.deepseek_v4_1_flash_a3.orthrus_draft.swa import HEAD_DIM
+from models.deepseek_v4_1_flash_a3.quant import dequantize_mxfp4_cache, quantize_mxfp4_cache
+from pypto.backend import BackendType
+from pypto.runtime import ChipWorker, ExecutionMode, RunConfig
+
+
+def make_attention(block, pages, baseline=None, *, ordered_prefix=False):
+    if baseline is None:
+        options = {"ordered_prefix": True} if ordered_prefix else {}
+        gather = make_packed_selection_gather(pages, block, **options)
+    else:
+        entry = pl.jit.inline(auto_scope=False)(
+            baseline("fp4", pages, block * TOPK, queries=block)._func,
+        )
+
+        @pl.jit.inline(auto_scope=False)
+        def gather(codes: pl.Tensor, scales: pl.Tensor, lookup: pl.Tensor,
+                   ids: pl.Tensor, lengths: pl.Tensor, bank: pl.Tensor):
+            plan = pl.reshape(ids, [block * TOPK // ROW_TILE, ROW_TILE])
+            return entry(codes, scales, plan, lengths, lookup, bank)
+
+    sparse = pl.jit.inline(auto_scope=False)(
+        make_sparse_attention(block_size=block, gathered_selection=True)._func,
+    )
+    qrows = block * HEAD_TILE
+
+    @pl.jit
+    def forward(
+        codes: pl.Tensor[[pages, PAGE_ROWS, 1, HEAD_DIM // 2], pl.UINT8],
+        scales: pl.Tensor[[pages, PAGE_ROWS, 1, HEAD_DIM // 16], pl.BF16],
+        lookup: pl.Tensor[[1, 256], pl.INT32],
+        ids: pl.Tensor[[block, TOPK], pl.INT32], lengths: pl.Tensor[[block], pl.INT32],
+        bias: pl.Tensor[[block, TOPK], pl.FP32], q: pl.Tensor[[qrows, HEAD_DIM], pl.BF16],
+        zeros: pl.Tensor[[TILE, HEAD_DIM], pl.BF16],
+        local_context: pl.Tensor[[qrows, HEAD_DIM], pl.FP32], local_lse: pl.Tensor[[qrows, 1], pl.FP32],
+        bank: pl.InOut[pl.Tensor[[block * TOPK, HEAD_DIM], pl.BF16]],
+        output: pl.Out[pl.Tensor[[qrows, HEAD_DIM], pl.FP32]],
+        lse: pl.Out[pl.Tensor[[qrows, 1], pl.FP32]],
+    ):
+        bank = gather(codes, scales, lookup, ids, lengths, bank)
+        return sparse(q, bank, ids, lengths, bias, zeros, local_context, local_lse, output, lse)
+
+    return forward
+
+
+def trace_device(cases, path, warmup, rounds):
+    pattern = re.compile(r"inv=(\d+).*name=chip.run.runner_run.device_wall ts=\d+ dur=(\d+) clk=dev")
+    spans = {}
+    with path.open(errors="replace") as lines:
+        for line in lines:
+            if match := pattern.search(line):
+                assert int(match[1]) not in spans
+                spans[int(match[1])] = int(match[2]) / 1000
+    steps = warmup + rounds
+    assert set(spans) == set(range(1, len(cases) * steps * 2 + 1))
+    for index, case in enumerate(cases):
+        samples = {"baseline": [], "current": []}
+        order = tuple(samples)
+        for step in range(warmup, steps):
+            first = (index * steps + step) * 2 + 1
+            for offset, name in enumerate(order if step % 2 == 0 else order[::-1]):
+                samples[name].append(spans[first + offset])
+        case.update(device_samples_us=samples, device_median_us={name: median(v) for name, v in samples.items()})
+
+
+def measure(args, prior):
+    rng = torch.Generator().manual_seed(624915)
+    pages, block = 8, args.block
+    cfg = RunConfig(backend_type=BackendType.Ascend910, execution_mode=ExecutionMode.ONBOARD,
+                    device_id=args.device)
+    cache = torch.randn((pages, PAGE_ROWS, 1, HEAD_DIM), generator=rng).mul_(.2)
+    codes, scales = quantize_mxfp4_cache(cache, 16, "bf16")
+    decoded = dequantize_mxfp4_cache(codes, scales, 16, "bf16").bfloat16().reshape(-1, HEAD_DIM)
+    query = torch.randn((block, HEAD_TILE, HEAD_DIM), generator=rng).mul_(.2).bfloat16()
+    local_kv = torch.randn((TILE + block, HEAD_DIM), generator=rng).mul_(.2).bfloat16().double()
+    local_scores = (query.double() @ local_kv.T) * HEAD_DIM ** -.5
+    local_context = (local_scores.softmax(-1) @ local_kv).flatten(0, 1).float()
+    local_lse = local_scores.logsumexp(-1).reshape(-1, 1).float()
+    q = query.flatten(0, 1)
+    ids = torch.empty((block, TOPK), dtype=torch.int32)
+    lengths = torch.empty((block,), dtype=torch.int32)
+    bias = torch.empty((block, TOPK))
+    bank = torch.full((block * TOPK, HEAD_DIM), float("nan"), dtype=torch.bfloat16)
+    out = torch.empty_like(local_context)
+    lse = torch.empty_like(local_lse)
+    zeros = torch.zeros((TILE, HEAD_DIM), dtype=torch.bfloat16)
+    inputs = (codes.view(torch.uint8), scales, packed_history_lookup("fp4"), ids, lengths, bias, q,
+              zeros, local_context, local_lse)
+    kernels = {name: make_attention(block, pages, factory, ordered_prefix=args.ordered_prefix).compile(
+        *inputs, bank, out, lse, config=cfg,
+    )
+               for name, factory in (("baseline", prior), ("current", None))}
+    cases = []
+    with ChipWorker(cfg) as worker:
+        def upload(value):
+            return worker.alloc_tensor(value.shape, value.dtype, init=value)
+
+        def copy(host, dev):
+            worker.copy_to(dev.data_ptr, host.data_ptr(), host.nbytes)
+
+        def read(dev):
+            host = torch.empty(dev.shape, dtype=dev.dtype)
+            worker.copy_from(host.data_ptr(), dev.data_ptr, host.nbytes)
+            return host
+
+        device_inputs = [upload(value) for value in inputs]
+        scratch = {name: upload(bank) for name in kernels}
+        result = tuple(upload(value) for value in (out, lse))
+        mixed = (0, 1, 127, 128, 129, 256, 385, 511)
+        distributions = [("scattered", counts) for counts in ((0,), (1,), (73,), mixed, (512,))]
+        if args.dense_tiles:
+            distributions.extend(("paged_contiguous", counts) for counts in ((73,), (128,), (512,)))
+        if args.ordered_prefix:
+            distributions = [("paged_contiguous", counts) for counts in ((0,), (1,), (73,), mixed, (512,))]
+        keeps_padding = args.dense_tiles or args.ordered_prefix
+        physical = torch.tensor([3, 0, 6, 2, 1, 7, 4, 5]).unsqueeze(1) * PAGE_ROWS + torch.arange(PAGE_ROWS)
+        for layout, counts in distributions:
+            lengths.copy_(torch.tensor([counts[row % len(counts)] for row in range(block)], dtype=torch.int32))
+            ids.fill_(-1)
+            for row, count in enumerate(lengths.tolist()):
+                selection = (physical.flatten() if layout == "paged_contiguous"
+                             else torch.randperm(pages * PAGE_ROWS, generator=rng))
+                ids[row, :count] = selection[:count].int()
+            bias.copy_(torch.where(ids >= 0, 0., -1e30))
+            for host, dev in zip((ids, lengths, bias), device_inputs[3:6], strict=True):
+                copy(host, dev)
+            for dev in scratch.values():
+                copy(bank, dev)
+
+            values = decoded[ids.clamp_min(0).long()].double()
+            compressed_scores = (query.double() @ values.transpose(1, 2)) * HEAD_DIM ** -.5 + bias[:, None, :]
+            combined = torch.cat((local_scores, compressed_scores), dim=-1)
+            probs = combined.softmax(-1)
+            expected = (
+                (probs[..., :TILE + block] @ local_kv + probs[..., TILE + block:] @ values).flatten(0, 1).float(),
+                combined.logsumexp(-1).reshape(-1, 1).float(),
+            )
+            samples = {name: [] for name in kernels}
+            order = tuple(kernels)
+            for step in range(args.warmup + args.rounds):
+                observed = {}
+                for name in order if step % 2 == 0 else order[::-1]:
+                    start = perf_counter_ns()
+                    worker.run(kernels[name], *device_inputs, scratch[name], *result, config=cfg)
+                    elapsed = (perf_counter_ns() - start) / 1000
+                    if step >= args.warmup:
+                        samples[name].append(elapsed)
+                    observed[name] = tuple(read(value) for value in result)
+                for a, b in zip(observed["baseline"], observed["current"], strict=True):
+                    assert torch.equal(a.view(torch.uint8), b.view(torch.uint8)), (block, counts)
+
+            current = observed["current"]
+            for got, want in zip(current, expected, strict=True):
+                torch.testing.assert_close(got, want, atol=1e-5, rtol=1.3e-6)
+            old_bank, new_bank = (read(scratch[name]).reshape(block, TOPK, HEAD_DIM) for name in kernels)
+            for token, live in enumerate(lengths.tolist()):
+                stop = TOPK if keeps_padding else (live + TILE - 1) // TILE * TILE
+                assert torch.equal(old_bank[token, :stop], new_bank[token, :stop])
+                assert not new_bank[token, live:stop].count_nonzero()
+                assert torch.isnan(new_bank[token, stop:]).all()
+            skipped = 0 if keeps_padding else sum(
+                TOPK - (v + TILE - 1) // TILE * TILE for v in lengths.tolist()
+            ) * HEAD_DIM * bank.element_size()
+            cases.append(dict(block=block, layout=layout, lengths=lengths.tolist(), byte_exact=True,
+                              dead_rows_untouched=not keeps_padding, skipped_zero_bytes=skipped,
+                              max_abs=[float((a - b).abs().max()) for a, b in zip(current, expected, strict=True)],
+                              samples_us=samples, median_us={name: median(v) for name, v in samples.items()}))
+    if args.trace_log:
+        trace_device(cases, args.trace_log, args.warmup, args.rounds)
+    return dict(passed=True, block=block, physical_pages=pages, heads_per_rank=HEAD_TILE,
+                head_dim=HEAD_DIM, max_selection=TOPK, segment=TILE, seed=624915,
+                warmup=args.warmup, rounds=args.rounds, cases=cases)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--baseline", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--trace-log", type=Path)
+    p.add_argument("--device", type=int, default=0)
+    layout = p.add_mutually_exclusive_group()
+    layout.add_argument("--dense-tiles", action="store_true", help="Compare detected contiguous loads on both layouts")
+    layout.add_argument("--ordered-prefix", action="store_true", help="Compare the short Indexer contract using paged prefixes")
+    p.add_argument("--block", choices=(8, 16, 32), type=int, required=True)
+    p.add_argument("--warmup", type=int, default=5)
+    p.add_argument("--rounds", type=int, default=60)
+    args = p.parse_args()
+    if args.warmup < 1 or args.rounds < 1:
+        p.error("Warmup and timed rounds must be positive")
+    name = "models.deepseek_v4_1_flash_a3.orthrus_draft._history_baseline"
+    spec = spec_from_file_location(name, args.baseline)
+    baseline = module_from_spec(spec)
+    sys.modules[name] = baseline
+    spec.loader.exec_module(baseline)
+    torch.set_num_threads(2)
+    report = measure(args, baseline.make_packed_history_gather)
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(dict(passed=True, block=args.block, cases=len(report["cases"]))), flush=True)
+
+
+if __name__ == "__main__":
+    main()
