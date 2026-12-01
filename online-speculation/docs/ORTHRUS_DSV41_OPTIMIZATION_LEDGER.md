@@ -37,6 +37,14 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 K4 / K8 的设备和 Serving 边界
+
+- K4 Draft 保留四个有效位置。SWA 用 32 字节对齐的 softmax 工作区，压回四行 LSE。Indexer 写四行长度，Attention 的 TP 归并按四行分块。
+- K4/K8 设备对照分开记录压缩 Attention、SWA 与 Indexer 精度、以及 Verify/Accept 的真实 W8A8 C2A 层状态。整图编译和宿主注册用于交付检查。
+- Serving 支持四行 Verify。K16 的在线路径可用三行教师反馈。K8 last-1 探针将末端 Norm、Wo、Attention、QKV 的小块适配留为待优化项，按现有 FP64 对照和设备实测验收。
+
+[小块原始数据](validation/dsv41/pypto-a3-k4-k8-20261201.json) · [性能日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md)
+
 ## 2026-12-01 短前缀共享与固定 Serving 矩阵
 
 工作流对照 infra-playground 996a3a0 和 serving-blueprint 5d28dc7。短前缀重复的 FP4 解包和 BF16 写回随 K 增长。单个 DP 内一个 Draft 请求共享同一页表和历史长度，短 C1A/C2A 选择相同，因此各 query 共享已解包 bank。Attention 数学、在线反向保存的索引和长前缀路径维持原契约。Verify 用扩展视图直接填驻留上传镜像，省掉一次 FP32 mHC 多路复制。[原始样本与 PMU](validation/dsv41/pypto-a3-shared-fp4-verify-20261201.json)

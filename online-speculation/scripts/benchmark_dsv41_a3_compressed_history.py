@@ -207,7 +207,7 @@ def main():
     layout.add_argument("--dense-tiles", action="store_true", help="Compare detected contiguous loads on both layouts")
     layout.add_argument("--ordered-prefix", action="store_true", help="Compare the short Indexer contract using paged prefixes")
     layout.add_argument("--shared-prefix", action="store_true", help="Compare per-query and shared ordered FP4 banks")
-    p.add_argument("--block", choices=(8, 16, 32), type=int, required=True)
+    p.add_argument("--block", choices=(4, 8, 16, 32), type=int, required=True)
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--rounds", type=int, default=60)
     p.add_argument("--prefix-rows", type=int, help="Isolate a single shared prefix for profiling")

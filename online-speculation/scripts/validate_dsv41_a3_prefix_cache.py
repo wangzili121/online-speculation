@@ -57,7 +57,7 @@ def validate(args):
         spec.loader.exec_module(baseline)
         anchors = (0, 19, 128, 257)
     else:
-        anchors = (257,)
+        anchors = (0, 19, 128, 257) if rows == 4 else (257,)
 
     keys = random((pages, BLOCK_SIZE, 1, head))
     temporary = random((capacity, head), torch.bfloat16)
@@ -70,18 +70,21 @@ def validate(args):
         payloads = [tuple(quantize_mxfp8_cache(x)) for x in (keys, altered)]
         history = dequantize_mxfp8_cache(*payloads[0]).bfloat16().float().reshape(-1, head)
         visible = history[physical_prefix(table, anchor)[-BLOCK_SIZE:]]
-        values = torch.cat((visible, temporary[:rows].float()))
-        scores = q.reshape(rows, heads, head).transpose(0, 1).float() @ values.T * (head ** -0.5)
+        values = torch.cat((visible, temporary[:rows].float())).double()
+        scores = q.reshape(rows, heads, head).transpose(0, 1).double() @ values.T * (head ** -0.5)
         scores = torch.cat((scores, sink[:, None, None].expand(-1, rows, 1)), dim=-1)
-        swa_reference[anchor] = ((scores.softmax(dim=-1)[..., :-1] @ values).reshape(-1, head),
-                                 scores.logsumexp(dim=-1).reshape(-1, 1))
+        swa_reference[anchor] = ((scores.softmax(dim=-1)[..., :-1] @ values).reshape(-1, head).float(),
+                                 scores.logsumexp(dim=-1).reshape(-1, 1).float())
         common = (packed_history_lookup("fp8"), *packed_swa_controls(table, anchor, pages),
                   q, temporary, sink, zeros)
         output = (torch.empty((rows * heads, head)), torch.empty((rows * heads, 1)))
         cases.append(("swa", anchor, anchor, dirty, make_packed_swa_chain(pages, heads, rows),
                       [[p.view(torch.uint8), scale, *common] for p, scale in payloads], output))
 
-    for ratio, anchor in ((1, 513), (2, 1027)):
+    index_cases = ((1, 513), (2, 1027))
+    if rows == 4:
+        index_cases += ((1, 129), (2, 257))
+    for ratio, anchor in index_cases:
         index_dim = FLASH.index_head_dim
         index_heads = FLASH.index_n_heads
         half_rope = FLASH.qk_rope_head_dim // 2
@@ -128,9 +131,14 @@ def validate(args):
                         torch.testing.assert_close(got, want, atol=0, rtol=0)
                     if name.startswith("index"):
                         visible_rows = physical_prefix(table, visible)
-                        selected, lengths, _ = outputs
-                        assert torch.all(lengths == TOPK)
-                        assert bool(torch.isin(selected, visible_rows).all())
+                        selected, lengths, bias = outputs
+                        live = min(visible, TOPK)
+                        assert torch.all(lengths == live)
+                        assert bool(torch.isin(selected[:, :live], visible_rows).all())
+                        if visible <= TOPK:
+                            assert torch.equal(selected[:, :live].long(), visible_rows.expand(rows, -1))
+                            assert torch.all(selected[:, live:] == -1)
+                            assert torch.all(bias[:, :live] == 0) and torch.all(bias[:, live:] == -1e30)
             if pair:
                 tags = tuple(pair)
                 for step in range(args.warmup + args.rounds):
@@ -190,7 +198,7 @@ def add_device_timings(report, log_path, warmup, rounds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=int, default=0)
-    parser.add_argument("--block", type=int, choices=(8, 16, 32), default=16)
+    parser.add_argument("--block", type=int, choices=(4, 8, 16, 32), default=16)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--swa-baseline", type=Path, help="Compare a pinned attention_history.py")
     parser.add_argument("--rounds", type=int, default=60)

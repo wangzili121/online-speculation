@@ -66,7 +66,7 @@ def resident_commit_entries(capacity, blocks, state_blocks):
     return verify_pending, commit_prefix
 
 
-def validate(checkpoint_path, device, resident_commit=False, prefix_sweep=False):
+def validate(checkpoint_path, device, resident_commit=False, prefix_sweep=False, verify_width=None):
     from models.deepseek_v4_1_flash_a3.compressor import l2_compressor
     from models.deepseek_v4_1_flash_a3.config import BLOCK_SIZE, FLASH, STATE_CAPACITY
     from models.deepseek_v4_1_flash_a3.utils import paged_slots
@@ -164,7 +164,10 @@ def validate(checkpoint_path, device, resident_commit=False, prefix_sweep=False)
                 worker.run(commit, *saved, starts, positions, requests, state_table, state[0], keep, config=config)
 
         cases = ((31, 8, 1), (32, 16, 1), (127, 8, 2), (253, 16, 2), (255, 16, 8))
-        if prefix_sweep:
+        if verify_width is not None:
+            cases = tuple((start, verify_width, keep) for start in (31, 127, 255)
+                          for keep in range(1, verify_width + 1))
+        elif prefix_sweep:
             cases += tuple((start, width, keep) for start, width in ((127, 8), (255, 16))
                            for keep in range(1, width + 1))
         for start, width, keep in cases:
@@ -212,7 +215,7 @@ def validate(checkpoint_path, device, resident_commit=False, prefix_sweep=False)
                                                         zip(labels, serial, unprotected, strict=True)
                                                         if not torch.equal(ref, actual)]))
 
-        if resident_commit or prefix_sweep:
+        if resident_commit or prefix_sweep or verify_width is not None:
             # Compare the ring commit with the current journal/replay approach
             # on the same single-layer workload. Journal the whole ring and
             # only the contiguous compressed rows this case overwrites.
@@ -272,8 +275,9 @@ def main():
     parser.add_argument("--prefix-sweep", action="store_true",
                         help="Check all accepted prefix lengths across K8 and K16 page boundaries")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--verify-width", type=int, choices=(4, 8, 16))
     args = parser.parse_args()
-    report = validate(args.checkpoint, args.device, args.resident_commit, args.prefix_sweep)
+    report = validate(args.checkpoint, args.device, args.resident_commit, args.prefix_sweep, args.verify_width)
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report), flush=True)

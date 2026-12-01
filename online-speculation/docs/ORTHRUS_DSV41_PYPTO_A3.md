@@ -6,8 +6,8 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `2cfe1c5c0522a0b68f4a10a9128fab17da266aa2` |
-| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `cbc19d7d9ea7a5d64ce5fa52fda5f46c5af9bd73` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `6e4eeb012adcce4cb07f176d3cb7b01cf55a9b52` |
+| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `cbdf3b128733824087aa6ee44106c91d1e50063a` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
 Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_ROOT` 加载对应模型包，并处理请求和流式输出。本仓维护效果实验、数据集和报告。更新 Lib 或 Serving 时，在这里更新配套提交和受影响的验证命令。
@@ -73,6 +73,12 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
 `phase_seconds` 还分别记录 Draft 准备、上传与绑定、整图和回读，以及 Verify 准备与上传、整图、ID 回读和提交与教师回读。子项包含在对应的大阶段耗时中。
 
 整模长度扫描、算子逐轮和代表层的统计口径见 [性能日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md)。
+
+## K4 冻结和四行 Verify
+
+冻结 K4 使用 `--draft-block 4 --verify-width 4 --online-last-layers 0`。冻结 K8 可以分别搭配 4 行或 8 行 Verify。匹配训练宽度的 head 用于稳定评测，初始化 head 可用于小块功能对照。
+
+K16 在线时可设 `--verify-width 4 --teacher-rows 3`。每轮最多生成 3 个候选，设备 Draft 图仍是 K16。对照 K16/Verify 8 时先固定有效教师行数为 3，再独立比较不同教师行数。K4/K8 在线反向仍待适配。[本轮原始数据](validation/dsv41/pypto-a3-k4-k8-20261201.json)
 
 ## K8 与 K16 冻结 head 对照
 

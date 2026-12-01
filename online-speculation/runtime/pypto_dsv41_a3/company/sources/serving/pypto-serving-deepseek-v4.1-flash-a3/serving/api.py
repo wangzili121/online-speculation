@@ -217,9 +217,9 @@ def parse_args(argv=None):
     parser.add_argument("--graph-dir", type=Path, help="Existing native Prefill and Decode artifacts")
     parser.add_argument("--orthrus-head", type=Path, help="Enable the A3 Orthrus draft with this BF16 head")
     parser.add_argument("--draft-graph", type=Path, help="Reuse a compiled Orthrus draft artifact")
-    parser.add_argument("--draft-block", type=int, choices=(8, 16, 32), default=16,
-                        help="Orthrus draft block width. K8 supports frozen-head inference.")
-    parser.add_argument("--verify-width", type=int, choices=(8, 16), default=8)
+    parser.add_argument("--draft-block", type=int, choices=(4, 8, 16, 32), default=16,
+                        help="Orthrus draft block width. K4 and K8 support frozen-head inference.")
+    parser.add_argument("--verify-width", type=int, choices=(4, 8, 16), help="Defaults to at most 8 and fits the draft")
     parser.add_argument("--online-last-layers", type=int, choices=range(27), default=0, metavar="N")
     parser.add_argument("--online-loss", choices=("tv", "forward_kl"), default="tv")
     parser.add_argument("--online-graphs", type=Path)
@@ -253,14 +253,16 @@ def parse_args(argv=None):
         parser.error("--draft-graph requires --orthrus-head")
     if args.max_num_seqs > 1 and (args.orthrus_head is None or args.online_last_layers):
         parser.error("Multiple active sequences require a frozen Orthrus head")
+    if args.verify_width is None:
+        args.verify_width = min(8, args.draft_block)
     if args.orthrus_head is not None:
         args.orthrus_head = args.orthrus_head.expanduser().resolve()
         if not (args.orthrus_head / "manifest.json").is_file() or args.max_model_len < args.draft_block:
             parser.error("Orthrus requires a head manifest and space for one complete draft block")
         if args.verify_width > args.draft_block:
             parser.error("Verify width must fit within the draft block")
-        if args.draft_block == 8 and args.online_last_layers:
-            parser.error("K8 Draft currently supports frozen-head inference")
+        if args.draft_block < 16 and args.online_last_layers:
+            parser.error("K4 and K8 Draft currently support frozen-head inference")
     if args.online_graphs is not None and not args.online_last_layers:
         parser.error("--online-graphs requires --online-last-layers")
     if args.online_last_layers and (
