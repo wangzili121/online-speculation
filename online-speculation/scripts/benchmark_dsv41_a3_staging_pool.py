@@ -112,6 +112,46 @@ def measure_sampled(worker, ranks, named, warmup, rounds):
     return cases
 
 
+def measure_capture_upload(worker, pool, ranks, images, capture, block, context, warmup, rounds):
+    owner = 0
+    for rank in ranks:
+        images.bind(worker, rank)
+    capture.bind(worker, owner)
+    destination = capture.devices[owner]
+    source = images.images[2]
+    source.copy_(torch.randint(0, 256, source.shape, dtype=torch.uint8, generator=torch.Generator().manual_seed(901)))
+    images.images[1].copy_(source.flip(0))
+    observed = torch.empty_like(source)
+    draft = ResidentDraft.__new__(ResidentDraft)
+    draft.inputs, draft.capture_inputs, draft.upload_workers, draft.runtime = images, capture, pool, worker
+    samples = {"baseline": [], "direct": []}
+    order = tuple(samples)
+    for step in range(warmup + rounds):
+        for mode in order if step % 2 == 0 else order[::-1]:
+            source[0] = (step + order.index(mode)) % 256
+            start = perf_counter_ns()
+            if mode == "baseline":
+                draft._upload_ranks(ranks, owner)
+                capture.images[2].copy_(source)
+                capture.upload(worker, owner, owner)
+            elif len(ranks) == TP_SIZE:
+                draft._upload_ranks(ranks, owner, capture_owner=True)
+            else:
+                pool.submit(images.upload, worker, owner, owner, destination=destination).result()
+            elapsed = (perf_counter_ns() - start) / 1000
+            worker.copy_from(observed.data_ptr(), destination.data_ptr, observed.nbytes, worker_id=owner)
+            assert torch.equal(observed, source)
+            for rank in ranks[1:]:
+                worker.copy_from(observed.data_ptr(), images.devices[rank].data_ptr, observed.nbytes, worker_id=rank)
+                assert torch.equal(observed, images.images[1])
+            if step >= warmup:
+                samples[mode].append(elapsed)
+    return dict(block=block, context=context, byte_exact=True, bytes_per_image=source.nbytes,
+                ranks=len(ranks), h2d_bytes={"baseline": source.nbytes * (len(ranks) + 1),
+                                            "direct": source.nbytes * len(ranks)},
+                median_us={mode: median(vals) for mode, vals in samples.items()}, samples_us=samples)
+
+
 def make_verify_images(context):
     template = prepare_prefill_inputs(torch.empty(0, FLASH.hidden_size, dtype=torch.bfloat16), 16,
                                       max_seq_len=context, request_slots=2)
@@ -236,15 +276,16 @@ def main():
     parser.add_argument("--teacher-readback", action="store_true")
     parser.add_argument("--teacher-collection", action="store_true")
     parser.add_argument("--verify-upload", action="store_true")
+    parser.add_argument("--capture-upload", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     count = len(args.devices)
     teacher_mode = args.teacher_readback or args.teacher_collection
-    counts = (1,) if teacher_mode else (2, TP_SIZE)
+    counts = (1,) if teacher_mode else (1, TP_SIZE) if args.capture_upload else (2, TP_SIZE)
     if count not in counts or len(set(args.devices)) != count or min(args.rounds, args.warmup) < 1:
-        parser.error("Provide one teacher device or two/four distinct staging devices and positive sample counts")
+        parser.error(f"Select {counts} distinct devices for this mode and positive sample counts")
     if sum((args.registered_images, args.sampled_readback, args.teacher_readback, args.teacher_collection,
-            args.verify_upload)) > 1:
+            args.verify_upload, args.capture_upload)) > 1:
         parser.error("Choose one benchmark mode")
     torch.set_num_threads(1)
     ranks = tuple(range(count))
@@ -254,6 +295,9 @@ def main():
     geometries = [(block, context) for block in (8, 16, 32) for context in (512, 16384)]
     named = {shape: make_draft_input_images(*shape) for shape in geometries} if args.registered_images else {}
     registered = [images.images for images in named.values()]
+    capture_pairs = {shape: (make_draft_input_images(*shape), make_draft_input_images(*shape))
+                     for shape in geometries if args.capture_upload and shape[0] >= 16}
+    registered.extend(item.images for pair in capture_pairs.values() for item in pair)
     verify = {context: make_verify_images(context) for context in (512, 16384)} if args.verify_upload else {}
     registered.extend(images.images for images in verify.values())
     if args.sampled_readback:
@@ -276,6 +320,12 @@ def main():
         elif args.sampled_readback:
             cases = measure_sampled(worker, ranks, sampled, args.warmup, args.rounds)
             scope = "host wall time for sequential D2H copies plus row materialization; no graph run"
+        elif args.capture_upload:
+            with ThreadPoolExecutor(TP_SIZE) as pool:
+                for (block, context), (staging, capture) in capture_pairs.items():
+                    cases.append(measure_capture_upload(worker, pool, ranks, staging, capture, block, context,
+                                                        args.warmup, args.rounds))
+            scope = "registered H2D on the selected capture owner and TP peers; excludes graph execution"
         elif args.verify_upload:
             with ThreadPoolExecutor(TP_SIZE) as pool:
                 for context, images in verify.items():

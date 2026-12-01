@@ -2,9 +2,11 @@
 """Validate the packed FFN mHC VJP against the original checkpoint and FP64 autograd."""
 
 import argparse
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
 from statistics import median
+import sys
 from types import SimpleNamespace
 
 
@@ -15,16 +17,30 @@ def main():
     parser.add_argument("--block", type=int, default=32, choices=(8, 16, 32))
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--compile-only", action="store_true")
+    parser.add_argument("--a3-lib-baseline", type=Path, help="Compare with the prior A3 Lib online module directory")
+    parser.add_argument("--rounds", type=int, default=24)
+    parser.add_argument("--trace-log", type=Path)
     args = parser.parse_args()
     devices = [int(value) for value in args.devices.split(",")]
     block, tp, world = args.block, args.fixture_tp, len(devices)
-    if len(set(devices)) != world or world % tp or args.checkpoint is None and not args.compile_only:
+    if (len(set(devices)) != world or world % tp or args.rounds < 1
+            or args.checkpoint is None and not args.compile_only):
         parser.error("Use distinct devices in complete TP groups and supply a checkpoint for execution")
+    if args.trace_log and (not args.a3_lib_baseline or world != 1 or args.compile_only):
+        parser.error("The device-window trace requires the single-device A3 Lib pair")
 
     import torch
-    from blockspec.dsv41_packed_ffn_input_vjp import PackedFFNInputGradient
-    from blockspec.dsv41_packed_ffn_mhc_vjp import PackedFFNMHCVJP, make_packed_ffn_mhc_vjp
-    from blockspec.dsv41_packed_ffn_tape import PackedFFNPostGradient, packed_ffn_tape_shapes
+    if args.a3_lib_baseline:
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.ffn_tape import PackedFFNPostGradient, packed_ffn_tape_shapes
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.online import ffn_mhc_vjp
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.online.ffn_input_vjp import PackedFFNInputGradient
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.online.ffn_mhc_vjp import (
+            PackedFFNMHCVJP, make_packed_ffn_mhc_vjp,
+        )
+    else:
+        from blockspec.dsv41_packed_ffn_input_vjp import PackedFFNInputGradient
+        from blockspec.dsv41_packed_ffn_mhc_vjp import PackedFFNMHCVJP, make_packed_ffn_mhc_vjp
+        from blockspec.dsv41_packed_ffn_tape import PackedFFNPostGradient, packed_ffn_tape_shapes
     from models.deepseek_v4_1_flash_a3.config import FLASH as model
     from models.deepseek_v4_1_flash_a3.weights import Checkpoint
     from pypto.backend import BackendType
@@ -33,7 +49,8 @@ def main():
     from pypto.runtime.distributed_runner import DistributedWorker
     from simpler_setup.log_config import configure_logging
 
-    configure_logging("warn")
+    if not args.trace_log:
+        configure_logging("warn")
     torch.set_num_threads(4)
     dp, last_layers = world // tp, 4
     hidden, copies, channels = model.hidden_size, model.hc_mult, model.mix_hc
@@ -41,6 +58,19 @@ def main():
     config = RunConfig(backend_type=BackendType.Ascend910, execution_mode=ExecutionMode.ONBOARD,
                        distributed_config=DistributedConfig(device_ids=devices, num_sub_workers=0))
     graph = make_packed_ffn_mhc_vjp(block, last_layers, model, dp, tp).compile(config=config)
+    programs = {"current": graph}
+    if args.a3_lib_baseline:
+        def load(filename):
+            spec = spec_from_file_location(ffn_mhc_vjp.__package__ + "._baseline_" + filename,
+                                           args.a3_lib_baseline / (filename + ".py"))
+            module = module_from_spec(spec)
+            sys.modules[spec.name] = module
+            spec.loader.exec_module(module)
+            return module
+
+        previous = load("ffn_mhc_vjp")
+        previous.make_packed_mhc_projection_vjp = load("mhc_vjp").make_packed_mhc_projection_vjp
+        programs["baseline"] = previous.make_packed_ffn_mhc_vjp(block, last_layers, model, dp, tp).compile(config=config)
     if args.compile_only:
         print(json.dumps(dict(passed=True, compiled=True, block=block, tp=tp, dp=dp,
                               last_layers=last_layers)))
@@ -61,7 +91,7 @@ def main():
                 (owners[0], block, 1, "all"))
     cases = []
 
-    with DistributedWorker([graph], config, persistent=True, reset_persistent_windows=False) as runtime:
+    with DistributedWorker(list(programs.values()), config, persistent=True, reset_persistent_windows=False) as runtime:
         def upload(value, rank):
             return runtime.alloc_tensor(value.shape, value.dtype, init=value, worker_id=rank)
 
@@ -104,9 +134,30 @@ def main():
             before = PackedFFNPostGradient(owner, layer, active, None, post.outputs[1].shards[replica],
                                            post.outputs[2].shards[replica], 0.)
             after = PackedFFNInputGradient(owner, layer, active, ffn.output.shards[owner], 0.)
-            samples = [mhc(student, before, after) for _ in range(8)]
-            streams = read(samples[-1].streams, owner).reshape(block, copies, hidden)
-            premix = read(samples[-1].premix, owner)
+            if args.a3_lib_baseline:
+                warmup = 5
+                samples_ms = {name: [] for name in programs}
+                order = tuple(programs)
+                outputs = {}
+                for step in range(warmup + args.rounds):
+                    for name in order if step % 2 == 0 else order[::-1]:
+                        mhc.graph = programs[name]
+                        sample = mhc(student, before, after)
+                        if step >= warmup:
+                            samples_ms[name].append(1000 * sample.seconds)
+                        if step == warmup + args.rounds - 1:
+                            outputs[name] = (read(sample.streams, owner), read(sample.premix, owner))
+                streams, premix = outputs["current"]
+                assert all(torch.equal(a.view(torch.uint8), b.view(torch.uint8))
+                           for a, b in zip(outputs["current"], outputs["baseline"], strict=True))
+                timing = dict(warmup=warmup, rounds=args.rounds, samples_ms=samples_ms, byte_exact=True,
+                              median_ms={name: median(vals) for name, vals in samples_ms.items()})
+            else:
+                samples = [mhc(student, before, after) for _ in range(8)]
+                streams = read(samples[-1].streams, owner)
+                premix = read(samples[-1].premix, owner)
+                timing = dict(warm_median_ms=1000 * median(value.seconds for value in samples[1:]))
+            streams = streams.reshape(block, copies, hidden)
 
             x = tape_residual[replica].reshape(last_layers, block, copies, hidden)[slot, :active]
             x = x.double().requires_grad_(True)
@@ -141,7 +192,11 @@ def main():
             assert not torch.count_nonzero(premix[:, copies:])
             cases.append(dict(owner=owner, active_rows=active, checkpoint_layer=(36, 39)[layer],
                               tape_slot=slot, mode=mode, metrics=result_metrics,
-                              warm_median_ms=1000 * median(value.seconds for value in samples[1:])))
+                              **timing))
+    if args.trace_log:
+        from benchmark_dsv41_a3_compressed_history import trace_device
+
+        trace_device(cases, args.trace_log, 5, args.rounds)
     print(json.dumps(dict(passed=True, block=block, tp=tp, dp=dp, checkpoint=str(args.checkpoint),
                           last_layers=last_layers, cases=cases)), flush=True)
 

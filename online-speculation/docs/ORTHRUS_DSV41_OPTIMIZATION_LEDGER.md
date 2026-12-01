@@ -37,6 +37,12 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 Verify 行索引与在线采集上传
+
+按已校验的页表直接生成 Decode/Verify 缓存行，embedding 只生成 FP32 padding 版本。Prefill 保留原来的通用路径。在线 Draft capture 将 owner 上传替换为 capture bank，避免串行第二次上传和主机镜像复制。配对覆盖 Verify 1/2/4 个 DP 和容量 512/8192/16384，在线采集覆盖 K16/K32 与容量 512/16384。
+
+复测用 `benchmark_dsv41_a3_packed_inputs.py --baseline` 传 Lib `761df85` 的 `packed.py`，设置 `--warmup 24 --rounds 240`。上传用 `benchmark_dsv41_a3_staging_pool.py --capture-upload` 与同一设备可见性。反向实测用 `validate_dsv41_pypto_packed_ffn_mhc.py --a3-lib-baseline` 指定基线 `online/`，记录有效监督行和真实 mHC 权重层号。[本轮性能表](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-verify-行索引与在线采集上传)
+
 ## 2026-12-01 SWA 布局融合与 Draft 主机打包
 
 压缩 Attention 归并复用片上 tile 直接读 head-major SWA 输出。K4 的候选变慢，继续使用独立布局任务。Draft 的 TP peer 和 owner 共用一次字段准备，owner 仅补独有的 logits 行号。对 Verify 尝试整张复制和逐字段广播，保留原有路径。新的端到端报告记录同题 greedy 对照、真实 wall tok/s 和 10% 门槛，另报告扣除同步更新时间的估算。[本轮性能表](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-draft-swa-布局融合与-serving-输入打包)
