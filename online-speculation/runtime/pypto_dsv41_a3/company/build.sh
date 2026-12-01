@@ -36,7 +36,7 @@ cd "$work"
 cp "$here/Dockerfile" "$here/start-serving.sh" "$here/../runtime-release.patch" .
 cp -R "$here/sources" .
 mkdir -p study/online-speculation/scripts
-for script in run_dsv41_pypto_a3_study.py prepare_dsv41_gsm8k.py; do
+for script in run_dsv41_pypto_a3_study.py prepare_dsv41_gsm8k.py benchmark_dsv41_a3_serving.py; do
     cp "$repo/scripts/$script" study/online-speculation/scripts/
 done
 
