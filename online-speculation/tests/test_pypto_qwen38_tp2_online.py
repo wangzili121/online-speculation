@@ -204,6 +204,43 @@ def test_teacher_shards_are_interleaved_by_row_in_one_upload(monkeypatch):
     assert trainer.feedback["valid"] == 5 and trainer.feedback["complete"]
 
 
+def test_registered_gdn_history_preserves_rank_order(monkeypatch):
+    from blockspec.pypto_qwen38 import oneserving_tp2_online as module
+
+    monkeypatch.setattr(module, "SHAPES", ())
+    trainer = TP2Online(None, device=0, last_layers=4)
+    trainer.colocated = True
+    runner = SimpleNamespace(_host_slabs={})
+    trainer.prepare_host_buffers(runner)
+    assert all(buffer.is_shared() for buffer in trainer.gdn_feedback)
+
+    def read(rank, source, target, offset):
+        layer_slot = offset // target.nbytes
+        assert layer_slot in (93, 94, 95)
+        target.copy_(torch.arange(target.shape[-1], dtype=target.dtype) + rank * 17 + layer_slot)
+
+    def capture():
+        uploads = {}
+
+        def upload(name, value, offset=0):
+            storage = uploads.setdefault(name, torch.empty((6144, 128), dtype=torch.float32)
+                                         if name.endswith("recurrent_history") else torch.empty_like(value))
+            flat = storage.flatten()
+            start = offset // storage.element_size()
+            flat[start:start + value.numel()].copy_(value.flatten())
+
+        trainer.upload = upload
+        trainer.capture_gdn_history("conv", "recurrent", slot=1)
+        return uploads
+
+    trainer.read = read
+    registered = capture()
+    trainer.gdn_feedback = None
+    reference = capture()
+    assert registered.keys() == reference.keys()
+    assert all(registered[name].equal(tensor) for name, tensor in reference.items())
+
+
 @pytest.mark.parametrize("temperature", [1., .25, .0625])
 def test_registered_feedback_preserves_partial_rows_and_teacher_rounding(monkeypatch, temperature):
     from blockspec.pypto_qwen38 import oneserving_tp2_online as module

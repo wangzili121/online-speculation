@@ -145,6 +145,7 @@ class TP2Online:
             raise ValueError("rank-local publication requires the device packing backend")
         self.local_publication = local_publication
         self.local_copy, self.local_banks = None, ()
+        self.gdn_feedback = None
         if type(overlap_sampling) is not bool or overlap_sampling and (background or last_layers not in (1, 4)):
             raise ValueError("sampling overlap requires last-1 or last-4 and no dedicated background learner")
         self.overlap_sampling = overlap_sampling
@@ -260,6 +261,14 @@ class TP2Online:
         self.feedback_teacher = torch.empty((VERIFY_ROWS, 2 * TP_VOCAB), dtype=torch.bfloat16).share_memory_()
         runner._host_slabs.update(zip(("orthrus_feedback_hidden", "orthrus_feedback_teacher_parts",
                                       "orthrus_feedback_teacher"), self.feedback_host_tensors(), strict=True))
+        if self.colocated and len(self.layers) > 1:
+            self.gdn_feedback = (
+                torch.empty((2, 4, 5120), dtype=torch.bfloat16).share_memory_(),
+                torch.empty((4, 10240), dtype=torch.bfloat16).share_memory_(),
+                torch.empty((2, 3072, 128), dtype=torch.float32).share_memory_(),
+            )
+            runner._host_slabs.update(zip(("orthrus_feedback_conv_parts", "orthrus_feedback_conv",
+                                           "orthrus_feedback_recurrent"), self.gdn_feedback, strict=True))
         if self.gather_feedback:
             page_size = runner.state_specs[2][0][-2]
             self.history_table = torch.empty((2, self.context // page_size), dtype=torch.int32).share_memory_()
@@ -580,6 +589,31 @@ class TP2Online:
                 return index
         return None
 
+    def capture_gdn_history(self, conv, recurrent, slot):
+        for layer in self.layers[:-1]:
+            item = slot * 48 + layer - layer // 4
+            if self.gdn_feedback is None:
+                conv_parts = torch.empty((2, 4, 5120), dtype=torch.bfloat16)
+                joined = recurrent_parts = None
+            else:
+                conv_parts, joined, recurrent_parts = self.gdn_feedback
+            for rank, part in enumerate(conv_parts):
+                self.read(rank, conv, part, item * part.nbytes)
+            # Local GDN layout is [Q, K, V] on each rank. Merge like groups first.
+            groups = [part.split((1024, 1024, 3072), dim=1) for part in conv_parts]
+            joined = torch.cat([groups[rank][group] for group in range(3) for rank in range(2)], dim=1, out=joined)
+            self.upload(f"l{layer}_conv_history", joined)
+            recurrent_name = f"l{layer}_recurrent_history"
+            if recurrent_parts is None:
+                for rank in range(2):
+                    part = torch.empty((3072, 128), dtype=torch.float32)
+                    self.read(rank, recurrent, part, item * part.nbytes)
+                    self.upload(recurrent_name, part, rank * part.nbytes)
+            else:
+                for rank, part in enumerate(recurrent_parts):
+                    self.read(rank, recurrent, part, item * part.nbytes)
+                self.upload(recurrent_name, recurrent_parts)
+
     def capture_history(self, slot, position, width, candidates, table, cos, sin):
         if self.feedback is not None:
             raise RuntimeError("the previous feedback block is still active")
@@ -592,19 +626,7 @@ class TP2Online:
         self.upload("cos", cos if self.training_rows == BLOCK else cos[:self.training_rows])
         self.upload("sin", sin if self.training_rows == BLOCK else sin[:self.training_rows])
         conv, recurrent, key, value = self.runner.resident[:4]
-        for layer in self.layers[:-1]:
-            item = slot * 48 + layer - layer // 4
-            conv_parts = [torch.empty((4, 5120), dtype=torch.bfloat16) for _ in range(2)]
-            for rank, part in enumerate(conv_parts):
-                self.read(rank, conv, part, item * part.nbytes)
-            # Local GDN layout is [Q, K, V] on each rank. Merge like groups first.
-            groups = [part.split((1024, 1024, 3072), dim=1) for part in conv_parts]
-            joined = torch.cat([groups[rank][group] for group in range(3) for rank in range(2)], dim=1)
-            self.upload(f"l{layer}_conv_history", joined)
-            for rank in range(2):
-                part = torch.empty((3072, 128), dtype=torch.float32)
-                self.read(rank, recurrent, part, item * part.nbytes)
-                self.upload(f"l{layer}_recurrent_history", part, rank * part.nbytes)
+        self.capture_gdn_history(conv, recurrent, slot)
         page_size, pages = key.shape[-2], key.shape[-3]
         used_pages = table[:(position + page_size - 1) // page_size].tolist()
         if any(not 0 <= page < pages for page in used_pages):
