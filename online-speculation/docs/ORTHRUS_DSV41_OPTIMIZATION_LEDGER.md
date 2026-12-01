@@ -37,9 +37,13 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 Draft 固定输入与 CPU Engram 查表
+
+重用固定 mask embedding、会话内不变的 mHC 输入，以及 K8/K16/K32 最后一行仅由 mask 决定的 Engram。C1A 和 C2A 共用提交页表检查。111 的真实 W8A8 模型表在 K4/K8/K16/K32、容量 512/16384 下，完整 CPU staging 组装中位数降低 2.1%–6.4%，输入镜像逐字节一致。单独计量 2–8 行 CPU Engram 查表，111 真实权重下降 5.1%–9.8%，61 合成表下降 5.7%–11.4%，覆盖重复 ID 和补零。实卡 seed 精度与 EP16 图编译通过。[本轮性能表](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-draft-固定输入与-cpu-engram-查表)
+
 ## 2026-12-01 Adam 梯度诊断合并回读
 
-固定运行时使用现有 `copy_stacked_from` 一次性回读每个 TP rank 的梯度诊断槽位。保持相同的 FP32 加法顺序和非有限梯度拒绝规则。TP4 last-1 从 38 次回读降到 4 次，仍需实际计时。随仓的 `validate_dsv41_pypto_packed_adam.py --a3-baseline` 可以载入配套的旧版 `adam.py`，比较两条路径的范数、裁剪系数和权重版本，并校对 Adam 与 Torch 的输出。[本轮记录](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-adam-梯度诊断合并回读)
+固定运行时使用现有 `copy_stacked_from` 一次性回读每个 TP rank 的梯度诊断槽位。保持相同的 FP32 加法顺序和非有限梯度拒绝规则。TP4 last-1 从 38 次回读降到 4 次。111 实卡补测 last-1/2/4 回读中位数分别下降 88.5%、94.3%、97.2%，回读逐字节一致。随仓的 `validate_dsv41_pypto_packed_adam.py --a3-baseline` 可以载入配套的旧版 `adam.py`，比较两条路径的范数、裁剪系数和权重版本，并校对 Adam 与 Torch 的输出。[本轮记录](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-adam-梯度诊断合并回读)
 
 ## 2026-12-01 Verify 行索引与在线采集上传
 

@@ -317,20 +317,25 @@ def main():
             print("Optimizer device worker ready", flush=True)
             result.update(exercise(runtime, config, model, programs, tp, world, initial, adam_module,
                                    staged=args.staged, transport=transport))
-            if args.a3_baseline:
-                from importlib.util import module_from_spec, spec_from_file_location
-                import sys
+        if args.a3_baseline:
+            from importlib.util import module_from_spec, spec_from_file_location
+            import sys
 
-                spec = spec_from_file_location(adam_module.__package__ + "._baseline_adam", args.a3_baseline)
-                previous = module_from_spec(spec)
-                sys.modules[spec.name] = previous
-                spec.loader.exec_module(previous)
-                baseline = exercise(runtime, config, model, programs, tp, world, initial, previous)
-                fields = ("version", "applied", "gradient_norm", "clip")
-                assert [tuple(row[f] for f in fields) for row in result["updates"]] == [
-                    tuple(row[f] for f in fields) for row in baseline["updates"]
-                ]
-                result["baseline"] = baseline
+            spec = spec_from_file_location(adam_module.__package__ + "._baseline_adam", args.a3_baseline)
+            previous = module_from_spec(spec)
+            sys.modules[spec.name] = previous
+            spec.loader.exec_module(previous)
+            old_programs = previous.compile_packed_adam(config, model, world, tp)
+            old_entries = [entry for group in old_programs.values() for entry in group]
+            # Optimizer epochs restart at zero in each arm. Use separate device
+            # workers so the baseline begins with fresh publication signal windows.
+            with DistributedWorker(old_entries, config, persistent=True, reset_persistent_windows=False) as runtime:
+                baseline = exercise(runtime, config, model, old_programs, tp, world, initial, previous)
+            fields = ("version", "applied", "gradient_norm", "clip")
+            assert [tuple(row[f] for f in fields) for row in result["updates"]] == [
+                tuple(row[f] for f in fields) for row in baseline["updates"]
+            ]
+            result["baseline"] = baseline
         result["checkpoint_layer"] = args.layer if args.checkpoint else None
         result["checkpoint_lane"] = args.checkpoint_lane
     text = json.dumps(result)

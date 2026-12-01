@@ -2,7 +2,7 @@
 """Time resident A3 uploads and readbacks with registered host buffers."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import json
 from pathlib import Path
 from statistics import median
@@ -109,6 +109,54 @@ def measure_sampled(worker, ranks, named, warmup, rounds):
             cases.append(dict(rows=rows, owners=owners, bytes_per_owner=destinations["registered"].nbytes,
                               byte_exact=True, median_us={mode: median(times[mode]) for mode in times},
                               samples_us=times))
+    return cases
+
+
+def measure_parallel_sampled(worker, ranks, named, warmup, rounds):
+    values = torch.arange(named[0].numel(), dtype=torch.int32).reshape(named.shape[1:])
+    values[:, SAMPLED_FINITE_COLUMN] = 1
+    sources = [worker.alloc_tensor(values.shape, values.dtype, init=values + 500 * rank, worker_id=rank)
+               for rank in ranks]
+    lengths_by_case = ((1,), (1, 7), (7, 8), (8,) * len(ranks), (1, 7, 8, MAX_LOGIT_ROWS)[:len(ranks)])
+
+    def read(rank, destination):
+        worker.copy_from(destination.data_ptr(), sources[rank].data_ptr, destination.nbytes, worker_id=rank)
+
+    cases = []
+    with ThreadPoolExecutor(len(ranks)) as pool:
+        for lengths in dict.fromkeys(lengths_by_case):
+            counts = len(lengths)
+            times = {"serial": [], "parallel": []}
+            for step in range(warmup + rounds):
+                offset = step % (len(ranks) - counts + 1)
+                assignment = list(zip(ranks[offset:offset + counts], lengths, strict=True))
+                expected = [(values[:n] + 500 * rank).tolist() for rank, n in assignment]
+                order = tuple(times)
+                for mode in (order if step % 2 == 0 else order[::-1]):
+                    named.fill_(-1)
+                    mark = perf_counter_ns()
+                    if mode == "serial":
+                        results = []
+                        for rank, n in assignment:
+                            destination = named[0, :n]
+                            read(rank, destination)
+                            results.append(destination.tolist())
+                    else:
+                        copies = [(rank, named[rank, :n]) for rank, n in assignment]
+                        if len(copies) == 1:
+                            read(*copies[0])
+                        else:
+                            transfers = [pool.submit(read, *copy) for copy in copies]
+                            wait(transfers)
+                            for transfer in transfers:
+                                transfer.result()
+                        results = [dest.tolist() for _, dest in copies]
+                    elapsed = (perf_counter_ns() - mark) / 1000
+                    assert results == expected
+                    if step >= warmup:
+                        times[mode].append(elapsed)
+            cases.append(dict(rows_by_owner=lengths, owners=counts, byte_exact=True, samples_us=times,
+                              median_us={mode: median(samples) for mode, samples in times.items()}))
     return cases
 
 
@@ -273,6 +321,7 @@ def main():
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--registered-images", action="store_true")
     parser.add_argument("--sampled-readback", action="store_true")
+    parser.add_argument("--parallel-sampled-readback", action="store_true")
     parser.add_argument("--teacher-readback", action="store_true")
     parser.add_argument("--teacher-collection", action="store_true")
     parser.add_argument("--verify-upload", action="store_true")
@@ -285,7 +334,7 @@ def main():
     if count not in counts or len(set(args.devices)) != count or min(args.rounds, args.warmup) < 1:
         parser.error(f"Select {counts} distinct devices for this mode and positive sample counts")
     if sum((args.registered_images, args.sampled_readback, args.teacher_readback, args.teacher_collection,
-            args.verify_upload, args.capture_upload)) > 1:
+            args.verify_upload, args.capture_upload, args.parallel_sampled_readback)) > 1:
         parser.error("Choose one benchmark mode")
     torch.set_num_threads(1)
     ranks = tuple(range(count))
@@ -303,6 +352,9 @@ def main():
     if args.sampled_readback:
         sampled = torch.empty((MAX_LOGIT_ROWS, SAMPLED_IDS_PAD), dtype=torch.int32).share_memory_()
         registered.append(sampled)
+    if args.parallel_sampled_readback:
+        sliced = torch.empty((count, MAX_LOGIT_ROWS, SAMPLED_IDS_PAD), dtype=torch.int32).share_memory_()
+        registered.append(sliced)
     if teacher_mode:
         teacher = torch.empty((MAX_LOGIT_ROWS, FLASH.vocab_size), dtype=torch.float32).share_memory_()
         registered.append(teacher)
@@ -320,6 +372,9 @@ def main():
         elif args.sampled_readback:
             cases = measure_sampled(worker, ranks, sampled, args.warmup, args.rounds)
             scope = "host wall time for sequential D2H copies plus row materialization; no graph run"
+        elif args.parallel_sampled_readback:
+            cases = measure_parallel_sampled(worker, ranks, sliced, args.warmup, args.rounds)
+            scope = "host wall time for registered D2H copies plus row materialization on distinct owners; no graph run"
         elif args.capture_upload:
             with ThreadPoolExecutor(TP_SIZE) as pool:
                 for (block, context), (staging, capture) in capture_pairs.items():

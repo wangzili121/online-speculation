@@ -125,6 +125,7 @@ def check_host_staging(block, engram, embeddings, full, position, anchor, mask):
         engram=engram,
         rope_tables=(rope, -rope),
     )
+    draft._prepare_staging_constants()
     draft._stage("benchmark", position, [0], anchor, block // 2)
     for fields in draft.inputs.fields[1:]:
         assert torch.equal(fields["draft_embeddings"], embeddings)
