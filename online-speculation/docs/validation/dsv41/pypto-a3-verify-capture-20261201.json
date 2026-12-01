@@ -1125,7 +1125,7 @@
       "last_layers": 4,
       "passed": true
     },
-    "two_row_panel_on_device": {}
+    "two_row_panel_on_device": {"measured": false, "host": "167", "checked_physical_devices": [2, 3], "device_init_error": 507899}
   },
   "host_contracts": {
     "lib": 23,
