@@ -85,5 +85,12 @@
   },
   "available_device_blocker": "111 SSH timeout; 167 and 61 had no idle NPU at the time of inspection",
   "device_latency_measured": false,
-  "end_to_end_ep16_measured": false
+  "end_to_end_ep16_measured": false,
+  "device_attempt": {
+    "host": "61",
+    "readback_benchmark_compiled": true,
+    "worker_ready": false,
+    "init_code": 507899,
+    "paired_adam_launch": "idle device no longer available"
+  }
 }
