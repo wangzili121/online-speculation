@@ -37,6 +37,14 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 短前缀共享与固定 Serving 矩阵
+
+工作流对照 infra-playground 996a3a0 和 serving-blueprint 5d28dc7。短前缀重复的 FP4 解包和 BF16 写回随 K 增长。单个 DP 内一个 Draft 请求共享同一页表和历史长度，短 C1A/C2A 选择相同，因此各 query 共享已解包 bank。Attention 数学、在线反向保存的索引和长前缀路径维持原契约。Verify 用扩展视图直接填驻留上传镜像，省掉一次 FP32 mHC 多路复制。[原始样本与 PMU](validation/dsv41/pypto-a3-shared-fp4-verify-20261201.json)
+
+无 vLLM 对照的算子，以生产 PyPTO 入口和相同精度做 A/B。按同设备和相同 shape 计算有效工作与流量下界，再用 PMU 区分 Vector、Cube、MTE 和同步。80% 仅作相同占比口径下的调查线索。遇到离散搬运时，核对生成代码、burst 和等待证据再决定是否需要 primitive 或编译器适配。设备诊断及干净计时分开采集。[FlashMLA 稀疏 Attention 实战](https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md)
+
+固定 Serving 矩阵保存 TTFT、ITL、吞吐、失败、逐 token 和实际冻结阶段 batch 直方图。HTTP 并发与 max-num-seqs 分开。当前 AR 和在线服务最多一条活跃序列，冻结模式支持最多四条。对应的性能边界和采样证据见[性能表](ORTHRUS_DSV41_PERFORMANCE_REPORT.md)。
+
 ## 2026-11-29 共享专家反向、短 Indexer 和 Verify 上传
 
 - 共享专家 VJP 在两个梯度 Matmul 前一次性缩放输入，SwiGLU VJP 直接产出缩放后的 BF16 梯度。使用第 36/39 层 W8A8 权重，在容量 16/32 上与原版逐字节对照。另单卡直接比较 K tile 128/256，逐组见性能表。

@@ -25,6 +25,34 @@ For the study scripts inside the image, pass
 `--serving-root /opt/orthrus-a3/DeepSeek-V4.1-Flash-A3`. The scripts are under
 `/opt/orthrus-a3/study/online-speculation/scripts`.
 
+## Fixed-length Serving benchmark
+
+Run the client against an already warmed server with the same checkpoint,
+context limit, chunk size and topology for each comparison.
+
+```bash
+python3 /opt/orthrus-a3/study/online-speculation/scripts/benchmark_dsv41_a3_serving.py \
+  --url http://127.0.0.1:8000 \
+  --input-ids /opt/orthrus-a3/pypto-lib/models/deepseek_v4_1_flash_a3/input_ids.json \
+  --contexts 64 256 480 --concurrencies 1 4 --output-tokens 16 \
+  --output /results/baseline.json
+```
+
+Run the same matrix with `--output /results/candidate.json --against
+/results/baseline.json` on the candidate server. The client saves request
+samples, TTFT, TPOT, ITL, throughput, failures and exact token comparisons.
+Run one server at a time when both configurations need the same devices.
+Repeat with a larger server context limit and matching prompt lengths to
+exercise scored histories. For example, use contexts 1024 and 4096 with a
+limit of at least 4112 for the 16-token output.
+
+HTTP concurrency includes requests waiting for a slot. With a frozen head,
+set `--online-last-layers 0 --max-num-seqs 4` on the server to allow four
+active sequences. The report includes each phase's observed batch sizes.
+AR and online runs admit one active sequence. Use isolated load, start
+each online run from the same head and schedule, and save profiling
+separately from these latency samples.
+
 ## Update the snapshots
 
 Run this after advancing the corresponding Lib and Serving commits:

@@ -6,8 +6,8 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `c621c4bdb9857447188867669b12ae73a0b03ddc` |
-| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `9fd90b90159c4b3306dd6be742ac6e09ff0e0eb3` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `2cfe1c5c0522a0b68f4a10a9128fab17da266aa2` |
+| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `cbc19d7d9ea7a5d64ce5fa52fda5f46c5af9bd73` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
 Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_ROOT` 加载对应模型包，并处理请求和流式输出。本仓维护效果实验、数据集和报告。更新 Lib 或 Serving 时，在这里更新配套提交和受影响的验证命令。
@@ -116,6 +116,7 @@ K16 的 embedding 和 Engram 两个输入字段为每 rank 140 KiB，之前为 1
 - 单卡 910B3 使用 W8A8 checkpoint 第 2 层验证 C2A。K8/K16 的全部有效前缀、跨逻辑页和非连续物理页共 29 组，检查保留的环形状态、FP4 数据、scale 和后续输出，结果逐位一致。单层首拒绝对照的中位数由 35.31 ms 降到 16.66 ms。[原始数据](validation/dsv41/pypto-a3-prefix-c2a.json)
 - 单卡修改已提交前缀之外的数百个物理缓存行，Draft 的 SWA 输出及 C1A/C2A Indexer 的 Top-K 结果逐位一致。[原始数据](validation/dsv41/pypto-a3-prefix-cache-visibility.json)
 - Lib 23f45c5 的驻留 Draft SWA 直接读取已解包滑窗。K8/K16/K32 的 12 组修改尾部和配对实卡验证通过，输出与 LSE 零容差逐元素一致。DP4/TP4/EP16 的 K8 冻结和 K16 last-1 Draft 整图重新编译通过，上下文容量 512，每 DP 两个 slot。该提交的 EP16 整模吞吐待实机测量。[原始数据](validation/dsv41/pypto-a3-attention-optimization-20261129.json)
+- 短 FP4 共享 bank 和 Verify host staging 各有配对记录。EP16 Draft 图编译覆盖容量 512 和 8192。[原始样本与 PMU](validation/dsv41/pypto-a3-shared-fp4-verify-20261201.json)
 - 共享专家 VJP、短 Indexer 和 Verify 上传池有实机配对数据。另过 TP2 FFN 反向数值对照、EP16 图编译和 31 个宿主契约及流式用例。[本轮样本](validation/dsv41/pypto-a3-index-shared-pool-20261129.json)
 - 本轮的短 Indexer、Draft 输入准备和 C2A 局部回归通过。容量 512 的 K8 冻结和容量 512/8192 的 K16 last-1 Draft 通过 EP16 编译，K16 last-4 在线图通过 EP16 编译及宿主注册。[本轮原始数据](validation/dsv41/pypto-a3-pipeline-sweep-20261129.json)
 - 短 C1A/C2A Indexer 的 FP4 历史读取按完整 16 行 tile 搬运。K8/K16/K32 的配对输出和 LSE 逐字节一致。EP16 重编译验证覆盖上下文 512 和 8192，含 K16 last-1。详见 [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json)。

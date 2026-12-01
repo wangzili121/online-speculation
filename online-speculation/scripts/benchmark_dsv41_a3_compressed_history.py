@@ -21,10 +21,9 @@ from pypto.backend import BackendType
 from pypto.runtime import ChipWorker, ExecutionMode, RunConfig
 
 
-def make_attention(block, pages, baseline=None, *, ordered_prefix=False):
+def make_attention(block, pages, baseline=None, *, ordered_prefix=False, shared_prefix=False):
     if baseline is None:
-        options = {"ordered_prefix": True} if ordered_prefix else {}
-        gather = make_packed_selection_gather(pages, block, **options)
+        gather = make_packed_selection_gather(pages, block, ordered_prefix=ordered_prefix, shared_prefix=shared_prefix)
     else:
         entry = pl.jit.inline(auto_scope=False)(
             baseline("fp4", pages, block * TOPK, queries=block)._func,
@@ -37,9 +36,10 @@ def make_attention(block, pages, baseline=None, *, ordered_prefix=False):
             return entry(codes, scales, plan, lengths, lookup, bank)
 
     sparse = pl.jit.inline(auto_scope=False)(
-        make_sparse_attention(block_size=block, gathered_selection=True)._func,
+        make_sparse_attention(block_size=block, gathered_selection=True, shared_prefix=shared_prefix)._func,
     )
     qrows = block * HEAD_TILE
+    bank_rows = TOPK if shared_prefix else block * TOPK
 
     @pl.jit
     def forward(
@@ -50,7 +50,7 @@ def make_attention(block, pages, baseline=None, *, ordered_prefix=False):
         bias: pl.Tensor[[block, TOPK], pl.FP32], q: pl.Tensor[[qrows, HEAD_DIM], pl.BF16],
         zeros: pl.Tensor[[TILE, HEAD_DIM], pl.BF16],
         local_context: pl.Tensor[[qrows, HEAD_DIM], pl.FP32], local_lse: pl.Tensor[[qrows, 1], pl.FP32],
-        bank: pl.InOut[pl.Tensor[[block * TOPK, HEAD_DIM], pl.BF16]],
+        bank: pl.InOut[pl.Tensor[[bank_rows, HEAD_DIM], pl.BF16]],
         output: pl.Out[pl.Tensor[[qrows, HEAD_DIM], pl.FP32]],
         lse: pl.Out[pl.Tensor[[qrows, 1], pl.FP32]],
     ):
@@ -84,7 +84,7 @@ def measure(args, prior):
     rng = torch.Generator().manual_seed(624915)
     pages, block = 8, args.block
     cfg = RunConfig(backend_type=BackendType.Ascend910, execution_mode=ExecutionMode.ONBOARD,
-                    device_id=args.device)
+                    device_id=args.device, enable_pmu=args.enable_pmu)
     cache = torch.randn((pages, PAGE_ROWS, 1, HEAD_DIM), generator=rng).mul_(.2)
     codes, scales = quantize_mxfp4_cache(cache, 16, "bf16")
     decoded = dequantize_mxfp4_cache(codes, scales, 16, "bf16").bfloat16().reshape(-1, HEAD_DIM)
@@ -103,10 +103,12 @@ def measure(args, prior):
     zeros = torch.zeros((TILE, HEAD_DIM), dtype=torch.bfloat16)
     inputs = (codes.view(torch.uint8), scales, packed_history_lookup("fp4"), ids, lengths, bias, q,
               zeros, local_context, local_lse)
-    kernels = {name: make_attention(block, pages, factory, ordered_prefix=args.ordered_prefix).compile(
-        *inputs, bank, out, lse, config=cfg,
-    )
-               for name, factory in (("baseline", prior), ("current", None))}
+    banks = {"baseline": bank, "current": bank[:TOPK].clone() if args.shared_prefix else bank}
+    kernels = {}
+    for name, factory in (("baseline", prior), ("current", None)):
+        entry = make_attention(block, pages, factory, ordered_prefix=args.ordered_prefix or args.shared_prefix,
+                               shared_prefix=args.shared_prefix and name == "current")
+        kernels[name] = entry.compile(*inputs, banks[name], out, lse, config=cfg)
     cases = []
     with ChipWorker(cfg) as worker:
         def upload(value):
@@ -121,7 +123,7 @@ def measure(args, prior):
             return host
 
         device_inputs = [upload(value) for value in inputs]
-        scratch = {name: upload(bank) for name in kernels}
+        scratch = {name: upload(value) for name, value in banks.items()}
         result = tuple(upload(value) for value in (out, lse))
         mixed = (0, 1, 127, 128, 129, 256, 385, 511)
         distributions = [("scattered", counts) for counts in ((0,), (1,), (73,), mixed, (512,))]
@@ -129,7 +131,10 @@ def measure(args, prior):
             distributions.extend(("paged_contiguous", counts) for counts in ((73,), (128,), (512,)))
         if args.ordered_prefix:
             distributions = [("paged_contiguous", counts) for counts in ((0,), (1,), (73,), mixed, (512,))]
-        keeps_padding = args.dense_tiles or args.ordered_prefix
+        if args.shared_prefix:
+            counts = (0, 1, 31, 127, 128, 129, 257, 512) if args.prefix_rows is None else (args.prefix_rows,)
+            distributions = [("paged_contiguous", (count,)) for count in counts]
+        keeps_padding = args.dense_tiles or args.ordered_prefix or args.shared_prefix
         physical = torch.tensor([3, 0, 6, 2, 1, 7, 4, 5]).unsqueeze(1) * PAGE_ROWS + torch.arange(PAGE_ROWS)
         for layout, counts in distributions:
             lengths.copy_(torch.tensor([counts[row % len(counts)] for row in range(block)], dtype=torch.int32))
@@ -141,8 +146,8 @@ def measure(args, prior):
             bias.copy_(torch.where(ids >= 0, 0., -1e30))
             for host, dev in zip((ids, lengths, bias), device_inputs[3:6], strict=True):
                 copy(host, dev)
-            for dev in scratch.values():
-                copy(bank, dev)
+            for name, dev in scratch.items():
+                copy(banks[name], dev)
 
             values = decoded[ids.clamp_min(0).long()].double()
             compressed_scores = (query.double() @ values.transpose(1, 2)) * HEAD_DIM ** -.5 + bias[:, None, :]
@@ -169,7 +174,9 @@ def measure(args, prior):
             current = observed["current"]
             for got, want in zip(current, expected, strict=True):
                 torch.testing.assert_close(got, want, atol=1e-5, rtol=1.3e-6)
-            old_bank, new_bank = (read(scratch[name]).reshape(block, TOPK, HEAD_DIM) for name in kernels)
+            old_bank, new_bank = (read(scratch[name]).reshape(-1, TOPK, HEAD_DIM) for name in kernels)
+            if args.shared_prefix:
+                new_bank = new_bank.expand_as(old_bank)
             for token, live in enumerate(lengths.tolist()):
                 stop = TOPK if keeps_padding else (live + TILE - 1) // TILE * TILE
                 assert torch.equal(old_bank[token, :stop], new_bank[token, :stop])
@@ -180,6 +187,7 @@ def measure(args, prior):
             ) * HEAD_DIM * bank.element_size()
             cases.append(dict(block=block, layout=layout, lengths=lengths.tolist(), byte_exact=True,
                               dead_rows_untouched=not keeps_padding, skipped_zero_bytes=skipped,
+                              scratch_bytes={name: value.nbytes for name, value in banks.items()},
                               max_abs=[float((a - b).abs().max()) for a, b in zip(current, expected, strict=True)],
                               samples_us=samples, median_us={name: median(v) for name, v in samples.items()}))
     if args.trace_log:
@@ -191,26 +199,36 @@ def measure(args, prior):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--baseline", type=Path, required=True)
+    p.add_argument("--baseline", type=Path)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--trace-log", type=Path)
     p.add_argument("--device", type=int, default=0)
     layout = p.add_mutually_exclusive_group()
     layout.add_argument("--dense-tiles", action="store_true", help="Compare detected contiguous loads on both layouts")
     layout.add_argument("--ordered-prefix", action="store_true", help="Compare the short Indexer contract using paged prefixes")
+    layout.add_argument("--shared-prefix", action="store_true", help="Compare per-query and shared ordered FP4 banks")
     p.add_argument("--block", choices=(8, 16, 32), type=int, required=True)
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--rounds", type=int, default=60)
+    p.add_argument("--prefix-rows", type=int, help="Isolate a single shared prefix for profiling")
+    p.add_argument("--enable-pmu", type=int, choices=(0, 2), default=0)
     args = p.parse_args()
     if args.warmup < 1 or args.rounds < 1:
         p.error("Warmup and timed rounds must be positive")
-    name = "models.deepseek_v4_1_flash_a3.orthrus_draft._history_baseline"
-    spec = spec_from_file_location(name, args.baseline)
-    baseline = module_from_spec(spec)
-    sys.modules[name] = baseline
-    spec.loader.exec_module(baseline)
+    if bool(args.baseline) == args.shared_prefix:
+        p.error("Use --shared-prefix or supply --baseline for a historical comparison")
+    if args.prefix_rows is not None and (not args.shared_prefix or not 0 <= args.prefix_rows <= TOPK):
+        p.error("--prefix-rows requires --shared-prefix and a length in 0..512")
+    prior = None
+    if args.baseline:
+        name = "models.deepseek_v4_1_flash_a3.orthrus_draft._history_baseline"
+        spec = spec_from_file_location(name, args.baseline)
+        baseline = module_from_spec(spec)
+        sys.modules[name] = baseline
+        spec.loader.exec_module(baseline)
+        prior = baseline.make_packed_history_gather
     torch.set_num_threads(2)
-    report = measure(args, baseline.make_packed_history_gather)
+    report = measure(args, prior)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(dict(passed=True, block=args.block, cases=len(report["cases"]))), flush=True)
 

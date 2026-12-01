@@ -48,6 +48,7 @@ class SpeculativeSession:
         self.warmup_updates = warmup_updates
         self.rounds = 0
         self.last_wave_seconds = {}
+        self.frozen_batch_counts = {phase: Counter() for phase in ("prefill", "draft", "verify", "decode")}
 
     def _candidate_count(self, position, remaining):
         geometry = self.draft.geometry
@@ -82,6 +83,7 @@ class SpeculativeSession:
                     "prefill", [(r.handle, r.prompt[r.offset:r.offset + self.chunk_size]) for r in prefills],
                     greedy_ids=True,
                 )
+                self.frozen_batch_counts["prefill"][len(prefills)] += 1
                 for r in prefills:
                     r.offset = min(r.offset + self.chunk_size, len(r.prompt))
                     if r.offset == len(r.prompt):
@@ -99,6 +101,7 @@ class SpeculativeSession:
                 if queries:
                     start = perf_counter()
                     proposals = self.draft.propose_batch(self.target, queries)
+                    self.frozen_batch_counts["draft"][len(queries)] += 1
                     phases["draft"] = perf_counter() - start
                     phases.update(getattr(self.draft, "last_propose_seconds", {}))
             if proposals:
@@ -106,6 +109,7 @@ class SpeculativeSession:
                 replies = self.target.verify_batch(
                     [(r.handle, r.tokens[-1], proposals.get(r.handle, ())) for r in ready],
                 )
+                self.frozen_batch_counts["verify"][len(ready)] += 1
                 phases["verify_and_commit"] = perf_counter() - start
                 phases.update(getattr(self.target, "last_verify_seconds", {}))
                 for r in ready:
@@ -120,6 +124,7 @@ class SpeculativeSession:
                 ids = self.target.advance_batch(
                     "decode", [(r.handle, (r.tokens[-1],)) for r in ready], greedy_ids=True,
                 )
+                self.frozen_batch_counts["decode"][len(ready)] += 1
                 phases["decode"] = perf_counter() - start
                 for r in ready:
                     self._emit_frozen(r, (ids[r.handle],))

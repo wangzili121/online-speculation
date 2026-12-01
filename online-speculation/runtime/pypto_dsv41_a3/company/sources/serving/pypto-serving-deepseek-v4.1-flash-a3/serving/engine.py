@@ -186,7 +186,7 @@ class Engine:
             self._deliver(job, "done", result)
 
     def snapshot(self):
-        return {
+        metrics = {
             "status": "ready" if self.ready else "unavailable",
             "inflight_requests": len(self.jobs),
             "completed_requests": self.completed,
@@ -194,3 +194,7 @@ class Engine:
             "waiting_capacity": self.limit - self.max_active,
             "runtime": self.session.metadata,
         }
+        if self.max_active > 1:
+            counts = self.session.orthrus.frozen_batch_counts
+            metrics["frozen_batch_counts"] = {phase: dict(values) for phase, values in counts.items()}
+        return metrics
