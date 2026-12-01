@@ -105,11 +105,14 @@ def main():
     parser.add_argument("--a3-baseline", type=Path)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=1)
+    parser.add_argument("--trace-log", type=Path, help="Single-device paired trace redirected to this file")
     args = parser.parse_args()
     if min(args.rounds, args.warmup) < 1:
         parser.error("Require positive warmup and timed round counts")
     if not args.compile_only and args.checkpoint is None:
         parser.error("--checkpoint is required on device")
+    if args.trace_log and (not args.a3_baseline or "," in args.devices or args.compile_only):
+        parser.error("--trace-log needs a paired single-device execution")
 
     if args.a3_baseline:
         from importlib.util import module_from_spec, spec_from_file_location
@@ -132,7 +135,7 @@ def main():
     from pypto.runtime.distributed_runner import DistributedWorker
     from simpler_setup.log_config import configure_logging
 
-    configure_logging("warn")
+    configure_logging("info" if args.trace_log else "warn")
     torch.set_num_threads(4)
     devices, block = tuple(map(int, args.devices.split(","))), args.block
     world = len(devices)
@@ -249,7 +252,12 @@ def main():
             if args.a3_baseline:
                 samples = {name: values[args.warmup:] for name, values in times.items()}
                 cases[-1].update(samples_ms=samples, median_ms={name: median(v) for name, v in samples.items()})
-    print(json.dumps(dict(passed=True, layer=args.layer, block=block, world=world, tp=tp, local_fixture=local_fixture, cases=cases)))
+    if args.trace_log:
+        from benchmark_dsv41_a3_compressed_history import trace_device
+
+        trace_device(cases, args.trace_log, args.warmup, args.rounds, prior_invocations=1)
+    print(json.dumps(dict(passed=True, layer=args.layer, block=block, world=world, tp=tp, local_fixture=local_fixture,
+                          warmup=args.warmup, rounds=args.rounds, cases=cases)))
 
 
 if __name__ == "__main__":

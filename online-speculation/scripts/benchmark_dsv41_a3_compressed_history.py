@@ -68,7 +68,7 @@ def make_attention(block, pages, baseline=None, *, ordered_prefix=False, shared_
     return forward
 
 
-def trace_device(cases, path, warmup, rounds):
+def trace_device(cases, path, warmup, rounds, *, prior_invocations=0):
     pattern = re.compile(r"inv=(\d+).*name=chip.run.runner_run.device_wall ts=\d+ dur=(\d+) clk=dev")
     spans = {}
     with path.open(errors="replace") as lines:
@@ -77,12 +77,12 @@ def trace_device(cases, path, warmup, rounds):
                 assert int(match[1]) not in spans
                 spans[int(match[1])] = int(match[2]) / 1000
     steps = warmup + rounds
-    assert set(spans) == set(range(1, len(cases) * steps * 2 + 1))
+    assert set(spans) == set(range(1, prior_invocations + len(cases) * steps * 2 + 1))
     for index, case in enumerate(cases):
-        samples = {name: [] for name in case["samples_us"]}
+        samples = {name: [] for name in case.get("samples_us", case.get("samples_ms", {}))}
         order = tuple(samples)
         for step in range(warmup, steps):
-            first = (index * steps + step) * 2 + 1
+            first = prior_invocations + (index * steps + step) * 2 + 1
             for offset, name in enumerate(order if step % 2 == 0 else order[::-1]):
                 samples[name].append(spans[first + offset])
         case.update(device_samples_us=samples, device_median_us={name: median(v) for name, v in samples.items()})

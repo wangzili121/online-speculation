@@ -37,6 +37,10 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 教师反馈和 QKV
+
+Lib `45b130a`、`222e807` 与 Serving `45540d6`。在线教师直写独立注册缓冲，分次保留提交的行并从原缓冲上传，避免 clone 和 cat。QKV 反向采用四头分组并成组清零。正向尺寸调优以及八头反向候选实测后保持原选择。每个算子阶段使用相同输入和精度口径配对，保留失败与回退的形状。主模型与 Orthrus 的整模比较仍按相同请求、上下文和并发记录。[性能日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-在线教师反馈直接回读与-qkv-调优)
+
 ## 2026-12-01 Wo、FFN Post 与 Verify 输入准备
 
 Lib `0eb2d7a` 把 SWA 输出的转换与散写按 head 分组。K4/K8 使用四头，K16/K32 使用八头。FFN Post 的 K16 数据梯度和系数梯度共享一次调度，各任务仍可并行；K32 继续分开提交。Verify 复用页表槽位并消除多余的 Decode staging 复制。已保留不同 head 分组、三种 FFN 反向候选及按并发和容量展开的主机样本。

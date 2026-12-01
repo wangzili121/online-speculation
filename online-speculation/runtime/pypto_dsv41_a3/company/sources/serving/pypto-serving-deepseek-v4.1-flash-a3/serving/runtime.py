@@ -192,6 +192,7 @@ def open_session(settings, *, prepare_only=False):
     engram = HostEngram(checkpoint, tokenizer)
     memory = SimpleNamespace(phase="prepare", sample=lambda: None)
     graph_options = {}
+    teacher_buffer = None
     if extra_program_dirs:
         from models.deepseek_v4_1_flash_a3.orthrus_draft.resident import ResidentDraft, make_draft_input_images
 
@@ -201,6 +202,12 @@ def open_session(settings, *, prepare_only=False):
         # Allocate the shared mappings before the distributed worker starts.
         graph_options["inherited_host_tensors"] = [staging.images for staging in (inputs, capture)
                                                    if staging is not None]
+        if online_paths:
+            import torch
+
+            teacher_buffer = torch.empty((settings.teacher_rows, model.FLASH.vocab_size),
+                                         dtype=torch.float32).share_memory_()
+            graph_options["inherited_host_tensors"].append(teacher_buffer)
     with open_resident_graphs(
         options, list(settings.devices), weights, engram, memory, metadata,
         prefill_slab_rows=prefill["moe_slab_rows"], extra_program_dirs=extra_program_dirs,
@@ -225,5 +232,6 @@ def open_session(settings, *, prepare_only=False):
                 packed, draft, eos_id, settings.chunk_size, settings.verify_width,
                 learner=learner, update_every=settings.update_every, teacher_rows=settings.teacher_rows,
                 learning_rate=settings.learning_rate, warmup_updates=settings.warmup_updates,
+                teacher_buffer=teacher_buffer,
             )
         yield session

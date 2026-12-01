@@ -33,7 +33,7 @@ class FrozenRequest:
 
 class SpeculativeSession:
     def __init__(self, target, draft, eos_id, chunk_size, verify_width, *, learner=None,
-                 update_every=16, teacher_rows=7, learning_rate=1e-5, warmup_updates=8):
+                 update_every=16, teacher_rows=7, learning_rate=1e-5, warmup_updates=8, teacher_buffer=None):
         self.target = target
         self.draft = draft
         self.eos_id = eos_id
@@ -42,6 +42,7 @@ class SpeculativeSession:
         self.learner = learner
         self.update_every = update_every
         self.teacher_rows = teacher_rows
+        self.teacher_buffer = teacher_buffer
         self.learning_rate = learning_rate
         self.warmup_updates = warmup_updates
         self.rounds = 0
@@ -191,7 +192,7 @@ class SpeculativeSession:
                         from models.deepseek_v4_1_flash_a3.orthrus_draft.online.loss import PackedTeacherRows
 
                         candidates = self.draft.propose(self.target, handle, anchor, count, capture_rows=capture)
-                        feedback = PackedTeacherRows(self.draft.student)
+                        feedback = PackedTeacherRows(self.draft.student, buffer=self.teacher_buffer)
                     else:
                         candidates = self.draft.propose(self.target, handle, anchor, count)
                     phase_seconds["draft"] += perf_counter() - start
@@ -200,7 +201,7 @@ class SpeculativeSession:
                     start = perf_counter()
                     query = [(handle, anchor, candidates)]
                     if feedback is not None:
-                        teacher = {handle: feedback.remaining}
+                        teacher = {handle: feedback.destination()}
                         reply = self.target.verify_batch(query, teacher=teacher)[handle]
                         teacher = teacher[handle]
                     else:
@@ -219,7 +220,7 @@ class SpeculativeSession:
                         tokens = (rows[handle],)
                     else:
                         # Decode one row and read its teacher logits together with the device-selected token.
-                        limits = {handle: 1}
+                        limits = {handle: feedback.destination(1)}
                         reply = self.target.verify_batch([(handle, anchor, ())], teacher=limits)[handle]
                         tokens, teacher = reply.tokens, limits[handle]
                     phase_seconds["decode"] += perf_counter() - start

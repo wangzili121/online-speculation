@@ -183,6 +183,49 @@ def measure_teacher(worker, named, warmup, rounds):
     return cases
 
 
+def measure_teacher_collection(worker, scratch, bank, warmup, rounds):
+    from models.deepseek_v4_1_flash_a3.orthrus_draft.online.loss import PackedTeacherRows, _require_finite_host
+
+    values = torch.randn(scratch.shape, generator=torch.Generator().manual_seed(41129))
+    logits = worker.alloc_tensor(values.shape, values.dtype, init=values, worker_id=0)
+    graphs = SimpleNamespace(runtime=worker, ranks=(None, [{"logits": logits}]), host_io={"logits": scratch})
+    target = PackedSession(graphs, 1, 512, (128, 16))
+    output = worker.alloc_tensor(values.shape, values.dtype, worker_id=0)
+    cases = []
+    for counts, requested in (((1,), 1), ((7,), 7), ((1, 3, 3), 7), ((1,) * 7, 7), ((3, 2), 7), ((16,), 16)):
+        expected = torch.cat([values[index + 1:index + 1 + n] if n < 16 else values
+                              for index, n in enumerate(counts)])
+        times = {"registered_clone_cat": [], "direct": []}
+        for step in range(warmup + rounds):
+            modes = tuple(times)
+            for mode in modes if step % 2 == 0 else modes[::-1]:
+                feedback = PackedTeacherRows(SimpleNamespace(rows=requested, position=10),
+                                             buffer=bank if mode == "direct" else None)
+                started = perf_counter_ns()
+                position = 10
+                for index, count in enumerate(counts):
+                    dst = feedback.destination()
+                    chunk = target._read_logits(0, index + 1 if count < 16 else 0, count,
+                                                out=dst[:count] if mode == "direct" else None)
+                    feedback.append(position, chunk)
+                    position += count
+                teacher = feedback.logits(finished=True)
+                _require_finite_host(teacher)
+                worker.copy_to(output.data_ptr, teacher.data_ptr(), teacher.nbytes, worker_id=0)
+                elapsed = (perf_counter_ns() - started) / 1000
+                assert torch.equal(teacher.view(torch.uint8), expected.view(torch.uint8))
+                if mode == "direct":
+                    assert teacher.data_ptr() == bank.data_ptr()
+                if step >= warmup:
+                    times[mode].append(elapsed)
+        aligned = torch.empty_like(expected)
+        worker.copy_from(aligned.data_ptr(), output.data_ptr, aligned.nbytes, worker_id=0)
+        assert torch.equal(aligned.view(torch.uint8), expected.view(torch.uint8))
+        cases.append(dict(counts=counts, requested=requested, byte_exact=True, bytes_each_direction=expected.nbytes,
+                          median_us={name: median(values) for name, values in times.items()}, samples_us=times))
+    return cases
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--devices", required=True, type=lambda value: [int(x) for x in value.split(",")])
@@ -191,14 +234,17 @@ def main():
     parser.add_argument("--registered-images", action="store_true")
     parser.add_argument("--sampled-readback", action="store_true")
     parser.add_argument("--teacher-readback", action="store_true")
+    parser.add_argument("--teacher-collection", action="store_true")
     parser.add_argument("--verify-upload", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     count = len(args.devices)
-    counts = (1,) if args.teacher_readback else (2, TP_SIZE)
+    teacher_mode = args.teacher_readback or args.teacher_collection
+    counts = (1,) if teacher_mode else (2, TP_SIZE)
     if count not in counts or len(set(args.devices)) != count or min(args.rounds, args.warmup) < 1:
         parser.error("Provide one teacher device or two/four distinct staging devices and positive sample counts")
-    if sum((args.registered_images, args.sampled_readback, args.teacher_readback, args.verify_upload)) > 1:
+    if sum((args.registered_images, args.sampled_readback, args.teacher_readback, args.teacher_collection,
+            args.verify_upload)) > 1:
         parser.error("Choose one benchmark mode")
     torch.set_num_threads(1)
     ranks = tuple(range(count))
@@ -213,12 +259,18 @@ def main():
     if args.sampled_readback:
         sampled = torch.empty((MAX_LOGIT_ROWS, SAMPLED_IDS_PAD), dtype=torch.int32).share_memory_()
         registered.append(sampled)
-    if args.teacher_readback:
+    if teacher_mode:
         teacher = torch.empty((MAX_LOGIT_ROWS, FLASH.vocab_size), dtype=torch.float32).share_memory_()
         registered.append(teacher)
+    if args.teacher_collection:
+        bank = torch.empty_like(teacher).share_memory_()
+        registered.append(bank)
     cases = []
     with DistributedWorker([compiled], config, persistent=True, inherited_host_tensors=registered) as worker:
-        if args.teacher_readback:
+        if args.teacher_collection:
+            cases = measure_teacher_collection(worker, teacher, bank, args.warmup, args.rounds)
+            scope = "committed teacher D2H, retention, finite check and H2D; excludes graphs"
+        elif args.teacher_readback:
             cases = measure_teacher(worker, teacher, args.warmup, args.rounds)
             scope = "host wall time for D2H plus ownership of retained full-vocabulary FP32 chunks"
         elif args.sampled_readback:
@@ -238,7 +290,7 @@ def main():
     report = dict(passed=True, runtime="L3", devices=args.devices, model_tp=TP_SIZE,
                   rounds=args.rounds, warmup=args.warmup, cases=cases,
                   scope=scope)
-    if args.teacher_readback:
+    if teacher_mode:
         report.update(dtype=str(teacher.dtype), source_shape=list(teacher.shape), seed=41129)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps([{k: v for k, v in case.items() if k != "samples_us"} for case in cases]), flush=True)
