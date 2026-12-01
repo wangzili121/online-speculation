@@ -13,12 +13,12 @@ from types import SimpleNamespace
 from validate_dsv41_pypto_packed_wo import reference_output
 
 
-def make_capture(block, world, model, tp, resident_a3):
+def make_capture(block, world, model, tp, resident_a3, *, projection=None, head_major=None):
     import pypto.language as pl
     import pypto.language.distributed as pld
     if resident_a3:
         from models.deepseek_v4_1_flash_a3.orthrus_draft.projections import make_packed_draft_output_tape
-        capture = make_packed_draft_output_tape(block, 2)
+        capture = (projection or make_packed_draft_output_tape)(block, 2)
     else:
         from blockspec.pypto_dsv41_draft import make_packed_draft_output, make_packed_draft_output_tape
         capture = make_packed_draft_output_tape(block, 2)
@@ -32,7 +32,7 @@ def make_capture(block, world, model, tp, resident_a3):
     a_shape = (groups, width // groups, model.o_lora_rank)
     b_shape = (middle, hidden)
     phase = (block, model.qk_rope_head_dim // 2)
-    head_major = int(block == 16)
+    head_major = int(block == 16) if head_major is None else head_major
 
     @pl.jit
     def forward(

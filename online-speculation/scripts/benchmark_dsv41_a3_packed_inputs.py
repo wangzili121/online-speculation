@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Pair the packed Verify and Prefill metadata assembly on identical request groups."""
+
+import argparse
+from importlib.util import module_from_spec, spec_from_file_location
+import json
+from pathlib import Path
+from statistics import median
+from time import perf_counter_ns
+from types import SimpleNamespace
+
+import torch
+from models.deepseek_v4_1_flash_a3 import config as C
+from models.deepseek_v4_1_flash_a3.host import prepare_prefill_inputs
+from models.deepseek_v4_1_flash_a3.packed import PackedSession
+
+
+def measure(args):
+    spec = spec_from_file_location("models.deepseek_v4_1_flash_a3._packed_prior", args.baseline)
+    prior = module_from_spec(spec)
+    spec.loader.exec_module(prior)
+    factories = {"baseline": prior.PackedSession, "candidate": PackedSession}
+    hidden = C.FLASH.hidden_size
+    inputs = []
+    for context in (512, 8192, 16384):
+        template = prepare_prefill_inputs(torch.empty(0, hidden, dtype=torch.bfloat16), 16,
+                                          max_seq_len=context, request_slots=2)
+        table = torch.zeros(4, 32)
+        graphs = SimpleNamespace(
+            host_io=dict(idle_inputs=(template, template)), rope_tables=(table, table),
+            weights=SimpleNamespace(lookup_rows=lambda ids: ids[:, None].expand(-1, hidden).to(torch.bfloat16)),
+            engram=SimpleNamespace(lookup=lambda ids, n, offset, **kw:
+                                   torch.tensor(ids, dtype=torch.bfloat16)[None, :, None].expand(
+                                       2, n, template["engram_lookup"].shape[-1])),
+        )
+        for phase, owners, rows in (("prefill", 1, (7, 1)), ("verify", 1, (4,)), ("verify", 1, (8,)),
+                                     ("verify", 2, (8, 1)), ("verify", 4, (16,))):
+            sessions = {name: factory(graphs, 2, context, (16, 16)) for name, factory in factories.items()}
+            index = int(phase == "verify")
+            if not index:
+                # Stage the short final chunk of a larger prompt for one request and
+                # the first chunk of a longer prompt for the other.
+                committed = (C.BLOCK_SIZE - 2, 0)
+            else:
+                committed = (min(C.BLOCK_SIZE - 2, context - 32), context - 32)
+            groups = {}
+            for name, session in sessions.items():
+                requests = []
+                for owner in range(owners):
+                    for slot, width in enumerate(rows):
+                        start = committed[slot] if owners == 1 else context - 18 - owner
+                        end = start + width
+                        handle = session.admit(f"{owner}/{slot}", owner,
+                                               start if index else end + (3 if slot else 0))
+                        record = session._lookup(handle)
+                        record.committed = start
+                        base = slot * session._pages_per_slot
+                        record.pages = list(range(base, base + (start + C.BLOCK_SIZE - 1) // C.BLOCK_SIZE))
+                        requests.append((handle, tuple(range(1 + owner, width + 1 + owner))))
+                groups[name] = session._group_queries(index, requests, verify=bool(index))[1][:owners]
+            timings = {name: [] for name in sessions}
+            order = tuple(sessions)
+            for step in range(args.warmup + args.rounds):
+                output = {}
+                for name in order if step % 2 == 0 else order[::-1]:
+                    session = sessions[name]
+                    start = perf_counter_ns()
+                    output[name] = [session._inputs(group, index, 16, sample_all=bool(index)) for group in groups[name]]
+                    elapsed = (perf_counter_ns() - start) / 1000
+                    if step >= args.warmup:
+                        timings[name].append(elapsed)
+                for a, b in zip(output["baseline"], output["candidate"], strict=True):
+                    values_a, sampled_a, count_a = a
+                    values_b, sampled_b, count_b = b
+                    assert count_a == count_b and values_a.keys() == values_b.keys()
+                    assert [(h.request_id, row) for h, row in sampled_a] == [(h.request_id, row) for h, row in sampled_b]
+                    for key, value in values_a.items():
+                        if isinstance(value, torch.Tensor):
+                            other = values_b[key]
+                            assert value.shape == other.shape and value.dtype == other.dtype
+                            assert torch.equal(value.contiguous().view(torch.uint8),
+                                               other.contiguous().view(torch.uint8)), key
+            inputs.append(dict(context_capacity=context, phase=phase, owners=owners, rows_per_owner=rows,
+                               byte_exact=True, median_us={name: median(v) for name, v in timings.items()},
+                               samples_us=timings))
+    return dict(passed=True, scope="actual packed input assembly with deterministic embedding and Engram lookups",
+                torch=torch.__version__, threads=1, warmup=args.warmup, rounds=args.rounds, cases=inputs)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--rounds", default=90, type=int)
+    parser.add_argument("--warmup", default=10, type=int)
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    report = measure(args)
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(dict(passed=True, cases=len(report["cases"]))))
+
+
+if __name__ == "__main__":
+    main()

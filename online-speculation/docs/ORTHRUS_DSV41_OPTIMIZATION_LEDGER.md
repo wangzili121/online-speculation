@@ -37,6 +37,12 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 Wo、FFN Post 与 Verify 输入准备
+
+Lib `0eb2d7a` 把 SWA 输出的转换与散写按 head 分组。K4/K8 使用四头，K16/K32 使用八头。FFN Post 的 K16 数据梯度和系数梯度共享一次调度，各任务仍可并行；K32 继续分开提交。Verify 复用页表槽位并消除多余的 Decode staging 复制。已保留不同 head 分组、三种 FFN 反向候选及按并发和容量展开的主机样本。
+
+在相同工具链、模型及单卡设备上，用 `benchmark_dsv41_a3_wo_ffn_post.py` 的 `wo` 或 `ffn` 子命令复测。`--baseline` 分别指向旧版 `projections.py` 或 `ffn_tape.py`，`--block` 指定 K，`--trace-log` 与标准输出重定向到同一文件。`wo` 同时传 W8A8 `--checkpoint`。主机用 `benchmark_dsv41_a3_packed_inputs.py --baseline /path/to/old/packed.py --output /path/to/report.json` 复测。配置、配对结果与分项证据见 [当轮日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-swa-输出投影ffn-post-反向与-verify-输入准备)。
+
 ## 2026-12-01 压缩前缀调度和归一化反向融合
 
 Lib `45f4c3b` 与 Serving `008c35b`。K4 有序共享前缀采用分段优先调度，缩短设备短前缀路径。宽块动态调度与双路径候选在满 512 行存在回退，继续使用已有实现。融合最终 RMSNorm 和 mHC 反向，同时复用到 last-4 两层之间的输入反向。Verify 回读的主机解包保留有限性检查，在线反馈回退调用设备 greedy。配对耗时、拒绝的候选、完整样本与精度结果见 [当轮日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-压缩历史调度归一化反向与-verify-回读)。
