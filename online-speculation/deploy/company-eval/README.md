@@ -1,0 +1,89 @@
+# Qwen3.8-27B Orthrus 内网评测
+
+在 Ascend A2 ARM64 上，从公网 CANN 镜像构建固定 PyPTO 运行时，加载内部离线 draft checkpoint，并用同一对卡测试 AR、固定离线头、全程在线更新和更新后固定头。
+
+## 开始前
+
+- 宿主机有匹配 CANN 9.1.1 的 Ascend 驱动、Docker 和注册的 Ascend Docker Runtime，并有 Bash、Git、curl、Python 3.10+。脚本需要获分配的两张卡。宿主的驱动、Docker 和其他任务由管理员维护。
+- 用 `HEAD_PT` 指定离线权重。脚本读取同目录下同名的 `.meta.json`，也支持 checkpoint 中的内嵌元数据。元数据包含实际基模 config 与索引 SHA256、训练块宽度、mask token ID 和 GDN 策略。两处都缺失时，向训练方核实后填写 `head-meta.example.json` 模板。
+- 默认目录 `work/` 下包括完整 BF16 基模、镜像构建输入和转换后的头。基模约 57 GiB，完整 draft TP2 两个分片合计约 14 GiB，可另设 `MODEL_ROOT` 和 `WORK_ROOT`。开启每数据集的更新头导出时再给每份保留约 14 GiB。
+- 公司节点需要访问 Quay、GitHub、PyPI、Hugging Face 和数据源，或使用公司允许的镜像。运行时 JIT 依赖所选 PyPTO 提交与 CANN 组合。
+
+## 一键执行
+
+```bash
+git clone --single-branch -b feature/qwen38-company-eval \
+  https://github.com/wangzili121/online-speculation.git qwen38-eval-code
+cd qwen38-eval-code/online-speculation/deploy/company-eval
+
+export WORK_ROOT=/path/on/data-disk/qwen38-orthrus-eval
+export HEAD_PT=/path/to/checkpoint/draft.pt
+export RUN_DIR=/path/to/results/draft-eval
+export NPU_DEVICES=4,5
+
+bash run.sh all
+```
+
+基模、构建缓存和转换头默认写到 `WORK_ROOT`。如果 home 分区不足，把 `WORK_ROOT` 指到数据盘。每次新实验使用新的 `RUN_DIR`。
+
+`all` 先拉官方 CANN 9.1.1 的 910B ARM64 开发镜像，固定 digest 见 `runtime.sh`。然后按固定提交下载和构建 PyPTO、Simpler、PTO-ISA，对 PTOAS 0.65 wheel 验 SHA256。构建评测镜像后，下载固定版本基模和四套数据，转换离线头，跑短流，通过后启动完整评测。构建日志在 `$WORK_ROOT/runtime-build.log`，参与对照的镜像 ID 与源码版本写进各组结果。
+
+公司机器要能通过 GitHub 账号凭据读取 Qwen fork。`bash run.sh sources` 可先验证源码获取。Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `0ac0c7d9bbdeddf9d8ec1092ea2baf317d9d8ba2`。在线学习器使用本仓固定提交 `de259034fbdfe379b89f9f0c57cade862f140a87`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向镜像仓。两份源码都按实际通过双卡试跑的提交固定。较新的固定头 PR 分支只做推理，四组实验需要完整在线分支。
+
+### 单独构建镜像
+
+在 Linux ARM64 上进入 `online-speculation/deploy/company-eval` 目录执行。构建阶段可以在未分配 NPU 时完成。
+
+```bash
+docker pull quay.io/ascend/cann@sha256:f77ce64755ff02014513dfacb7a51f9e6b4850400fea097c911b4ed67c96e9cd
+bash runtime.sh
+bash run.sh build
+docker image inspect orthrus-qwen38-company:0ac0c7d --format '{{.Id}}'
+```
+
+`runtime.sh` 下载和编译固定的 PyPTO 工具链，生成 `orthrus-qwen38-runtime:cann911-9875278`。`run.sh build` 在这个镜像上加进 serving、learner 和评测代码。接着用 `bash run.sh model` 下载基模，用 `bash run.sh download` 下载数据。执行 `run.sh prepare` 等价于把这些准备步骤一起跑。遇到 GitHub HTTPS 路由问题时，也可设 `LEARNER_URL=git@github.com:wangzili121/online-speculation.git`。
+
+```bash
+# 也可以逐阶段执行
+bash run.sh prepare
+bash run.sh inspect-head
+bash run.sh convert
+bash run.sh smoke
+bash run.sh full
+
+# 可选子集或采样设置
+DATASETS="bird cfbench" bash run.sh full --temperature 1
+```
+
+`inspect-head` 仅读取张量名、shape 和 dtype。转换支持包含完整 64 层、未做 TP 切分的 draft state dict，可识别常见的 `draft_state_dict` 和 `state_dict` 包装及明确标注的 draft 参数名。用 `weights_only=True` 读取，逐张量检查 shape、dtype 和有限值，再按 Qwen TP 规则切成两个分片。未知 key 布局、缺层、LoRA 或优化器才有的 checkpoint 需要训练方导出标准 state dict。已有原生 TP2 `manifest.json` 目录可直接设 `HEAD_ROOT`。
+
+基模需保留 `.cache/huggingface/download/config.json.metadata`，供模型代码验证 HF revision。公开数据保留固定版本及哈希。
+
+## 数据和四组对照
+
+| 数据 | 请求流 | 独立留出 |
+| --- | --- | --- |
+| BIRD SQLite Mini-Dev | 官方题面与 evidence，加同一份紧凑数据库 DDL，按数据库分段 | 不同题目，同类数据库可以重复 |
+| CFBench | 中文约束遵循，取 ToB 来源，按领域分段 | 另一批问题 |
+| GSM8K | 官方 train | 官方 test |
+| SPoC | 官方 train，伪代码转 C++ | 官方 problem-disjoint test |
+
+默认每个数据集 128 个流请求、32 个留出请求，输入加输出上限 1024 token，最多生成 192 token。BIRD 使用公开的 2026 Mini-Dev SQLite 题和官方输入中的完整 DDL，移除字段注释和样例值以适配上下文。只把题面、schema 和 evidence 交给模型。CFBench 不把评判细则或参考答案交给模型。在生成预算内筛题，原始 ID 和实际 token 写进 `workload.json`。这里的结果是推理性能，greedy 逐 token 核对主模型输出，不计算各基准的官方任务分。
+
+每个数据集从同一份离线权重和新 Adam 状态开始。四组的请求顺序、卡号、TP 和模型配置相同。
+
+1. 纯 AR，关闭投机和学习。
+2. 加载离线头，起草并验证，关闭学习。
+3. 从相同离线头开始持续更新到请求流结束，计入反馈、训练和发布。
+4. 使用最后实际发布的 head，关闭学习并回放同一批请求。另在独立留出与 AR、离线冻结头配对，衡量未见题上的迁移。
+
+首轮默认 greedy，K8、最多 7 个候选，TV 蒸馏、last-1、学习率 `1e-5`、每 32 个起草轮更新、每 4 步发布。`--width 32` 可测完整物理块，也可用 `--stride 16` 或 `--stride 64` 做开发流对照。设置这些参数时，所有组继续共享同一请求与模型配置。
+
+输出目录可设 `RUN_DIR`。每套数据的 `report.json` 保存逐组吞吐、接受率、TTFT、TPOT、已发布版本和更新计时。最后自动生成 `summary.md` 与 `results.csv`。将 `SAVE_UPDATED_HEADS=1` 加到 `full` 可把每套数据实际用于冻结组的 TP2 头另存下来。
+
+## 验证范围
+
+- 从 Quay 拉取 CANN 9.1.1，按固定版本构建 PyPTO 和评测镜像。容器预检覆盖官方基模、完整 64 层头和四套数据，每套可选出 128 条流请求和 32 条留出。官方基模下载计划覆盖全部 18 个分片，并实际下载核对了配置和索引。
+- 用已有完整 64 层头还原为 `.pt` 再走容器转换，TP2 两份分片逐张量核对通过。
+- 两张 A2 用固定的同一 serving 和 learner 源码、宿主 CANN 9.1.1、已有四层头，完成四组 GSM8K 小流及留出，实际更新并发布 22 次。Greedy 各组与 AR 逐 token 一致，更新头导出和汇总表均成功。小流只用于验流程。
+- 使用实际交付的离线头时，先验证模型和 checkpoint 的兼容性。先跑 `smoke`，通过后执行 `full`。

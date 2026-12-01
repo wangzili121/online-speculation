@@ -1,0 +1,148 @@
+"""Convert a full, unsharded Orthrus draft state dict into the serving TP2 format."""
+import argparse
+from collections.abc import Mapping
+import json
+from pathlib import Path
+import re
+import tempfile
+
+import torch
+from safetensors.torch import save_file
+
+from serving.orthrus.checkpoint import BLOCK, FORMAT, POLICY, VOCABULARY, digest, load_manifest, tensor_schema
+from serving.weight import verify_model_identity
+
+MANIFEST_KEYS = ("base_config_sha256", "base_index_sha256", "block_size", "mask_token_id", "hybrid_policy")
+
+
+def read_checkpoint(path):
+    options = dict(map_location="cpu", weights_only=True)
+    try:
+        payload = torch.load(path, mmap=True, **options)
+    except RuntimeError as exc:
+        if "mmap can only be used with" not in str(exc):
+            raise
+        payload = torch.load(path, **options)
+    if not isinstance(payload, Mapping):
+        raise ValueError("Expected a weights-only mapping")
+    return payload
+
+
+def state_dict(payload):
+    for key in ("draft_state_dict", "draft_attention_state_dict", "draft", "head", "state_dict", "model_state_dict", "model"):
+        if isinstance(payload.get(key), Mapping):
+            return payload[key]
+    return payload
+
+
+def embedded_contract(payload):
+    for candidate in (payload.get("manifest"), payload.get("metadata"), payload.get("meta"), payload):
+        if isinstance(candidate, Mapping) and all(key in candidate for key in MANIFEST_KEYS):
+            return {key: candidate[key] for key in MANIFEST_KEYS}
+    return None
+
+
+def collect(state):
+    tensors = {}
+    for raw, tensor in state.items():
+        if not isinstance(raw, str) or not isinstance(tensor, torch.Tensor):
+            continue
+        match = re.search(r"(?:^|\.)(?:layers|blocks)\.(\d+)\.(?:attention\.)?(?:draft|draft_attn|draft_attention|draft_mixer)\.(.+)$", raw)
+        if not match:
+            match = re.fullmatch(r"(?:draft_attentions|draft_layers)\.(\d+)\.(.+)", raw)
+        if not match:
+            continue
+        layer, name = int(match[1]), match[2]
+        if name not in tensor_schema(layer) or not 0 <= layer < 64:
+            raise ValueError(f"Unexpected draft tensor {raw}")
+        if (layer, name) in tensors:
+            raise ValueError(f"Duplicate draft tensor for layer {layer}, {name}")
+        tensors[layer, name] = tensor
+    expected = {(layer, name): shape for layer in range(64)
+                for name, shape in tensor_schema(layer).items()}
+    missing = expected.keys() - tensors.keys()
+    if missing:
+        raise ValueError(f"Missing {len(missing)} full-head tensors (first: {sorted(missing)[:4]}). "
+                         "Check --inspect and get a canonical unsharded state dict from the trainer.")
+    for key, shape in expected.items():
+        tensor = tensors[key]
+        if tuple(tensor.shape) != shape or tensor.dtype not in (torch.bfloat16, torch.float32, torch.float16):
+            raise ValueError(f"Incompatible unsharded tensor {key}: {tuple(tensor.shape)} {tensor.dtype}")
+        for part in tensor.split(256):
+            if not torch.isfinite(part).all():
+                raise ValueError(f"Non-finite checkpoint values in {key}")
+    return tensors
+
+
+def shard(layer, name, weight, rank):
+    if name in {"q_norm.weight", "k_norm.weight", "norm.weight"}:
+        value = weight
+    elif layer % 4 != 3 and name in {"in_proj_qkv.weight", "conv1d.weight"}:
+        # GDN has packed Q, K and V at different widths. Split each independently.
+        value = torch.cat([part.chunk(2, dim=0)[rank] for part in weight.split((2048, 2048, 6144))])
+    else:
+        axis = 1 if name in {"o_proj.weight", "out_proj.weight"} else 0
+        value = weight.chunk(2, dim=axis)[rank]
+    # Serving loads FP32 decay and BF16 projection/norm banks.
+    dtype = torch.float32 if name == "A_log" else torch.bfloat16
+    return value.to(dtype=dtype, copy=True, memory_format=torch.contiguous_format)
+
+
+def convert(checkpoint, metadata, model, destination):
+    verify_model_identity(model)
+    payload = read_checkpoint(checkpoint)
+    supplied = json.loads(metadata.read_text()) if metadata else embedded_contract(payload)
+    if supplied is None:
+        raise ValueError("No base/mask/hybrid contract in the checkpoint. Set HEAD_META to the trainer's JSON metadata.")
+    manifest = {key: supplied.get(key) for key in MANIFEST_KEYS}
+    if (manifest["base_config_sha256"] != digest(model / "config.json")
+            or manifest["base_index_sha256"] != digest(model / "model.safetensors.index.json")
+            or manifest["block_size"] != BLOCK or manifest["hybrid_policy"] != POLICY
+            or type(manifest["mask_token_id"]) is not int or not 0 <= manifest["mask_token_id"] < VOCABULARY):
+        raise ValueError("Trainer metadata must match the pinned base, mask, K32 and GDN policy")
+    manifest.update(format=FORMAT, tp_size=2)
+    if destination.exists():
+        raise FileExistsError(destination)
+    tensors = collect(state_dict(payload))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".head-") as raw:
+        directory = Path(raw)
+        files = {}
+        for rank in range(2):
+            weights = {f"layers.{layer}.attention.draft.{name}": shard(layer, name, weight, rank)
+                       for (layer, name), weight in tensors.items()}
+            file = f"rank{rank}.safetensors"
+            save_file(weights, str(directory / file))
+            del weights
+            files[file] = digest(directory / file)
+        (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        (directory / "conversion.json").write_text(json.dumps(
+            dict(checkpoint_sha256=digest(checkpoint), metadata_sha256=digest(metadata) if metadata else None,
+                 rank_sha256=files),
+            indent=2) + "\n")
+        load_manifest(directory, model)
+        directory.rename(destination)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checkpoint", type=Path)
+    parser.add_argument("--metadata", type=Path)
+    parser.add_argument("--model", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--inspect", action="store_true")
+    args = parser.parse_args()
+    if args.inspect:
+        payload = read_checkpoint(args.checkpoint)
+        state = state_dict(payload)
+        names = [(name, list(value.shape), str(value.dtype)) for name, value in state.items()
+                 if isinstance(value, torch.Tensor)]
+        print(json.dumps(dict(embedded_contract=embedded_contract(payload), num_tensors=len(names), tensors=names), indent=2))
+        return
+    if any(value is None for value in (args.model, args.output)):
+        parser.error("conversion requires --model and --output")
+    convert(args.checkpoint, args.metadata, args.model, args.output)
+
+
+if __name__ == "__main__":
+    main()

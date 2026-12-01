@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+state="${WORK_ROOT:-$here/work}"
+mkdir -p "$state"
+state="$(cd -- "$state" && pwd)"
+data="${DATA_ROOT:-$state/data}"
+image="${EVAL_IMAGE:-orthrus-qwen38-company:0ac0c7d}"
+export PYPTO_BASE_IMAGE="${RUNTIME_IMAGE:-orthrus-qwen38-runtime:cann911-9875278}"
+export MODEL_ROOT="${MODEL_ROOT:-$state/models/Qwen3.8-27B}"
+model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+qwen_pin=0ac0c7d9bbdeddf9d8ec1092ea2baf317d9d8ba2
+learner_pin=de259034fbdfe379b89f9f0c57cade862f140a87
+
+usage() {
+  cat <<'EOF'
+Usage: run.sh {all|prepare|sources|smoke|full|build|download|model|inspect-head|convert|run} [benchmark options]
+all          Prepare from public sources, run smoke, then all datasets
+prepare      Pull the public CANN image, build pinned PyPTO and evaluation images, download data and BF16 model
+sources      Fetch and verify the two GitHub source revisions used in the image
+smoke        Run a paired GSM8K sanity check on two assigned NPUs
+full         Run the four arms for each DATASETS entry and create summary.md and results.csv
+inspect-head Inspect tensor names/shapes inside HEAD_PT using the built container
+convert      Convert HEAD_PT into the native TP2 directory
+Run: NPU_DEVICES=4,5, either HEAD_ROOT or HEAD_PT (HEAD_META if metadata is separate)
+Optional: MODEL_ROOT, DATASETS='bird cfbench gsm8k spoc', RUN_DIR, DATA_ROOT, SAVE_IMAGE, EVAL_IMAGE_TAR
+Source overrides: QWEN_URL, LEARNER_URL
+EOF
+}
+
+download() {
+  local -a domains
+  read -r -a domains <<< "${DATASETS:-bird cfbench gsm8k spoc}"
+  python3 "$here/prepare_data.py" "$data" "${domains[@]}" gsm8k
+}
+
+fetch() {
+  local path="$1" url="$2" sha="$3"
+  if [[ ! -d "$path/.git" ]]; then
+    git init -q "$path"
+  fi
+  if ! git -C "$path" cat-file -e "$sha^{commit}" 2>/dev/null; then
+    git -C "$path" fetch --depth 1 "$url" "$sha"
+  fi
+}
+
+sources() {
+  local qwen_checkout="$state/qwen.git"
+  local qwen=pypto-serving-qwen3.8-27B
+  local learner_checkout
+  fetch "$qwen_checkout" "${QWEN_URL:-git@github.com:wangzili121/Qwen3.8-27B.git}" "$qwen_pin"
+  learner_checkout="$(git -C "$here" rev-parse --show-toplevel)"
+  if ! git -C "$learner_checkout" cat-file -e "$learner_pin:online-speculation/src" 2>/dev/null; then
+    learner_checkout="$state/learner.git"
+    fetch "$learner_checkout" "${LEARNER_URL:-https://github.com/wangzili121/online-speculation.git}" "$learner_pin"
+  fi
+  printf 'Serving: %s\nLearner: %s\n' "$qwen_pin" "$learner_pin"
+  if [[ -n "${1:-}" ]]; then
+    local ctx="$1"
+    mkdir -p "$ctx/learner"
+    git -C "$qwen_checkout" archive "$qwen_pin" "$qwen" | tar xf - -C "$ctx"
+    mv "$ctx/$qwen" "$ctx/qwen"
+    git -C "$learner_checkout" archive "$learner_pin:online-speculation" src | tar xf - -C "$ctx/learner"
+    git -C "$learner_checkout" show "$learner_pin:online-speculation/scripts/reshard_qwen38_pypto_head.py" > "$ctx/learner/reshard_qwen38_pypto_head.py"
+  fi
+}
+
+build() {
+  if [[ -n "${BASE_IMAGE_TAR:-}" ]]; then docker load -i "$BASE_IMAGE_TAR"; fi
+  local ctx
+  ctx="$(mktemp -d "$state/docker-context.XXXXXXXX")"
+  cp "$here"/{Dockerfile,benchmark.py,prepare_data.py,convert_head.py,device_probe.py,container-start.sh} "$ctx/"
+  sources "$ctx"
+  docker build --build-arg "PYPTO_BASE_IMAGE=$PYPTO_BASE_IMAGE" -t "$image" "$ctx"
+  if [[ -n "${SAVE_IMAGE:-}" ]]; then docker save -o "$SAVE_IMAGE" "$image"; fi
+}
+
+model() {
+  mkdir -p "$MODEL_ROOT"
+  docker run --rm --pull=never --network=host \
+    -e HF_ENDPOINT -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "$(cd "$MODEL_ROOT" && pwd):/model" --entrypoint /opt/orthrus-runtime/bin/hf "$image" \
+    download Qwen/Qwen3.8-27B --revision "$model_revision" --local-dir /model \
+    --include '*.safetensors' --include '*.json' --include '*.jinja' --include 'merges.txt'
+}
+
+prepare() {
+  sources
+  WORK_ROOT="$state" bash "$here/runtime.sh"
+  build
+  download
+  if [[ "${SKIP_MODEL_DOWNLOAD:-0}" != 1 ]]; then model; fi
+}
+
+file_path() {
+  test -f "$1"
+  printf '%s/%s\n' "$(cd "$(dirname "$1")" && pwd)" "$(basename "$1")"
+}
+
+load_eval_image() {
+  if [[ -n "${EVAL_IMAGE_TAR:-}" ]] && ! docker image inspect "$image" >/dev/null 2>&1; then
+    docker load -i "$EVAL_IMAGE_TAR"
+  fi
+}
+
+convert() {
+  load_eval_image
+  : "${HEAD_PT:?Set HEAD_PT to the offline checkpoint path}"
+  local checkpoint
+  checkpoint="$(file_path "$HEAD_PT")"
+  if [[ "${1:-}" == --inspect ]]; then
+    docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$checkpoint:/checkpoint.pt:ro" \
+      "$image" convert /checkpoint.pt --inspect
+    return
+  fi
+  local metadata checkpoint_sha meta_sha target
+  local -a options extra
+  options=()
+  extra=()
+  meta_sha=embedded
+  if [[ -n "${HEAD_META:-}" || -f "${checkpoint%.pt}.meta.json" ]]; then
+    metadata="$(file_path "${HEAD_META:-${checkpoint%.pt}.meta.json}")"
+    meta_sha="$(sha256sum "$metadata" | cut -d ' ' -f1)"
+    options=(-v "$metadata:/checkpoint.json:ro")
+    extra=(--metadata /checkpoint.json)
+  fi
+  checkpoint_sha="$(sha256sum "$checkpoint" | cut -d ' ' -f1)"
+  target="$state/heads/$checkpoint_sha/$meta_sha"
+  mkdir -p "$(dirname "$target")"
+  if [[ ! -f "$target/manifest.json" ]]; then
+    docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e OMP_NUM_THREADS=4 \
+      -v "$checkpoint:/checkpoint.pt:ro" "${options[@]}" \
+      -v "$(cd "$MODEL_ROOT" && pwd):/model:ro" -v "$(dirname "$target"):/converted" \
+      "$image" convert /checkpoint.pt "${extra[@]}" --model /model --output "/converted/$meta_sha"
+  fi
+  export HEAD_ROOT="$target"
+  printf 'Head: %s\n' "$HEAD_ROOT"
+}
+
+ensure_head() {
+  if [[ -z "${HEAD_ROOT:-}" ]]; then convert; fi
+}
+
+run() {
+  if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
+    python3 "$here/benchmark.py" --help
+    return
+  fi
+  load_eval_image
+  ensure_head
+  : "${MODEL_ROOT:?Set MODEL_ROOT to Qwen3.8-27B BF16}"
+  : "${HEAD_ROOT:?Set HEAD_ROOT to the TP2 Orthrus head directory}"
+  : "${NPU_DEVICES:?Set NPU_DEVICES to two assigned physical card IDs, e.g. 4,5}"
+  [[ "$NPU_DEVICES" =~ ^(0|[1-9][0-9]*),(0|[1-9][0-9]*)$ ]] || { echo "Expected two comma-separated card IDs" >&2; return 2; }
+  local first second id out image_id
+  IFS=',' read -r first second <<< "$NPU_DEVICES"
+  [[ "$first" != "$second" && -d "$MODEL_ROOT" && -d "$HEAD_ROOT" && -d "$data" ]] || {
+    echo 'Cards must be distinct and MODEL_ROOT, HEAD_ROOT and DATA_ROOT must exist' >&2; return 2;
+  }
+  image_id="$(docker image inspect --format '{{.Id}}' "$image")"
+  out="${RUN_DIR:-$state/results/$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  mkdir -p "$out/ascend-log" "$state/jit"
+  [[ ! -e "$out/report.json" ]] || { echo "Use a new RUN_DIR" >&2; return 2; }
+  local -a opt extra
+  opt=(--rm --pull=never "--network=${DOCKER_NETWORK:-host}" --shm-size=32g
+       -e "ORTHRUS_EVAL_PHYSICAL_DEVICES=$NPU_DEVICES" -e "ORTHRUS_EVAL_IMAGE_ID=$image_id"
+       -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}"
+       -e ASCEND_PROCESS_LOG_PATH=/output/ascend-log
+       -e ASCEND_RT_VISIBLE_DEVICES=0,1 -e PYPTO_CACHE=1 -e PYPTO_CACHE_DIR=/jit
+       -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1
+       -v "$(cd "$MODEL_ROOT" && pwd):/model:ro" -v "$(cd "$HEAD_ROOT" && pwd):/head:ro"
+       -v "$(cd "$data" && pwd):/data:ro" -v "$(cd "$out" && pwd):/output"
+       -v "$state/jit:/jit")
+  extra=()
+  if [[ -n "${BUSINESS_JSONL:-}" ]]; then
+    [[ -f "$BUSINESS_JSONL" ]] || return 2
+    opt+=(-v "$(cd "$(dirname "$BUSINESS_JSONL")" && pwd)/$(basename "$BUSINESS_JSONL"):/business.jsonl:ro")
+    extra+=(--business /business.jsonl)
+  fi
+  if [[ -n "${TRAIN_EXCLUDE_JSONL:-}" ]]; then
+    [[ -f "$TRAIN_EXCLUDE_JSONL" ]] || return 2
+    opt+=(-v "$(cd "$(dirname "$TRAIN_EXCLUDE_JSONL")" && pwd)/$(basename "$TRAIN_EXCLUDE_JSONL"):/exclude.jsonl:ro")
+    extra+=(--exclude /exclude.jsonl)
+  fi
+  case "${NPU_MODE:-ascend}" in
+    ascend) opt+=(--runtime=ascend -e "ASCEND_VISIBLE_DEVICES=$NPU_DEVICES");;
+    manual)
+      for id in davinci_manager devmm_svm hisi_hdc; do opt+=(--device "/dev/$id"); done
+      opt+=(--device "/dev/davinci$first:/dev/davinci0" --device "/dev/davinci$second:/dev/davinci1")
+      for id in /usr/local/Ascend/driver /usr/local/dcmi /etc/ascend_install.info; do
+        if [[ -e "$id" ]]; then opt+=(-v "$id:$id:ro"); fi
+      done;;
+    *) echo 'NPU_MODE must be ascend or manual' >&2; return 2;;
+  esac
+  printf 'Results: %s\n' "$out"
+  docker run "${opt[@]}" "$image" --model /model --head /head --data /data --output /output \
+    "${extra[@]}" "$@" 2>&1 | tee "$out/run.log"
+}
+
+full() {
+  ensure_head
+  local domain base
+  local -a domains flags
+  read -r -a domains <<< "${DATASETS:-bird cfbench gsm8k spoc}"
+  base="${RUN_DIR:-$state/results/full-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  flags=(--replay-seen)
+  if [[ "${SAVE_UPDATED_HEADS:-0}" == 1 ]]; then flags+=(--export-head); fi
+  for domain in "${domains[@]}"; do
+    if [[ -f "$base/$domain/report.json" ]]; then
+      python3 -c 'import json,sys; raise SystemExit(not json.load(open(sys.argv[1]))["complete"])' \
+        "$base/$domain/report.json" || { echo "Incomplete prior run in $base/$domain; choose a new RUN_DIR" >&2; return 2; }
+    else
+      RUN_DIR="$base/$domain" run "$@" --domain "$domain" "${flags[@]}"
+    fi
+  done
+  python3 "$here/summary.py" "$base" "${domains[@]}"
+  cat "$base/summary.md"
+}
+
+smoke() {
+  run --domain gsm8k --context 512 --stream 4 --holdout 2 --max-tokens 32 \
+      --candidates 3 --stride 2 --publish-every 1 --replay-seen --device-probe "$@"
+}
+
+case "${1:-}" in
+  all) shift; prepare; ensure_head; RUN_DIR="$state/results/smoke-$(date -u +%Y%m%dT%H%M%SZ)-$$" smoke; full "$@";;
+  prepare) prepare;;
+  sources) sources;;
+  full) shift; full "$@";;
+  smoke) shift; smoke "$@";;
+  download) download;;
+  model) model;;
+  inspect-head) convert --inspect;;
+  convert) convert;;
+  build) build;;
+  run) shift; run "$@";;
+  -h|--help|'') usage;;
+  *) usage >&2; exit 2;;
+esac
