@@ -8,17 +8,45 @@ bash online-speculation/runtime/pypto_dsv41_a3/company/build.sh
 
 The build reuses a compatible local PyPTO image or pulls the pinned A3 CANN
 base from SWR. The public PyPTO checkout, submodules and build dependencies
-are obtained during the build. Lib and Serving come from `sources/`. Their
-upstream commits are in `sources/commits.env`. The Serving copy contains
+are obtained during the build. The deployment toolchain is pinned in
+`toolchain.env`, using the compiler, Simpler and PTOAS combination used to
+validate the last-layer online graph. The PTOAS wheel is downloaded and
+checked against the upstream SHA256 on the host. If your company Git and
+curl traffic require a proxy CA, set `COMPANY_CA_BUNDLE` to the trusted
+host bundle before building.
+
+Lib and Serving come from `sources/`. Their upstream commits are in
+`sources/commits.env`. The Serving copy contains
 the HTTP adapter and model package selector. Use the bundled Lib for the
 model, Draft, Verify and online learner.
 
-After the build prints `Image ready`, tag the built image with your EKS
-repository address and push from the authenticated Docker host. The deployment
-can run `bash /opt/orthrus/start-serving.sh`. Supply `CHECKPOINT`, `HEAD_DIR`
-and `CACHE_DIR` as container paths, and use the 16 allocated device IDs via
-`TASK_DEVICE` or `DEVICES`. The service listens on port 8000. An A3 run must
-still verify device initialization, collectives and inference.
+Validate the exact image with the W8A8 checkpoint before publishing it.
+This command compiles and checks the registrations without allocating NPUs.
+You can pass an already initialized K16 head as the optional fourth argument.
+
+```bash
+bash online-speculation/runtime/pypto_dsv41_a3/company/preflight.sh \
+  "$IMAGE" "$CHECKPOINT" "$OUTPUT_DIRECTORY"
+```
+
+Use the company's Docker login for EKS, then tag and push `$IMAGE` to a new
+version in your EKS repository. Set the cloud command to
+`bash /opt/orthrus/run-cloud.sh`. The wrapper uses these defaults:
+
+| Variable | Container path |
+| --- | --- |
+| `CHECKPOINT` | `/home/work/models/DeepSeek-V4.1-Flash-w8a8` |
+| `HEAD_DIR` | `/tmp/orthrus-head-k16` |
+| `CACHE_DIR` | `/tmp/orthrus-cache` |
+
+The wrapper initializes a K16 head from the checkpoint if the selected head
+directory has no manifest, then starts last-1 online Orthrus on port 8000.
+Pass the 16 assigned device IDs via the platform's `TASK_DEVICE` or via
+`DEVICES` when the platform leaves it unset. The checkpoint can be read-only.
+For reuse across container restarts, put the head and cache on a writable
+mount. Pass the directory printed as `A3_SERVING_GRAPH_DIR` to the wrapper with
+`--graph-dir` to reload the compiled artifacts. An A3 run must verify device
+initialization, collectives and inference.
 
 For the study scripts inside the image, pass
 `--lib-root /opt/orthrus-a3/pypto-lib` and

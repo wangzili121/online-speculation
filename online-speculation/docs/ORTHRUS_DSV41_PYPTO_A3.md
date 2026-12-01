@@ -16,7 +16,7 @@ Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_RO
 
 ## 公司机单仓构建
 
-从实验仓根目录运行 `bash online-speculation/runtime/pypto_dsv41_a3/company/build.sh`。Lib 和 Serving 的运行源码随实验仓交付，构建时读取仓内快照。更新 Lib 或 Serving 后运行同目录的 `sync-sources.sh` 并提交快照和来源提交。参见 [单仓构建与同步](../runtime/pypto_dsv41_a3/company/README.md)。
+从实验仓根目录运行 `bash online-speculation/runtime/pypto_dsv41_a3/company/build.sh`。Lib 和 Serving 的运行源码随实验仓交付，构建时读取仓内快照。云道镜像从同目录的 `toolchain.env` 读取通过在线整图预检的 PyPTO、Simpler 和 PTOAS 版本。部署使用镜像内的 `/opt/orthrus/run-cloud.sh`。更新 Lib 或 Serving 后运行同目录的 `sync-sources.sh` 并提交快照和来源提交。参见 [单仓构建与同步](../runtime/pypto_dsv41_a3/company/README.md)。
 
 ## 准备
 
