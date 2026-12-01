@@ -1,0 +1,11 @@
+{
+  "pid": "724494",
+  "environment": {
+    "ASCEND_RT_VISIBLE_DEVICES": "2",
+    "PYPTO_RUNTIME_LOG": "warn",
+    "PYTHONPATH": "/data/disk1/wangzili/qwen38-gradient-matrix-20261201/online-speculation/src:/data/disk1/wangzili/qwen38-upstream-orthrus-20261201/pypto-serving-qwen3.8-27B:/data/disk1/wangzili/orthrus-qwen38-pypto-20261105/source-r5/src:/data/disk1/wangzili/orthrus-qwen38-pypto-20261105/host-runtime-1/pypto-core/python:/data/disk1/wangzili/orthrus-qwen38-pypto-20261105/host-runtime-1/pypto-core/runtime/python:/data/disk1/wangzili/orthrus-qwen38-pypto-20261105/host-runtime-1/pypto-core/runtime:/data/disk1/wangzili/orthrus-qwen38-pypto-20261105/host-runtime-1/packages",
+    "ASCEND_HOME_PATH": "/usr/local/Ascend/ascend-toolkit/latest",
+    "PYPTO_CACHE": "1",
+    "PYPTO_CACHE_DIR": "/data/disk1/wangzili/qwen38-gradient-matrix-20261201/jit"
+  }
+}

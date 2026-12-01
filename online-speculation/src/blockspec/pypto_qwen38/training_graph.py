@@ -54,6 +54,11 @@ class GraphBuilder:
         kb, n = (b.shape[1], br) if transpose_b else (br, b.shape[1])
         if k != kb:
             raise ValueError((a, b, transpose_a, transpose_b))
+        # Measured Orthrus projection dW shapes; preserve explicit schedules.
+        if (task_group is None and gradient_weight and transpose_a and not transpose_b
+                and batches == 1 and b_repeats == 1
+                and a.shape in ((16, 10240), (16, 12288)) and b.shape == (16, 5120)):
+            task_group = 32
         scheduling = {} if task_group is None else {"task_group": task_group}
         return self.op("linear", (a, b), ((((batches * m, n)), "fp32" if gradient_weight else "bf16"),),
                        a_shape=(ar, a.shape[1]), b_shape=(br, b.shape[1]), transpose_a=transpose_a,
