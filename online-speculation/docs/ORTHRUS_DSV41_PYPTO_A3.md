@@ -6,8 +6,8 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `6e4eeb012adcce4cb07f176d3cb7b01cf55a9b52` |
-| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `cbdf3b128733824087aa6ee44106c91d1e50063a` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `761df852eac0d38769e44c5ff88f50fb05b1341f` |
+| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `45540d6677e916c066092b4a636b1c1d66c5c473` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
 Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_ROOT` 加载对应模型包，并处理请求和流式输出。本仓维护效果实验、数据集和报告。更新 Lib 或 Serving 时，在这里更新配套提交和受影响的验证命令。
@@ -69,6 +69,8 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
 ```
 
 有现成的 GSM8K 原始文件时，数据脚本支持 `--source-directory`。当前实验并发为 1。在线阶段与 AR 使用相同输入，初始和冻结 head 使用相同的独立留出题。JSON 报告记录端到端吞吐、扣除同步更新时间的估算、每轮接受长度、阶段计时和更新次数。逐请求 token、对齐和更新明细在同名 JSONL。
+
+`throughput_comparisons.online_vs_ar` 直接给出同题对照的吞吐变化与是否达到 10% 收益。判定使用包含在线更新和发布的墙钟吞吐。扣除更新时间的推算和冻结 head 在留出题上的实测分别记录。对比两次 HTTP 服务部署时，用 `benchmark_dsv41_a3_serving.py --against` 读取基线报告，按相同输入长度和并发给出吞吐变化，并严格核对请求数和 greedy token。
 
 `phase_seconds` 还分别记录 Draft 准备、上传与绑定、整图和回读，以及 Verify 准备与上传、整图、ID 回读和提交与教师回读。子项包含在对应的大阶段耗时中。
 

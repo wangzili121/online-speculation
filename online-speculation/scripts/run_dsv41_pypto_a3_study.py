@@ -42,6 +42,28 @@ def p95(values):
     return sorted(values)[ceil(.95 * len(values)) - 1] if values else None
 
 
+def throughput_comparisons(summary):
+    pairs = (("ar", "online"), ("ar_heldout", "initial"), ("ar_heldout", "frozen"),
+             ("initial", "frozen"), ("ar_heldout_batched", "initial_batched"))
+    comparisons = {}
+    for baseline, candidate in pairs:
+        if baseline not in summary or candidate not in summary:
+            continue
+        reference, result = summary[baseline], summary[candidate]
+        if (reference["requests"], reference["tokens"]) != (result["requests"], result["tokens"]):
+            raise ValueError(f"{candidate} and {baseline} measured different workloads")
+        speedup = result["wall_tok_s"] / reference["wall_tok_s"]
+        comparisons[f"{candidate}_vs_{baseline}"] = dict(
+            baseline_tok_s=reference["wall_tok_s"], candidate_tok_s=result["wall_tok_s"],
+            speedup=speedup, gain_pct=(speedup - 1) * 100, meets_ten_percent=speedup >= 1.10,
+        )
+        if candidate == "online":
+            comparisons["online_vs_ar"]["estimated_speedup_without_updates"] = (
+                result["estimated_tok_s_without_updates"] / reference["wall_tok_s"]
+            )
+    return comparisons
+
+
 def measure(session, rows, tokens, output, *, name, baseline=None):
     summaries, traces = [], {}
     token_gaps = []
@@ -56,6 +78,8 @@ def measure(session, rows, tokens, output, *, name, baseline=None):
         start = perf_counter()
         result = session.generate(request_id, prompt, tokens, True, record, lambda: False)
         seconds = perf_counter() - start
+        if len(emitted) != tokens:
+            raise ValueError(f"{name} returned {len(emitted)} of {tokens} expected tokens for {request_id}")
         token_gaps.extend(b - a for a, b in pairwise(token_times))
         updates = result.get("online_updates", [])
         row = dict(arm=name, request=request_id, token_ids=emitted, seconds=seconds,
@@ -152,6 +176,8 @@ def measure_batch(runner, rows, tokens, output, baseline, concurrency, *, name, 
             state, times, admitted = active.pop(handle.dp)
             emitted = result["output_sequences"][0]["token_ids"]
             key = handle.request_id
+            if len(emitted) != tokens:
+                raise ValueError(f"{name} returned {len(emitted)} of {tokens} expected tokens for {key}")
             stats = result["speculation"]
             matched = emitted == baseline[key]
             row = dict(arm=name, request=key, token_ids=emitted, seconds=now - admitted,
@@ -322,6 +348,7 @@ def main(argv=None):
                 )
                 summary["initial_batched"] = batched
                 summary["passed"] &= batched["proposed"] > 0
+            summary["throughput_comparisons"] = throughput_comparisons(summary)
             experiment.output.write_text(json.dumps(summary, indent=2) + "\n")
             if not summary["passed"]:
                 raise SystemExit("The held-out run completed without a speculative round")
@@ -341,6 +368,7 @@ def main(argv=None):
         runner.learner = None
         summary["frozen"], _ = measure(session, heldout, tokens, out, name="frozen", baseline=heldout_ar)
         summary["passed"] = summary["online"]["updates"] > 0
+        summary["throughput_comparisons"] = throughput_comparisons(summary)
         experiment.output.write_text(json.dumps(summary, indent=2) + "\n")
     if not summary["passed"]:
         raise SystemExit("The study completed without an applied online update")

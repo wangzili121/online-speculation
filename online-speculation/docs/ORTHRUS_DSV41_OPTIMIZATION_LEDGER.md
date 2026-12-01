@@ -37,6 +37,12 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 SWA 布局融合与 Draft 主机打包
+
+压缩 Attention 归并复用片上 tile 直接读 head-major SWA 输出。K4 的候选变慢，继续使用独立布局任务。Draft 的 TP peer 和 owner 共用一次字段准备，owner 仅补独有的 logits 行号。对 Verify 尝试整张复制和逐字段广播，保留原有路径。新的端到端报告记录同题 greedy 对照、真实 wall tok/s 和 10% 门槛，另报告扣除同步更新时间的估算。[本轮性能表](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-draft-swa-布局融合与-serving-输入打包)
+
+复测时从 Lib `222e807` 导出 `sparse_attention.py` 和 `resident.py`。用 `benchmark_dsv41_a3_compressed_history.py --sparse-baseline` 指向前者，加 `--head-major-swa`，指定 K 和报告路径。连续短前缀加 `--shared-prefix`，离散选择仍用逐 query bank。使用 `--trace-log` 时把进程标准输出和错误输出写入同一个日志。主机用 `benchmark_dsv41_a3_draft_preparation.py --baseline` 指向先前的 `resident.py`，并设 `--rounds 1200`。
+
 ## 2026-12-01 教师反馈和 QKV
 
 Lib `45b130a`、`222e807` 与 Serving `45540d6`。在线教师直写独立注册缓冲，分次保留提交的行并从原缓冲上传，避免 clone 和 cat。QKV 反向采用四头分组并成组清零。正向尺寸调优以及八头反向候选实测后保持原选择。每个算子阶段使用相同输入和精度口径配对，保留失败与回退的形状。主模型与 Orthrus 的整模比较仍按相同请求、上下文和并发记录。[性能日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-在线教师反馈直接回读与-qkv-调优)

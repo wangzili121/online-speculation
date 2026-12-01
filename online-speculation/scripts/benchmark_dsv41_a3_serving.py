@@ -135,6 +135,13 @@ def main():
             metrics = summarize(samples)
             results[key] = dict(passed=not metrics["failed"] and parity is not False, exact_tokens=parity,
                                 warmup=warmup, metrics=metrics, samples=samples, frozen_batch_counts=batch_counts)
+            if reference is not None and results[key]["passed"]:
+                baseline = reference["cases"][key]["metrics"]
+                speedup = metrics["output_tokens_per_second"] / baseline["output_tokens_per_second"]
+                results[key]["throughput_comparison"] = dict(
+                    baseline_tok_s=baseline["output_tokens_per_second"], speedup=speedup,
+                    gain_pct=(speedup - 1) * 100, meets_ten_percent=speedup >= 1.10,
+                )
     final_metrics = server_metrics(base_url, args.timeout)
     report = dict(passed=all(row["passed"] for row in results.values()), contract=contract, cases=results,
                   server_before=initial_metrics, server_after=final_metrics)

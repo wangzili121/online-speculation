@@ -20,7 +20,7 @@ def measure(baseline, rounds, warmup):
     generator = torch.Generator().manual_seed(78124)
     embeddings = torch.randn((2, FLASH.hidden_size), generator=generator).bfloat16()
     cases = []
-    for block in (8, 16, 32):
+    for block in (4, 8, 16, 32):
         for context in (512, 16384):
             shape = DraftGeometry(block, context, 1)
             units = FLASH.qk_rope_head_dim // 2
