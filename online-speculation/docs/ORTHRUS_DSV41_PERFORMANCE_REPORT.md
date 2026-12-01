@@ -337,11 +337,11 @@ Draft 整图通过 EP16 编译和 manifest 校验，覆盖 K8 冻结 / 512、K16
 | Draft 正向 | Attention mHC Pre | 当前 A3 独立计时待测 | 本轮未独立实测 |
 | Draft 正向 | Q-A/KV、Q-B 投影 | 有历史验证；当前 A3 独立计时待测 | 本轮未独立实测 |
 | Draft 正向 | Q/KV RMSNorm、RoPE | 有历史验证；当前 A3 独立计时待测 | 本轮未独立实测 |
-| Draft 正向 | MXFP8 滑窗解包和双向 SWA | 有 K8/K16/K32 配对；整图内分项待测 | 本轮未独立实测 |
+| Draft 正向 | MXFP8 滑窗解包和双向 SWA | K8/K16/K32 有配对；K4/K8 有实卡精度回归 | K4 整图已编译；整图内分项计时待测 |
 | Draft 正向 | C1A Indexer Top-K / Reindex | K8 历史可见性验证通过；当前 A3 分项计时待测 | 短分支新实测；长 Top-K 待复测 |
 | Draft 正向 | C2A Indexer Top-K | K8 历史可见性验证通过；当前 A3 分项计时待测 | 短分支新实测；长 Top-K 待复测 |
-| Draft 正向 | FP4 压缩历史解包 / Reuse | 当前 A3 三种解包方案有 K8/K16/K32 配对；层间复用有历史对照 | 本轮未独立实测 |
-| Draft 正向 | 压缩历史 Attention / SWA 合并 | 当前 A3 有 FP4 解包加稀疏合并配对；长上下文完整 Attention 子层待测 | 本轮未独立实测 |
+| Draft 正向 | FP4 压缩历史解包 / Reuse | 共享有序短前缀有 K4/K8/K16/K32 单卡对照 | 共享 bank 已采用；长历史整层和跨层复用收益待测 |
+| Draft 正向 | 压缩历史 Attention / SWA 合并 | 有共享 FP4 解包加稀疏合并配对 | 长上下文完整 Attention 子层待测 |
 | Draft 正向 | Wo-A/Wo-B、逆 RoPE | 有历史验证；当前 A3 分项计时待测 | 本轮未独立实测 |
 | Draft 正向 | Attention TP 输出归并 | 有历史配对；当前 A3 分项计时待测 | 本轮未独立实测 |
 | Draft 正向 | Attention mHC Post | 当前 A3 独立计时待测 | 本轮未独立实测 |
@@ -353,8 +353,8 @@ Draft 整图通过 EP16 编译和 manifest 校验，覆盖 K8 冻结 / 512、K16
 | Draft 正向 | MoE combine / FFN TP 归并 | 返回、合并与 TP 分开记；当前 A3 待测 | 本轮未独立实测 |
 | Draft 正向 | LM head / Greedy / logits 回读 | Greedy、回读有配对；LM head 独立计时待测 | 本轮未独立实测 |
 | Verify | 图内目标 Decode、输入准备、采样回读 | 回读有配对；按 Verify 宽度及活跃行分项测前向 | C2A 子层回归；目标整图待测 |
-| Accept / rollback | SWA、C1A、C2A、拒绝后的回退或重放 | C2A 有单层配对；其它分项有历史对照，当前 A3 待测 | C2A 单卡实测；SWA/C1A 整图待测 |
-| Serving | 调度轮次、并发填空、D2H/H2D、可训练状态留存 | 有调度原型与单项传输对照；当前 A3 整轮待测 | Draft 输入准备和 Verify 注册上传实测；整轮调度待测 |
+| Accept / rollback | SWA、C1A、C2A、拒绝后的回退或重放 | C2A 单层有 K4/K8 直接提交配对和状态校验 | SWA/C1A 及整图提交耗时待测 |
+| Serving | 调度轮次、并发填空、D2H/H2D、可训练状态留存 | Draft/Verify staging、上传和回读有局部配对 | 固定长度矩阵已验证客户端；EP16 整轮调度与吞吐待测 |
 | Online | 教师收集和传输 | 教师回读有配对；有效行、分次次数和完整反馈队列独立记录 | 本轮未独立实测 |
 | Online | TV VJP、KL VJP | 有 1/7/15 行配对 | TV last-4 编译与注册；KL 本轮未独立复测 |
 | Online | LM head VJP、TP 梯度分发与归并 | 有历史配对；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
@@ -364,7 +364,7 @@ Draft 整图通过 EP16 编译和 manifest 校验，覆盖 K8 冻结 / 512、K16
 | Online | 双向 Attention VJP | 有 K16/K32 dQ、dKV、dSink 配对；整层待测 | K16/K32 单卡实测；保留基线 |
 | Online | QKV、RMSNorm、RoPE 参数及输入 VJP | 有历史验证；当前 A3 分项待测 | 真实 L39 局部分片单卡实测；保留基线 |
 | Online | FFN mHC Pre/Post VJP、Router VJP | 有历史验证；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
-| Online | 共享专家 VJP、路由专家 VJP | 路由专家有 1/7/16 行配对；共享专家当前 A3 待测 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | 共享专家 VJP、路由专家 VJP | 共享专家 W8A8 有 10 组单卡配对；EP2 有真实专家反向验证 | 共享专家预缩放已采用；当前 EP16 器件耗时待测 |
 | Online | INT8 scale/反量化、EP dispatch、返回和恢复 | 有历史配对；当前 A3 分开测计算、包数、字节和通信 | last-4 EP16 编译/注册；本轮未独立实测 |
 | Online | 梯度统计与规约 | 有部分范数与有限性标志的单卡归约配对；通信仍按有效梯度、字节和组单独计时 | last-4 EP16 编译/注册；本轮未独立实测 |
 | Online | Adam | 有历史配对；当前 A3 分 last-1/2/4 和冷/热态 | last-4 EP16 编译/注册；本轮未独立实测 |
