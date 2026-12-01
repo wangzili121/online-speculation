@@ -12,8 +12,8 @@ class GDNShape:
 
     def __post_init__(self):
         if (not 1 <= self.heads <= 64 or self.query_heads < 1 or self.heads % self.query_heads
-                or self.dimension % 64 or self.rows != 32):
-            raise ValueError("K32, complete GQA groups and a 64-aligned dimension required")
+                or self.dimension % 64 or self.rows not in (16, 32)):
+            raise ValueError("16/32 rows, complete GQA groups and a 64-aligned dimension required")
 
     @property
     def channels(self):

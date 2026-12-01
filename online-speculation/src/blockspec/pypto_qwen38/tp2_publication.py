@@ -119,7 +119,10 @@ class PublicationPrograms:
         return sum(prod(target) * (4 if dtype == "fp32" else 2)
                    for _, _, _, target, dtype, _ in self.materialized)
 
-    def readback(self, worker, layout, buffers, destinations, packed, host_buffers):
+    def readback(self, worker, layout, buffers, destinations, packed, host_buffers, *, local_banks=()):
         for bank, (base, offset) in self.sources(layout, buffers[0], destinations).items():
             host = packed[bank]
+            if bank in local_banks:
+                host = host[1]
+                offset += host.nbytes
             worker.copy_from(host.data_ptr(), base, host.nbytes, src_offset=offset)

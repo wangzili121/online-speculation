@@ -29,7 +29,7 @@ class SuffixGraph(GraphBuilder):
         self.position_weighted = position_weighted
         if (type(last_layers) is not int or not 1 <= last_layers <= 64
                 or last_layers > 1 and shape.block != gdn_shape.rows):
-            raise ValueError("last-1..64 required; GDN suffixes use a common K32 block")
+            raise ValueError("last-1..64 required; GDN and full attention must share the row layout")
         self.last_layers, self.capture_layer = last_layers, 64-last_layers
         self.shape, self.gdn_shape = shape, gdn_shape
         self.inputs, self.nodes, self.gradients = {}, [], {}

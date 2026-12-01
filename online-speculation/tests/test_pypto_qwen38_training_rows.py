@@ -63,11 +63,12 @@ def test_combined_training_registers_program_and_geometry(monkeypatch, rows):
     assert programs.programs["suffix"] is compiled
 
 
-def test_compact_online_graph_keeps_parameter_and_history_contract():
+@pytest.mark.parametrize("layers", (1, 4))
+def test_compact_online_graph_keeps_parameter_and_history_contract(layers):
     from blockspec.pypto_qwen38.oneserving_tp2_online import TP2Online
 
-    old = TP2Online(None, device=0, last_layers=1).build_training_graph()
-    compact = TP2Online(None, device=0, last_layers=1, training_rows=16).build_training_graph()
+    old = TP2Online(None, device=0, last_layers=layers).build_training_graph()
+    compact = TP2Online(None, device=0, last_layers=layers, training_rows=16).build_training_graph()
     assert old.parameters == compact.parameters
     assert old.histories == compact.histories
     assert compact.inputs["hidden"].shape == (16, 5120)
@@ -75,7 +76,7 @@ def test_compact_online_graph_keeps_parameter_and_history_contract():
     assert old.inputs["teacher"].shape == (32, 248320)
 
 
-@pytest.mark.parametrize("rows,layers", ((True, 1), (8, 1), (17, 1), (16, 4)))
+@pytest.mark.parametrize("rows,layers", ((True, 1), (8, 1), (17, 1), (16, 2)))
 def test_compact_online_rejects_unsupported_geometry(rows, layers):
     from blockspec.pypto_qwen38.oneserving_tp2_online import TP2Online
 

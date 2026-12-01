@@ -133,14 +133,18 @@ class TP2Online:
                  lr_schedule="constant", parameter_scope="full", warm_update_stride=None,
                  warm_update_steps=0, publication_backend="auto", inner_steps=1, overlap_sampling=False,
                  position_weighting="uniform", teacher_scaling="host", teacher_targets="distribution",
-                 training_rows=32, context=512):
+                 training_rows=32, context=512, local_publication=False):
         if type(context) is not int or context not in (512, 1024):
             raise ValueError("learner context must be 512 or 1024")
         self.context = context
         if (type(training_rows) is not int or training_rows not in (16, 32)
-                or training_rows == 16 and (last_layers != 1 or checkpoint is not None)):
-            raise ValueError("16-row training requires last-1 with fresh Adam")
+                or training_rows == 16 and checkpoint is not None):
+            raise ValueError("16-row training requires fresh Adam")
         self.training_rows = training_rows
+        if type(local_publication) is not bool or local_publication and publication_backend != "device":
+            raise ValueError("rank-local publication requires the device packing backend")
+        self.local_publication = local_publication
+        self.local_copy, self.local_banks = None, ()
         if type(overlap_sampling) is not bool or overlap_sampling and (background or last_layers not in (1, 4)):
             raise ValueError("sampling overlap requires last-1 or last-4 and no dedicated background learner")
         self.overlap_sampling = overlap_sampling
@@ -289,6 +293,14 @@ class TP2Online:
             from .tp2_suffix_publication import SuffixPublicationPrograms
             publication = PublicationPrograms if len(self.layers) == 1 else SuffixPublicationPrograms
             self.publication = publication(self.publication_layout(), self.publish_banks, self.config)
+        self.local_banks = tuple(bank for bank in (0, 2, 9, 10, 11, 14) if bank in self.publish_banks)
+        self.local_copy = None
+        if self.local_publication:
+            if not self.colocated:
+                raise ValueError("rank-local publication requires a co-located learner")
+            if self.local_banks:
+                from .local_publication import compile_copy
+                self.local_copy = compile_copy([SHAPES[bank][0] for bank in self.local_banks], self.config)
         partial = torch.empty((self.training_rows, 8), dtype=torch.float32, device="meta")
         total = torch.empty((1, 8), dtype=torch.float32, device="meta")
         self.loss_program = make_loss_sum(self.training_rows).compile(partial, total, config=self.config)
@@ -302,10 +314,13 @@ class TP2Online:
         return [*self.training.programs.values(), *self.optimization.programs(), self.loss_program,
                 *self.compile_training_views(),
                 *self.teacher_scale_programs.values(),
-                *([self.publication.program] if self.publication is not None else [])]
+                *([self.publication.program] if self.publication is not None else []),
+                *([self.local_copy] if self.local_copy is not None else [])]
 
     def build_training_graph(self):
+        from .training_gdn_reference import GDNShape
         return SuffixGraph(len(self.layers), SuffixShape(block=self.training_rows, context=self.context),
+                           GDNShape(rows=self.training_rows),
                            objective=self.objective, focus_weight=self.focus_weight,
                            parameter_scope=self.parameter_scope,
                            position_weighted=self.position_weighting != "uniform")
@@ -891,9 +906,13 @@ class TP2Online:
             destinations = (self.publication_buffers[self.optimizer.index]
                             if getattr(self, "publication_reuses_execution", False) else self.publication_buffers)
             self.publication.run(self.worker, layout, *buffers, destinations)
+            local_banks = ()
+            if self.local_copy is not None:
+                local_banks = self.local_banks
+                self.stage_local_publication(layout, buffers[0], destinations)
             packed_done = time.monotonic_ns()
             self.publication.readback(self.worker, layout, buffers, destinations,
-                                      self.packed, (self.ordinary, self.special))
+                                      self.packed, (self.ordinary, self.special), local_banks=local_banks)
             self.pack_stats = dict(publish_read_ns=time.monotonic_ns() - packed_done,
                                    publish_pack_ns=packed_done - started)
         else:
@@ -904,6 +923,30 @@ class TP2Online:
             self.pack_stats = dict(publish_read_ns=read_done - started,
                                    publish_pack_ns=time.monotonic_ns() - read_done)
         self.version = next_version
+
+    def stage_local_publication(self, layout, ordinary, destinations):
+        from pypto.runtime.task_interface import DataType
+
+        if self.runner.suffix is self.updated:
+            raise RuntimeError("rank-local publication requires an inactive serving bank")
+        sources = self.publication.sources(layout, ordinary, destinations)
+        arguments = []
+        for bank in self.local_banks:
+            base, offset = sources[bank]
+            if base == ordinary.data_ptr:
+                storage = ordinary
+            elif len(self.layers) == 1:
+                storage = destinations[bank]
+            elif self.publication_reuses_execution:
+                storage = self.optimizer.execution[self.optimizer.index][0]
+            else:
+                storage = destinations[bank].tensor
+            if storage.data_ptr != base:
+                raise RuntimeError("publication allocation changed")
+            shape = SHAPES[bank][0]
+            source = storage.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=offset)
+            arguments.extend((source, self.updated[bank].shards[0]))
+        self.worker.run(self.local_copy, *arguments, config=self.config)
 
     def collect_update(self, *, wait=False):
         future = self.pending_update
@@ -934,10 +977,11 @@ class TP2Online:
         if (self.completed_version - self.initial_step) % self.publish_every == 0:
             # Both ranks are idle at this boundary and see the new version together.
             started = time.monotonic_ns()
-            for target, host in zip(self.updated, self.packed, strict=True):
+            for bank, (target, host) in enumerate(zip(self.updated, self.packed, strict=True)):
                 if host is None:
                     continue
-                for rank in range(2):
+                first_rank = int(self.local_copy is not None and bank in self.local_banks)
+                for rank in range(first_rank, 2):
                     value = host[rank]
                     self.runner._worker_call("copy_to", target.shards[rank].data_ptr, value.data_ptr(),
                                              value.nbytes, worker_id=rank)

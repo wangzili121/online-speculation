@@ -199,9 +199,12 @@ class SuffixPublicationPrograms:
                          else (destinations[r.bank].base, destinations[r.bank].offset))
                 for r in self.plan if r.mode not in {"scalar", "rows"}}
 
-    def readback(self, worker, layout, buffers, destinations, packed, host_buffers):
+    def readback(self, worker, layout, buffers, destinations, packed, host_buffers, *, local_banks=()):
         for bank, (base, offset) in self.sources(layout, buffers[0], destinations).items():
             host = packed[bank]
+            if bank in local_banks:
+                host = host[1]
+                offset += host.nbytes
             worker.copy_from(host.data_ptr(), base, host.nbytes, src_offset=offset)
         # 只搬运每层 64 个 decay/bias 值；不再把整块大矩阵交给 CPU 排布。
         entries = {r.parameter.name: r for r in layout.entries}
