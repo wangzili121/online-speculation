@@ -37,6 +37,10 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 Adam 梯度诊断合并回读
+
+固定运行时使用现有 `copy_stacked_from` 一次性回读每个 TP rank 的梯度诊断槽位。保持相同的 FP32 加法顺序和非有限梯度拒绝规则。TP4 last-1 从 38 次回读降到 4 次，仍需实际计时。随仓的 `validate_dsv41_pypto_packed_adam.py --a3-baseline` 可以载入配套的旧版 `adam.py`，比较两条路径的范数、裁剪系数和权重版本，并校对 Adam 与 Torch 的输出。[本轮记录](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-adam-梯度诊断合并回读)
+
 ## 2026-12-01 Verify 行索引与在线采集上传
 
 按已校验的页表直接生成 Decode/Verify 缓存行，embedding 只生成 FP32 padding 版本。Prefill 保留原来的通用路径。在线 Draft capture 将 owner 上传替换为 capture bank，避免串行第二次上传和主机镜像复制。配对覆盖 Verify 1/2/4 个 DP 和容量 512/8192/16384，在线采集覆盖 K16/K32 与容量 512/16384。

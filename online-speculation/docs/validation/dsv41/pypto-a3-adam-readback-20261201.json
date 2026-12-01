@@ -1,0 +1,89 @@
+{
+  "date": "2026-12-01",
+  "baseline_lib": "08991f24cb4aaaff29c2d1152285e791113ddef4",
+  "candidate_lib": "e6872fe210010f700280aecf21d5cecbd275495a",
+  "serving": "45540d6677e916c066092b4a636b1c1d66c5c473",
+  "toolchain": {
+    "platform": "Ascend 910B3 A3",
+    "pypto": "2e31e0c2a604c3c859c1268a937f97b0ee2d747f",
+    "simpler": "a5349f42c71666bb8cacfb3759f34eeda1572beb",
+    "ptoas": "0.78"
+  },
+  "diagnostics": {
+    "matrix": [
+      {
+        "tp": 1,
+        "last_layers": 2,
+        "parameters_per_layer": 7,
+        "host_test": true,
+        "old_calls": 28,
+        "new_calls": 1,
+        "old_bytes": 896,
+        "new_bytes": 1792
+      },
+      {
+        "tp": 4,
+        "last_layers": 1,
+        "parameters_per_layer": 7,
+        "host_test": false,
+        "old_calls": 38,
+        "new_calls": 4,
+        "old_bytes": 1216,
+        "new_bytes": 3584
+      },
+      {
+        "tp": 4,
+        "last_layers": 2,
+        "parameters_per_layer": 7,
+        "host_test": true,
+        "old_calls": 76,
+        "new_calls": 4,
+        "old_bytes": 2432,
+        "new_bytes": 7168
+      },
+      {
+        "tp": 4,
+        "last_layers": 4,
+        "parameters_per_layer": 7,
+        "host_test": false,
+        "old_calls": 152,
+        "new_calls": 4,
+        "old_bytes": 4864,
+        "new_bytes": 14336
+      }
+    ],
+    "exact_norm_order": true,
+    "invalid_fixture_applies": false,
+    "invalid_fixture_advances_version": false,
+    "publishes_only_after_finite_check": true
+  },
+  "contract_tests": {
+    "lib": 25,
+    "serving": 26
+  },
+  "compile": {
+    "adam_ep16": 18,
+    "expert_reverse_ep16_candidate_blocks": [
+      16,
+      32
+    ]
+  },
+  "simulator": {
+    "optimizer_graphs_compiled": 18,
+    "executed": false,
+    "failure": "worker initialization timeout"
+  },
+  "other_candidates": {
+    "routed_expert_gradient_prescale": {
+      "adopted": false,
+      "device_run": false
+    },
+    "parallel_sampled_readback": {
+      "adopted": false,
+      "device_run": false
+    }
+  },
+  "available_device_blocker": "111 SSH timeout; 167 and 61 had no idle NPU at the time of inspection",
+  "device_latency_measured": false,
+  "end_to_end_ep16_measured": false
+}

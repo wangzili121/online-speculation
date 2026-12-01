@@ -13,8 +13,6 @@ from types import SimpleNamespace
 
 import torch
 
-from blockspec.dsv41_packed_adam import PackedAdam, compile_packed_adam, packed_parameters
-
 
 def checkpoint_bank(path, model, layer, lane, tp):
     from blockspec.pypto_dsv41_draft import (
@@ -39,11 +37,11 @@ def checkpoint_bank(path, model, layer, lane, tp):
     }
 
 
-def exercise(runtime, config, model, programs, tp, world, initial, *, staged=False, transport=None):
+def exercise(runtime, config, model, programs, tp, world, initial, adam_module, *, staged=False, transport=None):
     from pypto.runtime import StackedDeviceTensor
 
     layers = model.num_hidden_layers
-    parameters = packed_parameters(model, tp)
+    parameters = adam_module.packed_parameters(model, tp)
     local_offset = transport.plan.local_ranks.start if transport is not None else 0
     global_world = sum(transport.plan.counts) if transport is not None else world
 
@@ -94,7 +92,7 @@ def exercise(runtime, config, model, programs, tp, world, initial, *, staged=Fal
         proposer.ffn = SimpleNamespace(moe=SimpleNamespace(transport=transport or HostPermutation()))
         optimizer = StagedPackedAdam(proposer, SimpleNamespace(run=reverse), model, programs)
     else:
-        adam = PackedAdam(proposer, model, programs)
+        adam = adam_module.PackedAdam(proposer, model, programs)
     references, gradients, published = {}, {}, {}
     samples = None if max(prod(p.shape) for p in parameters) < 32768 else 32
     max_abs = 0.
@@ -217,12 +215,21 @@ def main():
                         help="Check one real TP4 shard on one NPU")
     parser.add_argument("--compile-only", action="store_true")
     parser.add_argument("--staged", action="store_true", help="Exercise staged gradient packing with a host DP fixture")
+    parser.add_argument("--a3-lib", action="store_true", help="Validate the A3 Lib implementation and compact diagnostics")
+    parser.add_argument("--a3-baseline", type=Path, help="Compare the same A3 update with this prior adam.py")
     parser.add_argument("--peer-node", type=int, choices=(0, 1), help="Use a second one-device controller and real HCCL")
     parser.add_argument("--rank0-ip")
     parser.add_argument("--port", type=int, default=29654)
     parser.add_argument("--key-file", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if (args.a3_lib or args.a3_baseline) and args.staged:
+        parser.error("The A3 Lib fixture uses the local resident worker")
+    if args.a3_lib or args.a3_baseline:
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.online import adam as adam_module
+    else:
+        from blockspec import dsv41_packed_adam as adam_module
+    packed_parameters = adam_module.packed_parameters
     devices = [int(part) for part in args.devices.split(",")]
     tp, world = args.fixture_tp, len(devices)
     isolated_shard = args.checkpoint_lane is not None
@@ -264,7 +271,7 @@ def main():
         programs = {key: tuple(next(compiled).compile(config=config) for _ in range(4))
                     for key in dict.fromkeys(p.program_key for p in packed_parameters(model, tp))}
     else:
-        programs = compile_packed_adam(config, model, world, tp)
+        programs = adam_module.compile_packed_adam(config, model, world, tp)
     entries = [entry for group in programs.values() for entry in group]
     result = dict(passed=True, compiled=len(entries), tp=tp, world=world)
     print(f"Compiled {len(entries)} optimizer graphs", flush=True)
@@ -308,8 +315,22 @@ def main():
                     transport.memory.select = lambda _: select(devices[0])
                 transport.mappings = ResidentHcclMappings(runtime, transport.memory)
             print("Optimizer device worker ready", flush=True)
-            result.update(exercise(runtime, config, model, programs, tp, world, initial,
+            result.update(exercise(runtime, config, model, programs, tp, world, initial, adam_module,
                                    staged=args.staged, transport=transport))
+            if args.a3_baseline:
+                from importlib.util import module_from_spec, spec_from_file_location
+                import sys
+
+                spec = spec_from_file_location(adam_module.__package__ + "._baseline_adam", args.a3_baseline)
+                previous = module_from_spec(spec)
+                sys.modules[spec.name] = previous
+                spec.loader.exec_module(previous)
+                baseline = exercise(runtime, config, model, programs, tp, world, initial, previous)
+                fields = ("version", "applied", "gradient_norm", "clip")
+                assert [tuple(row[f] for f in fields) for row in result["updates"]] == [
+                    tuple(row[f] for f in fields) for row in baseline["updates"]
+                ]
+                result["baseline"] = baseline
         result["checkpoint_layer"] = args.layer if args.checkpoint else None
         result["checkpoint_lane"] = args.checkpoint_lane
     text = json.dumps(result)
