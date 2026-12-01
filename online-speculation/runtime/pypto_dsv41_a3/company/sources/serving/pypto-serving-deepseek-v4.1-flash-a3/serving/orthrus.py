@@ -14,8 +14,6 @@ from dataclasses import asdict, dataclass, field
 from time import perf_counter
 from typing import Callable
 
-import torch
-
 
 @dataclass
 class FrozenRequest:
@@ -216,13 +214,15 @@ class SpeculativeSession:
                     tokens = reply.tokens
                 else:
                     start = perf_counter()
-                    rows = self.target.advance_batch("decode", [(handle, (anchor,))], greedy_ids=feedback is None)
-                    phase_seconds["decode"] += perf_counter() - start
                     if feedback is None:
+                        rows = self.target.advance_batch("decode", [(handle, (anchor,))], greedy_ids=True)
                         tokens = (rows[handle],)
                     else:
-                        tokens = (_greedy(rows[handle]),)
-                        teacher = rows[handle].unsqueeze(0)
+                        # Decode one row and read its teacher logits together with the device-selected token.
+                        limits = {handle: 1}
+                        reply = self.target.verify_batch([(handle, anchor, ())], teacher=limits)[handle]
+                        tokens, teacher = reply.tokens, limits[handle]
+                    phase_seconds["decode"] += perf_counter() - start
                 before = len(emitted)
                 done = publish(tokens)
                 consumed = len(emitted) - before
@@ -257,9 +257,3 @@ class SpeculativeSession:
         return dict(output_sequences=[dict(request_id=request_id, token_ids=emitted)],
                     speculation=dict(rounds=rounds, proposed=proposed, accepted=accepted),
                     online_updates=updates, phase_seconds=dict(phase_seconds))
-
-
-def _greedy(logits):
-    if not torch.isfinite(logits).all():
-        raise FloatingPointError("Nonfinite A3 target logits")
-    return int(logits.argmax())

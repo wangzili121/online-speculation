@@ -117,6 +117,27 @@
 | FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 混合 0–511 行/查询 | 设备 μs | 219.82 | 205.43 | -6.55% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
 | FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 512 行/查询 | 设备 μs | 231.55 | 215.01 | -7.14% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
 
+### 2026-12-01 压缩历史调度、归一化反向与 Verify 回读
+
+在 111 的 910B3 上配对执行同一份输入。反向固定隐藏维 5120、四路 mHC、16 行 LM head 梯度输入，分别改变 Draft 输出块宽与有效教师行数。每个算子臂预热 5 次并交替计时 30 次，统计设备窗口中位数。Serving 的主机配对模拟相同的紧凑回读拷贝，每臂预热 50 次并计时 200 次，统计 Python 解包链路墙钟。
+
+| 路径 | Case | 计时范围 | 基线 | 本轮 | 延迟变动 | 精度与证据 |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| Draft FP4 解包 + 稀疏 Attention | K4，设备写入长度，128 历史行 | 设备 μs | 68.960 | 66.820 | −3.10% | 输出及 LSE 逐字节一致，[样本](validation/dsv41/pypto-a3-compressed-schedule-20261201.json) |
+| Draft FP4 解包 + 稀疏 Attention | K4，设备写入长度，512 历史行 | 设备 μs | 76.570 | 77.030 | +0.60% | 输出及 LSE 逐字节一致，[样本](validation/dsv41/pypto-a3-compressed-schedule-20261201.json) |
+| RMSNorm + mHC VJP | K8，7 行 | 设备 μs | 61.960 | 52.300 | −15.59% | 有效梯度逐字节一致，[样本](validation/dsv41/pypto-a3-final-vjp-fused-20261201.json) |
+| RMSNorm + mHC VJP | K16，7 行 | 设备 μs | 62.520 | 55.340 | −11.48% | 有效梯度逐字节一致，[样本](validation/dsv41/pypto-a3-final-vjp-fused-20261201.json) |
+| RMSNorm + mHC VJP | K32，7 行 | 设备 μs | 66.170 | 59.450 | −10.16% | 有效梯度逐字节一致，[样本](validation/dsv41/pypto-a3-final-vjp-fused-20261201.json) |
+| 跨层 Attention 输入 VJP | K16，last-4，tape slot 2 | 设备 μs | 64.039 | 56.320 | −12.05% | 包含残差梯度，输出逐字节一致，[样本](validation/dsv41/pypto-a3-final-vjp-fused-20261201.json) |
+| 跨层 Attention 输入 VJP | K32，last-4，tape slot 2 | 设备 μs | 75.400 | 64.320 | −14.69% | 包含残差梯度，输出逐字节一致，[样本](validation/dsv41/pypto-a3-final-vjp-fused-20261201.json) |
+| Verify 采样结果主机解包 | 4 个逻辑 owner，各 8 行 | 主机 μs | 206.536 | 95.385 | −53.82% | token 和顺序完全一致，非有限结果仍报错，[样本](validation/dsv41/pypto-a3-sampled-unpack-20261201.json) |
+
+K8 末端反向用旧 K16 的相同有效行作数值与性能参考。三个块宽的无效梯度全部清零。末端梯度对 Torch FP64 参考的最大绝对误差为 stream `9.54e-7`、pre-mix `3.98e-5`。首次候选只削减调度行，融合候选进一步消除 RMSNorm 到 mHC 反向间的 FP32 临时缓冲，两个版本的逐次样本都保留。EP16 末端反向与 last-4 跨层 Attention 输入反向编译通过。跨层实卡测了 tape slot 0、2、3，包含非零残差梯度，并通过 Torch FP64 参考。本轮 K8 设备验证覆盖末端反向子图。
+
+压缩历史固定 16 头/卡、head dim 512、每分段 128 行，覆盖有效长度 0、1、31、127、128、129、257、512。K4 采用共享前缀按分段调度，设备写入长度的子图里节省短前缀空任务。K8、K16、K32 的候选在 512 行回退，生产图继续使用原调度。样本保留 token 优先、分段优先和双路径候选的完整矩阵。所有候选都逐字节对照旧核，同时通过 `atol=1e-5`、`rtol=1.3e-6` 的 Torch FP64 参考检查。
+
+在线反馈未收齐时，Serving 的单 token Decode 使用设备采样并读回对应教师行，省去主机全词表 `isfinite` 和 `argmax`。近历史边界的反馈连续性、greedy token、更新与发布均经调度测试覆盖。表中 Verify 结果只包含主机解包，实际 D2H 和整轮耗时另测。
+
 ### 2026-12-01 K4 / K8 档位
 
 压缩 Attention 以真实 A3 设备窗口计时，K4 和 K8 在同一张卡依次测量，每个宽度各 5 次预热、30 对样本。两个宽度的共享历史分别对照该宽度下的逐 query 解包，再与各自的 FP64 golden 比较。C2A 样本每个宽度分别比较直接提交和日志重放，两个宽度之间无交错计时。[本轮原始数据](validation/dsv41/pypto-a3-k4-k8-20261201.json)
@@ -341,7 +362,7 @@ Draft 整图通过 EP16 编译和 manifest 校验，覆盖 K8 冻结 / 512、K16
 | Draft 正向 | C1A Indexer Top-K / Reindex | K8 历史可见性验证通过；当前 A3 分项计时待测 | 短分支新实测；长 Top-K 待复测 |
 | Draft 正向 | C2A Indexer Top-K | K8 历史可见性验证通过；当前 A3 分项计时待测 | 短分支新实测；长 Top-K 待复测 |
 | Draft 正向 | FP4 压缩历史解包 / Reuse | 共享有序短前缀有 K4/K8/K16/K32 单卡对照 | 共享 bank 已采用；长历史整层和跨层复用收益待测 |
-| Draft 正向 | 压缩历史 Attention / SWA 合并 | 有共享 FP4 解包加稀疏合并配对 | 长上下文完整 Attention 子层待测 |
+| Draft 正向 | 压缩历史 Attention / SWA 合并 | 共享 FP4 解包加稀疏合并，K4/K8/K16/K32、0–512 行调度配对 | K4 采用新调度；长上下文完整 Attention 子层待测 |
 | Draft 正向 | Wo-A/Wo-B、逆 RoPE | 有历史验证；当前 A3 分项计时待测 | 本轮未独立实测 |
 | Draft 正向 | Attention TP 输出归并 | 有历史配对；当前 A3 分项计时待测 | 本轮未独立实测 |
 | Draft 正向 | Attention mHC Post | 当前 A3 独立计时待测 | 本轮未独立实测 |
@@ -352,13 +373,13 @@ Draft 整图通过 EP16 编译和 manifest 校验，覆盖 K8 冻结 / 512、K16
 | Draft 正向 | MoE 路由专家 GEMM | 当前 A3 独立计时待测 | 本轮未独立实测 |
 | Draft 正向 | MoE combine / FFN TP 归并 | 返回、合并与 TP 分开记；当前 A3 待测 | 本轮未独立实测 |
 | Draft 正向 | LM head / Greedy / logits 回读 | Greedy、回读有配对；LM head 独立计时待测 | 本轮未独立实测 |
-| Verify | 图内目标 Decode、输入准备、采样回读 | 回读有配对；按 Verify 宽度及活跃行分项测前向 | C2A 子层回归；目标整图待测 |
+| Verify | 图内目标 Decode、输入准备、采样回读 | D2H 有历史配对；主机解包覆盖 1/2/4 owner 和 1/4/8/16 行 | 一次解包已采用；目标整图待测 |
 | Accept / rollback | SWA、C1A、C2A、拒绝后的回退或重放 | C2A 单层有 K4/K8 直接提交配对和状态校验 | SWA/C1A 及整图提交耗时待测 |
 | Serving | 调度轮次、并发填空、D2H/H2D、可训练状态留存 | Draft/Verify staging、上传和回读有局部配对 | 固定长度矩阵已验证客户端；EP16 整轮调度与吞吐待测 |
 | Online | 教师收集和传输 | 教师回读有配对；有效行、分次次数和完整反馈队列独立记录 | 本轮未独立实测 |
 | Online | TV VJP、KL VJP | 有 1/7/15 行配对 | TV last-4 编译与注册；KL 本轮未独立复测 |
 | Online | LM head VJP、TP 梯度分发与归并 | 有历史配对；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
-| Online | Final RMSNorm VJP、mHC collapse VJP | 有历史验证；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
+| Online | Final RMSNorm VJP、mHC collapse VJP | 当前 A3 单卡 K8/K16/K32、不同有效教师行数配对 | 反向融合已采用；EP16 热态时间待测 |
 | Online | Attention post-mHC VJP | 有历史验证；当前 A3 分项待测 | last-4 EP16 编译/注册；本轮未独立实测 |
 | Online | Wo-A/Wo-B 参数及输入 VJP | 当前 A3 L39 的 K16/K32、有效 1/7/满行均有配对；保持原版 | last-4 EP16 编译/注册；本轮未独立实测 |
 | Online | 双向 Attention VJP | 有 K16/K32 dQ、dKV、dSink 配对；整层待测 | K16/K32 单卡实测；保留基线 |

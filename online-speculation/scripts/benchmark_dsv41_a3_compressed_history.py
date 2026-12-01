@@ -21,7 +21,8 @@ from pypto.backend import BackendType
 from pypto.runtime import ChipWorker, ExecutionMode, RunConfig
 
 
-def make_attention(block, pages, baseline=None, *, ordered_prefix=False, shared_prefix=False):
+def make_attention(block, pages, baseline=None, *, ordered_prefix=False, shared_prefix=False,
+                   sparse_factory=make_sparse_attention, device_lengths=False):
     if baseline is None:
         gather = make_packed_selection_gather(pages, block, ordered_prefix=ordered_prefix, shared_prefix=shared_prefix)
     else:
@@ -36,7 +37,7 @@ def make_attention(block, pages, baseline=None, *, ordered_prefix=False, shared_
             return entry(codes, scales, plan, lengths, lookup, bank)
 
     sparse = pl.jit.inline(auto_scope=False)(
-        make_sparse_attention(block_size=block, gathered_selection=True, shared_prefix=shared_prefix)._func,
+        sparse_factory(block_size=block, gathered_selection=True, shared_prefix=shared_prefix)._func,
     )
     qrows = block * HEAD_TILE
     bank_rows = TOPK if shared_prefix else block * TOPK
@@ -54,8 +55,15 @@ def make_attention(block, pages, baseline=None, *, ordered_prefix=False, shared_
         output: pl.Out[pl.Tensor[[qrows, HEAD_DIM], pl.FP32]],
         lse: pl.Out[pl.Tensor[[qrows, 1], pl.FP32]],
     ):
-        bank = gather(codes, scales, lookup, ids, lengths, bank)
-        return sparse(q, bank, ids, lengths, bias, zeros, local_context, local_lse, output, lse)
+        if device_lengths:
+            selected = pl.create_tensor([block], dtype=pl.INT32)
+            for _ in pl.spmd(1, name_hint="orthrus_benchmark_index_lengths"):
+                for row in pl.range(block):
+                    pl.write(selected, [row], pl.read(lengths, [row]))
+        else:
+            selected = lengths
+        bank = gather(codes, scales, lookup, ids, selected, bank)
+        return sparse(q, bank, ids, selected, bias, zeros, local_context, local_lse, output, lse)
 
     return forward
 
@@ -71,7 +79,7 @@ def trace_device(cases, path, warmup, rounds):
     steps = warmup + rounds
     assert set(spans) == set(range(1, len(cases) * steps * 2 + 1))
     for index, case in enumerate(cases):
-        samples = {"baseline": [], "current": []}
+        samples = {name: [] for name in case["samples_us"]}
         order = tuple(samples)
         for step in range(warmup, steps):
             first = (index * steps + step) * 2 + 1
@@ -80,7 +88,7 @@ def trace_device(cases, path, warmup, rounds):
         case.update(device_samples_us=samples, device_median_us={name: median(v) for name, v in samples.items()})
 
 
-def measure(args, prior):
+def measure(args, prior, prior_sparse):
     rng = torch.Generator().manual_seed(624915)
     pages, block = 8, args.block
     cfg = RunConfig(backend_type=BackendType.Ascend910, execution_mode=ExecutionMode.ONBOARD,
@@ -103,11 +111,14 @@ def measure(args, prior):
     zeros = torch.zeros((TILE, HEAD_DIM), dtype=torch.bfloat16)
     inputs = (codes.view(torch.uint8), scales, packed_history_lookup("fp4"), ids, lengths, bias, q,
               zeros, local_context, local_lse)
-    banks = {"baseline": bank, "current": bank[:TOPK].clone() if args.shared_prefix else bank}
+    banks = {"baseline": bank[:TOPK].clone() if prior_sparse else bank,
+             "current": bank[:TOPK].clone() if args.shared_prefix else bank}
     kernels = {}
     for name, factory in (("baseline", prior), ("current", None)):
         entry = make_attention(block, pages, factory, ordered_prefix=args.ordered_prefix or args.shared_prefix,
-                               shared_prefix=args.shared_prefix and name == "current")
+                               shared_prefix=args.shared_prefix and (name == "current" or prior_sparse is not None),
+                               sparse_factory=prior_sparse if name == "baseline" and prior_sparse else make_sparse_attention,
+                               device_lengths=args.device_lengths)
         kernels[name] = entry.compile(*inputs, banks[name], out, lse, config=cfg)
     cases = []
     with ChipWorker(cfg) as worker:
@@ -175,6 +186,8 @@ def measure(args, prior):
             for got, want in zip(current, expected, strict=True):
                 torch.testing.assert_close(got, want, atol=1e-5, rtol=1.3e-6)
             old_bank, new_bank = (read(scratch[name]).reshape(-1, TOPK, HEAD_DIM) for name in kernels)
+            if prior_sparse:
+                old_bank = old_bank.expand(block, -1, -1)
             if args.shared_prefix:
                 new_bank = new_bank.expand_as(old_bank)
             for token, live in enumerate(lengths.tolist()):
@@ -194,12 +207,14 @@ def measure(args, prior):
         trace_device(cases, args.trace_log, args.warmup, args.rounds)
     return dict(passed=True, block=block, physical_pages=pages, heads_per_rank=HEAD_TILE,
                 head_dim=HEAD_DIM, max_selection=TOPK, segment=TILE, seed=624915,
-                warmup=args.warmup, rounds=args.rounds, cases=cases)
+                warmup=args.warmup, rounds=args.rounds, device_produced_lengths=args.device_lengths, cases=cases)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--baseline", type=Path)
+    p.add_argument("--shared-schedule-baseline", type=Path,
+                   help="Compare both schedules with the same shared ordered FP4 bank")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--trace-log", type=Path)
     p.add_argument("--device", type=int, default=0)
@@ -211,12 +226,17 @@ def main():
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--rounds", type=int, default=60)
     p.add_argument("--prefix-rows", type=int, help="Isolate a single shared prefix for profiling")
+    p.add_argument("--device-lengths", action="store_true", help="Produce lengths on device before gathering")
     p.add_argument("--enable-pmu", type=int, choices=(0, 2), default=0)
     args = p.parse_args()
     if args.warmup < 1 or args.rounds < 1:
         p.error("Warmup and timed rounds must be positive")
     if bool(args.baseline) == args.shared_prefix:
         p.error("Use --shared-prefix or supply --baseline for a historical comparison")
+    if args.shared_schedule_baseline and not args.shared_prefix:
+        p.error("--shared-schedule-baseline requires --shared-prefix")
+    if args.device_lengths and args.block != 4:
+        p.error("--device-lengths exercises the four-row Indexer layout")
     if args.prefix_rows is not None and (not args.shared_prefix or not 0 <= args.prefix_rows <= TOPK):
         p.error("--prefix-rows requires --shared-prefix and a length in 0..512")
     prior = None
@@ -227,8 +247,15 @@ def main():
         sys.modules[name] = baseline
         spec.loader.exec_module(baseline)
         prior = baseline.make_packed_history_gather
+    prior_sparse = None
+    if args.shared_schedule_baseline:
+        name = "models.deepseek_v4_1_flash_a3.orthrus_draft._sparse_baseline"
+        spec = spec_from_file_location(name, args.shared_schedule_baseline)
+        baseline = module_from_spec(spec)
+        spec.loader.exec_module(baseline)
+        prior_sparse = baseline.make_sparse_attention
     torch.set_num_threads(2)
-    report = measure(args, prior)
+    report = measure(args, prior, prior_sparse)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(dict(passed=True, block=args.block, cases=len(report["cases"]))), flush=True)
 

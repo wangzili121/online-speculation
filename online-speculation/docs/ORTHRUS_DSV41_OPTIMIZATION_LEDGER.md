@@ -37,6 +37,10 @@
 | 冻结 Draft/Verify 跨 DP 合批 | Lib 5633e3f、Serving 9137e4e，动态补位与全 AR 回退 | host 四 DP，K8，每 DP 1 请求 | 整模未测。脚本支持同题同并发 AR 对照 | 宿主逐 token、取消和 slot 复用通过 | [实验入口](ORTHRUS_DSV41_PYPTO_A3.md#冻结-head-的多-dp-对照) |
 | 在线前缀教师 | 通过已提交前缀分段补齐教师 | 单卡，7×129280，1+3+3 有效行，拒绝行填 NaN | 未记录。有效教师上传 3,619,840 B | 与一次性输入的 loss/梯度逐位一致。对 Torch loss 最大绝对差 4.77e-7、梯度 2.85e-8 | [前缀采集](validation/dsv41/pypto-a3-prefix-online-teacher.json) |
 
+## 2026-12-01 压缩前缀调度和归一化反向融合
+
+Lib `45f4c3b` 与 Serving `008c35b`。K4 有序共享前缀采用分段优先调度，缩短设备短前缀路径。宽块动态调度与双路径候选在满 512 行存在回退，继续使用已有实现。融合最终 RMSNorm 和 mHC 反向，同时复用到 last-4 两层之间的输入反向。Verify 回读的主机解包保留有限性检查，在线反馈回退调用设备 greedy。配对耗时、拒绝的候选、完整样本与精度结果见 [当轮日报](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#2026-12-01-压缩历史调度归一化反向与-verify-回读)。
+
 ## 2026-12-01 K4 / K8 的设备和 Serving 边界
 
 - K4 Draft 保留四个有效位置。SWA 用 32 字节对齐的 softmax 工作区，压回四行 LSE。Indexer 写四行长度，Attention 的 TP 归并按四行分块。
