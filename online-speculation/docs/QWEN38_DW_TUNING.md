@@ -493,3 +493,34 @@ A2 TP2, context 512, K8/three candidates, two 313-token prompts sharing a 255-to
 
 The device-trace fixture uses one stateful dispatch with dependency and timing capture enabled together. The normal two-pass L3 profiler runs the graph and timing passes against the same mutable target state. Using one dispatch also allows a separate clean output check. Collected device spans are diagnostic and are kept outside matched throughput timing.
 [Trace fixture](validation/pypto-qwen38/tp2-round6-20261201/matched-device-trace.py)
+
+### Same-release width sweep completed
+
+The fixed head, greedy BF16, 512-token-context sweep ran all modes on the same
+two A2 devices and the same 12 GSM8K requests. The target generation matches
+AR token-for-token in every arm, including MTP3 and all Orthrus widths.
+Tok/s includes service and prefill time. K includes the anchor.
+
+| Mode and proposal count | B1 tok/s | B2 tok/s | Accepted tokens per request-round (B1/B2) |
+| --- | ---: | ---: | ---: |
+| AR | 22.19 | 41.92 | — |
+| MTP3 | 66.97 | 111.18 | — |
+| Orthrus K4/3 | 33.16 | 60.09 | 1.972/2.004 |
+| Orthrus K8/3 | 32.68 | 58.73 | 1.972/2.004 |
+| Orthrus K8/5 | **36.32** | **62.58** | 2.255/2.238 |
+| Orthrus K8/7 | 36.11 | 62.25 | 2.284/2.281 |
+| Orthrus K16/15 | 35.21 | 59.14 | 2.298/2.310 |
+| Orthrus K32/31 | 32.86 | 52.79 | 2.284/2.295 |
+
+The three-candidate comparison uses K4 against native MTP3. K8/five candidates
+is the fastest measured configuration for this head at either concurrency.
+K32 draft time per verifier call is 52.64/64.08 ms, versus 42.85/45.17 ms at
+K8/five. The wider block makes nearly no additional matches on this stream.
+The fixed-head result is 45.77%/43.71% below MTP3. In the separate controlled K8
+run, the full existing draft still executes and proposed IDs are injected
+before verification. At acceptance 4.478/4.449, the gap is 11.16%/9.32%.
+Temperature 1 / Top-K 8 is a separate same-card run. Its smoke gate compares
+a reproducible seed against the same backend; different methods can consume
+draws in different orders.
+[Summary](validation/pypto-qwen38/tp2-round6-20261201/release-ebcd12b-summary.json)
+· [Raw K32 data](validation/pypto-qwen38/tp2-round6-20261201/release-ebcd12b-k32.json)
