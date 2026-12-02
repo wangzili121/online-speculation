@@ -79,8 +79,8 @@ def init_report(args, tokenizer, head_mode, mask):
         tp=2, objective="tv" if args.layers else None,
         packages={name: importlib.metadata.version(name) for name in ("pypto", "simpler", "torch", "transformers")},
         image_id=os.environ.get("ORTHRUS_EVAL_IMAGE_ID"),
-        source_pins=dict(qwen="c619e3dc012f965efad14ef43ae39a513e00294c",
-                         learner="b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d"),
+        source_pins=dict(qwen="8387850aabb2bf644c608d36bbcbc85feab2fd5d",
+                         learner="51774d35e4b408c50bc54acaf1bc5b1a9983a3d8"),
         physical_devices=os.environ.get("ORTHRUS_EVAL_PHYSICAL_DEVICES"), phases={})
     for name in ("business", "exclude"):
         path = getattr(args, name)
@@ -103,11 +103,15 @@ def metrics(batches):
         for name, count in group["delta"].items():
             stats[name] += count
     proposed, accepted = stats["proposed"], stats["accepted"]
+    rounds = stats.get("rounds", 0)
+    verify_calls = stats.get("verify_calls")
     return dict(requests=len(rows), output_tokens=sum(len(req["tokens"]) for req in rows),
                 seconds=seconds, output_tok_s=sum(len(req["tokens"]) for req in rows) / seconds,
                 ttft_p95_ms=percentile([req["ttft_ms"] for req in rows if req["ttft_ms"] is not None], .95),
                 tpot_p95_ms=percentile([req["tpot_ms"] for req in rows if req["tpot_ms"] is not None], .95),
-                accepted_per_draft_round=accepted / stats["rounds"] if stats["rounds"] else None,
+                accepted_per_draft_round=accepted / rounds if rounds else None,
+                verify_calls_per_draft_round=verify_calls / rounds if verify_calls is not None and rounds else None,
+                verify_ms_per_draft_round=stats["verify_ns"] / rounds / 1e6 if verify_calls is not None and rounds else None,
                 candidate_acceptance=accepted / proposed if proposed else None, counters=dict(stats))
 
 

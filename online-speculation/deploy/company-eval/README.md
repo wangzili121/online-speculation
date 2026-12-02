@@ -33,7 +33,7 @@ gh auth setup-git --hostname github.com
 bash run.sh sources
 ```
 
-Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `c619e3dc012f965efad14ef43ae39a513e00294c`。在线学习器使用本仓固定提交 `b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向 HTTPS 镜像仓。Serving 合入上游 `ed00137` 的 TP2 长上下文 prefill 和 decode 优化。Orthrus 的 verifier 复用原生 decode 的元数据打包，固定 head 专用服务的 draft 归约会跳过填充行，在线学习沿用已验证的归约路径。在线学习器包含 16 行权重梯度的调度优化，主要作用于 last-4。PyPTO 工具链与上游的 `pypto.pin` 一致。
+Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `8387850aabb2bf644c608d36bbcbc85feab2fd5d`。在线学习器使用本仓固定提交 `51774d35e4b408c50bc54acaf1bc5b1a9983a3d8`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向 HTTPS 镜像仓。Serving 合入上游 `ed00137` 的 TP2 长上下文 prefill 和 decode 优化。Orthrus 的 verifier 复用原生 decode 的元数据打包，固定 head 专用服务的 draft 归约会跳过填充行，在线学习沿用已验证的归约路径。在线学习器复用单反馈块的梯度缓冲，并在 rank 0 设备上更新对应的 GDN Z 权重分片。PyPTO 工具链与上游的 `pypto.pin` 一致。
 
 ### 单独构建镜像
 
@@ -43,7 +43,7 @@ Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `c619e3dc012f965efad1
 docker pull quay.io/ascend/cann@sha256:f77ce64755ff02014513dfacb7a51f9e6b4850400fea097c911b4ed67c96e9cd
 bash runtime.sh
 bash run.sh build
-docker image inspect orthrus-qwen38-company:c619e3d-mtp --format '{{.Id}}'
+docker image inspect orthrus-qwen38-company:8387850-mtp --format '{{.Id}}'
 ```
 
 `runtime.sh` 下载和编译固定的 PyPTO 工具链，生成 `orthrus-qwen38-runtime:cann911-9875278`。`run.sh build` 在这个镜像上加进 serving、learner 和评测代码。接着用 `bash run.sh model` 下载基模，用 `bash run.sh download` 下载数据。执行 `run.sh prepare` 等价于把这些准备步骤一起跑。
@@ -104,9 +104,9 @@ bash ./run.sh model
 
 纯 AR 和 MTP3 分别用各自的原生 runner，Orthrus 三组共用一个 runner。镜像构建、模型加载、编译和预热排除在计时之外。汇总表列出三种 Orthrus 相对 AR 和 MTP3 的吞吐差异，以及 MTP3 的 greedy 分叉情况。
 
-首轮默认 greedy，K8、最多 7 个候选，TV 蒸馏、last-1、学习率 `1e-5`、每 32 个起草轮更新、每 4 步发布。若 head 平均接受 4–5 个 token，从 K8、7 候选开始。用 `--width 8 --candidates 5` 在同题上复测可单独评估候选上限。当前 verifier 每次最多验证 4 行。`--width 32` 可测完整物理块，也可用 `--stride 16` 或 `--stride 64` 做开发流对照。设置这些参数时，所有组继续共享同一请求与模型配置。
+首轮默认 greedy，K8、最多 7 个候选，TV 蒸馏、last-1、学习率 `1e-5`、每 32 个起草轮更新、每 4 步发布。若 head 平均接受 4–5 个 token，从 K8、7 候选开始。用 `--width 8 --candidates 5` 在同题上复测可单独评估候选上限。当前 verifier 每次最多验证 4 行。单请求一轮接受 5 个候选并在第 6 个位置输出校正 token 时，会跑两次目标模型验证。`--width 32` 可测完整物理块，也可用 `--stride 16` 或 `--stride 64` 做开发流对照。设置这些参数时，所有组继续共享同一请求与模型配置。
 
-输出目录可设 `RUN_DIR`。每套数据的 `report.json` 保存逐组吞吐、接受率、TTFT、TPOT、已发布版本和更新计时。最后自动生成 `summary.md` 与 `results.csv`。将 `SAVE_UPDATED_HEADS=1` 加到 `full` 可把每套数据实际用于冻结组的 TP2 头另存下来。
+输出目录可设 `RUN_DIR`。每套数据的 `report.json` 保存逐组吞吐、接受率、TTFT、TPOT、已发布版本和更新计时。Orthrus 还记录每起草轮的目标模型调用次数和同步验证耗时。单请求、最多 7 个候选时，验证调用次数除以起草轮数再减 1，即为需要第二次验证的轮次比例。最后自动生成 `summary.md` 与 `results.csv`。将 `SAVE_UPDATED_HEADS=1` 加到 `full` 可把每套数据实际用于冻结组的 TP2 头另存下来。
 
 ## 验证范围
 
@@ -115,3 +115,4 @@ bash ./run.sh model
 - `c619e3d` 的起草归约和 verifier 元数据两项优化分别通过了真实 TP2 同请求对照。使用 Goal Plus 交付 head 的完整五组结果以本节点实测为准。
 - 前一版 serving 使用已有四层头完成 GSM8K 短测及留出，实际更新并发布 22 次。镜像与源码版本随报告记录。
 - GSM8K 五组流程已通过评测镜像预检、模拟请求和汇总检查。交付的离线头由脚本在正式计时前校验并转换。
+- 在线学习器 `51774d3` 在真实 TP2 上完成了 20 次连续 last-4 更新与发布，新旧路径的 token、接受和拒绝计数、抽查权重均一致。

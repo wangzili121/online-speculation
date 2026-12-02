@@ -48,6 +48,8 @@ def summarize(folder, domains, require_mtp=False):
                              vs_fixed_pct=(speed/fixed-1)*100, requests=m["requests"],
                              output_tokens=m["output_tokens"], seconds=m["seconds"],
                              accepted_per_round=m["accepted_per_draft_round"], acceptance=m["candidate_acceptance"],
+                             verify_calls_per_draft_round=m.get("verify_calls_per_draft_round"),
+                             verify_ms_per_draft_round=m.get("verify_ms_per_draft_round"),
                              ttft_p95_ms=m["ttft_p95_ms"], tpot_p95_ms=m["tpot_p95_ms"],
                              updates=m["counters"].get("updates", len(report["updates"])) if key == "online_stream" else 0,
                              greedy_mismatches=len(p[key]["greedy_mismatches"]) if "greedy_mismatches" in p[key]
@@ -78,7 +80,7 @@ def summarize(folder, domains, require_mtp=False):
                      f"| {percent(row['vs_fixed_pct'])} | {'—' if mismatches is None else mismatches} |")
     if any(row["greedy_mismatches"] for row in rows):
         lines += ["", "存在 greedy 输出分叉。涉及分叉组的吞吐差异需结合实际输出核查。"]
-    lines += ["", "接受率、p95 延迟、更新次数和各组输出 token 数见 results.csv。", "",
+    lines += ["", "接受率、每轮验证调用与耗时、p95 延迟和更新次数见 results.csv。", "",
               "## 独立留出请求", "",
               "| 数据集 | 请求 | AR | MTP3 | 离线头冻结 | 更新后冻结 | 更新后 vs AR | 更新后 vs MTP3 | MTP3 与 AR 分叉请求 |",
               "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
