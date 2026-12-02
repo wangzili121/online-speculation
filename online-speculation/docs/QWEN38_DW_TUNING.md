@@ -423,3 +423,5 @@ Online learner 的最后一层历史可以通过两个 rank 直接组装到 rank
 ## ebcd12b 同卡原生基线
 
 61 卡 6/7，TP2 BF16，12 条 GSM8K，输入 38–124 token、每条生成 64 token，512 上下文、greedy。原生 AR 单／双请求 22.19／41.92 tok/s，MTP3 为 66.97／111.18 tok/s。相同并发下的输出全部逐 token 一致。本节只记录已完成的原生对照，Orthrus 各块宽使用同一对卡继续测试。[AR 原始数据](validation/pypto-qwen38/tp2-round6-20261201/ebcd12b-native-ar.json) · [MTP3 原始数据](validation/pypto-qwen38/tp2-round6-20261201/ebcd12b-native-mtp3.json)
+
+GDN 的首次融合接线在下游消费跨列切片时出现数值差异。修订版由同一次 NZ 投影直接写入两个连续输出，分别为 M16×5120 的 QKV 和 M16×3072 的 Z。111 卡 7 单层探针覆盖单块 16 行、双块各 8 行，以及历史槽 0/1 和 3/29。实际消费投影的卷积、归一化与门控共 524,288 个 BF16 元素逐位一致。四组十次交错的单层中位调用约 0.855–0.867 ms，差异低于 0.5%。该探针用于验证布局和下游读取，整网 A/B 决定是否采用融合布局。[下游探针逐次结果](validation/pypto-qwen38/tp2-round6-20261201/draft-gdn-qz-consumers.json)
