@@ -9,6 +9,7 @@ def make_layout(s, kind, *, inline=False, **options):
     Q = s.q_heads
     V = s.kv_heads
     C = s.context
+    history_tile = 16 if C >= 4096 and C % 16 == 0 else 1
     heads = options.get("heads", Q)
     pack = options.get("mode", "pack") == "pack"
     interleaved = options.get("interleaved", False)
@@ -42,17 +43,25 @@ def make_layout(s, kind, *, inline=False, **options):
     @kernel
     def join(block: pl.Tensor, history: pl.Tensor, out: pl.Out[pl.Tensor],
              past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32]):
-        with pl.spmd(V * C, name_hint="orthrus_training_kv_join"):
-            task = pl.tile.get_block_idx()
-            head = task // C
-            row = task % C
-            if row < past:
-                value = pl.slice(history, [1, D], [task, 0])
-            elif row < past + width:
-                value = pl.slice(block, [1, D], [head * K + row - past, 0])
+        with pl.spmd(V * C // history_tile, name_hint="orthrus_training_kv_join"):
+            start = pl.tile.get_block_idx() * history_tile
+            row = start % C
+            head = start // C
+            if row + history_tile <= past:
+                out[start:start + history_tile, :] = pl.slice(history, [history_tile, D], [start, 0])
+            elif row >= past + width:
+                out[start:start + history_tile, :] = pl.full([history_tile, D], dtype=pl.BF16, value=0.)
             else:
-                value = pl.full([1, D], dtype=pl.BF16, value=0.)
-            out[task:task + 1, 0:D] = value
+                # Only the tiles touching the draft block need per-row selection.
+                for offset in pl.range(history_tile):
+                    index = row + offset
+                    if index < past:
+                        value = pl.slice(history, [1, D], [start + offset, 0])
+                    elif index < past + width:
+                        value = pl.slice(block, [1, D], [head * K + index - past, 0])
+                    else:
+                        value = pl.full([1, D], dtype=pl.BF16, value=0.)
+                    out[start + offset:start + offset + 1, :] = value
         return out
 
     @kernel
