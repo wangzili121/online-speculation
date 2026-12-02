@@ -166,3 +166,11 @@ K4 三候选在本轮两种并发下最快，比 AR 高 46.81%／44.21%，吞吐
 | K32 长接受前缀回放 | 22.50／22.44 | 97.37／142.34 |
 
 同卡原生 MTP3 为 65.92／108.93 tok/s。长前缀回放通过参考 AR 注入目标接受长度，保留真实起草、验证与回滚开销。现有 head 的实测仍以 K8 表现最好，单请求七候选、双请求五候选。K16 和 K32 对照使用八行部署版本 `be12534`。[同卡块宽和接受数](validation/pypto-qwen38/tp2-round6-20261201/matched-long-widths.json)
+
+A2 TP2 发布提交 `1b4386c` 组合了 M16 投影与八行分组验证的候选上限。真实 27B、512 上下文、K32/31 候选、三条 GSM8K 各 64 token。单／双请求的受控长前缀均接受 180 个候选、各 8 个请求轮次，分别发出 26／20 次验证调用。单／双全部输出匹配同卡 AR，temperature=1 和混合批同种子与四行回退一致。17 项 CPU 测试通过。[发布回归](validation/pypto-qwen38/tp2-round6-20261201/grouped-long-release-smoke.json)
+
+K8 七候选在同卡的约 4.5 受控回放中达到单／双请求 55.44／95.27 tok/s，MTP3 为 64.93／107.63 tok/s。回放保留起草开销，接受数按每个有起草的请求轮计，排除主模型补出的 token。新离线 head 尚待在同一评测设置下对比。[K8 吞吐与接受数](validation/pypto-qwen38/tp2-round6-20261201/k8-matched-acceptance.json)
+
+## 90 MiB 分组发布的服务回归
+
+真实 TP2 last-4 同进程测试覆盖单／双请求、greedy 和 temperature=1 Top-K8、K8 三候选、512 上下文。三组各 20 次更新与发布，全部输出、非耗时训练统计、两 rank 六组活跃 BF16 bank 哈希一致。rank 0 本地发布、独立跨卡窗口、90 MiB 分组窗口单次平均发布 149.31／94.85／93.57 ms，服务吞吐 16.50／18.29／18.36 tok/s。分组窗口主要节省首次发布初始化。[服务数据](validation/pypto-qwen38/tp2-round6-20261201/grouped-publication-online.json)
