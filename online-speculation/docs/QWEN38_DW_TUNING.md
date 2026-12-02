@@ -579,3 +579,7 @@ The early fixed-head result is the throughput gate. The state rollback and
 online learner acceptance use separate real-worker comparisons before
 deployment.
 [Raw same-worker data](validation/pypto-qwen38/tp2-round6-20261201/short-rowwise-tp2-serving.json)
+
+真实四层后缀训练复验在 111 的 A2 卡 7 使用同一个工作区，分别从同一份 step160 head 重放 Adam。物理块 16 行、有效位置最多 16 个、上下文 512。五次更新与一次故意构造的无效更新的结果一致，覆盖约 4.55 亿参数和 6.37 GB 的 FP32 参数、优化器及 BF16 权重。每步总中位数从 184.69 到 185.18 ms，保留现有反向实现。将 GDN 的 Q/K 归一化在 value head 之间共享，物理 16／32 行的 11 个形状中全部逐位一致，前向与反向均未见稳定收益，保留现有实现。[四层训练结果](validation/pypto-qwen38/tp2-round6-20261201/gdn-vjp-last4-ab.json) · [共享归一化结果](validation/pypto-qwen38/tp2-round6-20261201/gdn-shared-qk-ab.json)
+
+167 卡 2/3 的真实 27B GDN 回滚计时使用同一组权重、512 上下文、八至十六行的九组单／双请求布局，各重复六次。保留部分输入后重新递推可以节省快照存储，七组验证加恢复耗时增加 0.37–4.24 ms，另两组分别下降 0.25 和 2.39 ms。默认继续保存完整快照。[各布局及阶段耗时](validation/pypto-qwen38/tp2-round6-20261201/gdn-replay-timing-summary.json)

@@ -1,0 +1,220 @@
+{
+  "context": 512,
+  "candidates": 31,
+  "verify_rows": 16,
+  "timing_repeats": 6,
+  "physical_cards": "2,3",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "cases": [
+    {
+      "positions": [
+        127
+      ],
+      "counts": [
+        8
+      ],
+      "accepted": [
+        7
+      ],
+      "full": {
+        "verify_ms": 45.4941255,
+        "restore_ms": 2.181256,
+        "total_ms": 47.6736165
+      },
+      "replay": {
+        "verify_ms": 48.4203535,
+        "restore_ms": 3.12706,
+        "total_ms": 51.914245
+      },
+      "saved_ms": -4.2406285
+    },
+    {
+      "positions": [
+        125,
+        254
+      ],
+      "counts": [
+        8,
+        5
+      ],
+      "accepted": [
+        3,
+        4
+      ],
+      "full": {
+        "verify_ms": 49.337319,
+        "restore_ms": 2.2894405,
+        "total_ms": 51.6267595
+      },
+      "replay": {
+        "verify_ms": 50.9176305,
+        "restore_ms": 3.0513195,
+        "total_ms": 54.0273355
+      },
+      "saved_ms": -2.400576000000001
+    },
+    {
+      "positions": [
+        31
+      ],
+      "counts": [
+        9
+      ],
+      "accepted": [
+        1
+      ],
+      "full": {
+        "verify_ms": 46.849067,
+        "restore_ms": 2.4034665,
+        "total_ms": 49.2870985
+      },
+      "replay": {
+        "verify_ms": 47.0600575,
+        "restore_ms": 2.573958,
+        "total_ms": 49.6536795
+      },
+      "saved_ms": -0.3665810000000036
+    },
+    {
+      "positions": [
+        126
+      ],
+      "counts": [
+        16
+      ],
+      "accepted": [
+        15
+      ],
+      "full": {
+        "verify_ms": 48.911587,
+        "restore_ms": 2.326706,
+        "total_ms": 51.165423
+      },
+      "replay": {
+        "verify_ms": 48.833241,
+        "restore_ms": 3.559632,
+        "total_ms": 52.3598125
+      },
+      "saved_ms": -1.1943894999999998
+    },
+    {
+      "positions": [
+        127
+      ],
+      "counts": [
+        13
+      ],
+      "accepted": [
+        8
+      ],
+      "full": {
+        "verify_ms": 52.0191435,
+        "restore_ms": 3.1139355,
+        "total_ms": 55.0133335
+      },
+      "replay": {
+        "verify_ms": 49.67815,
+        "restore_ms": 2.900029,
+        "total_ms": 52.628274
+      },
+      "saved_ms": 2.385059500000004
+    },
+    {
+      "positions": [
+        495
+      ],
+      "counts": [
+        16
+      ],
+      "accepted": [
+        16
+      ],
+      "full": {
+        "verify_ms": 49.2223245,
+        "restore_ms": 0.0,
+        "total_ms": 49.2223245
+      },
+      "replay": {
+        "verify_ms": 48.972502,
+        "restore_ms": 0.0,
+        "total_ms": 48.972502
+      },
+      "saved_ms": 0.2498225000000005
+    },
+    {
+      "positions": [
+        31,
+        126
+      ],
+      "counts": [
+        16,
+        16
+      ],
+      "accepted": [
+        1,
+        14
+      ],
+      "full": {
+        "verify_ms": 62.1315925,
+        "restore_ms": 2.3486865,
+        "total_ms": 64.480279
+      },
+      "replay": {
+        "verify_ms": 62.364416,
+        "restore_ms": 3.4182965,
+        "total_ms": 65.8664635
+      },
+      "saved_ms": -1.3861844999999988
+    },
+    {
+      "positions": [
+        126,
+        255
+      ],
+      "counts": [
+        4,
+        16
+      ],
+      "accepted": [
+        4,
+        11
+      ],
+      "full": {
+        "verify_ms": 60.0926625,
+        "restore_ms": 2.2488005,
+        "total_ms": 62.372929
+      },
+      "replay": {
+        "verify_ms": 61.3683915,
+        "restore_ms": 3.572382,
+        "total_ms": 65.3031555
+      },
+      "saved_ms": -2.9302265000000034
+    },
+    {
+      "positions": [
+        257,
+        498
+      ],
+      "counts": [
+        16,
+        12
+      ],
+      "accepted": [
+        10,
+        3
+      ],
+      "full": {
+        "verify_ms": 61.8925515,
+        "restore_ms": 2.3343365,
+        "total_ms": 64.305529
+      },
+      "replay": {
+        "verify_ms": 62.5776925,
+        "restore_ms": 3.3296155,
+        "total_ms": 65.9363135
+      },
+      "saved_ms": -1.63078449999999
+    }
+  ]
+}
