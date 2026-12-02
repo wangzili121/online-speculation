@@ -28,7 +28,15 @@ bash run.sh gsm8k
 
 `gsm8k` 先拉官方 CANN 9.1.1 的 910B ARM64 开发镜像，固定 digest 见 `runtime.sh`。然后按固定提交下载和构建 PyPTO、Simpler、PTO-ISA，对 PTOAS 0.65 wheel 验 SHA256。构建评测镜像后，下载固定版本基模和 GSM8K，校验并转换离线头，探测两张 NPU，再执行单请求五组对照。输入、生成预算、卡号、TP、同步调度和基模一致，原生 MTP3 使用上游融合 decode。构建日志在 `$WORK_ROOT/runtime-build.log`，参与对照的镜像 ID 与源码版本写进各组结果。
 
-公司机器要能通过 GitHub 账号凭据读取 Qwen fork。`bash run.sh sources` 可先验证源码获取。Serving 从 Qwen fork 的 `a2-orthrus-company-tp2` 取固定提交 `a7b1f541470e350cefd18add5676b53761405461`。在线学习器使用本仓固定提交 `b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向镜像仓。Serving 合入上游 `9dd3aaf` 的 TP2 decode 优化，保留 Orthrus 在线更新与发布路径，并纳入固定头分支的 K8 双请求和 BF16 候选选择优化。在线学习器包含 16 行权重梯度的调度优化，主要作用于 last-4。PyPTO 工具链与上游的 `pypto.pin` 一致。
+评测脚本通过 HTTPS 下载 GitHub 源码。公开仓库可直接 clone，拉取私有 Qwen fork 时需要有读权限的 GitHub HTTPS 凭据。如果公司机器已安装 GitHub CLI，可以这样配置 Git 认证并验证源码获取。
+
+```bash
+gh auth login --hostname github.com --git-protocol https
+gh auth setup-git --hostname github.com
+bash run.sh sources
+```
+
+Serving 从 Qwen fork 的 `a2-orthrus-company-tp2` 取固定提交 `a7b1f541470e350cefd18add5676b53761405461`。在线学习器使用本仓固定提交 `b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向 HTTPS 镜像仓。Serving 合入上游 `9dd3aaf` 的 TP2 decode 优化，保留 Orthrus 在线更新与发布路径，并纳入固定头分支的 K8 双请求和 BF16 候选选择优化。在线学习器包含 16 行权重梯度的调度优化，主要作用于 last-4。PyPTO 工具链与上游的 `pypto.pin` 一致。
 
 ### 单独构建镜像
 
@@ -41,7 +49,7 @@ bash run.sh build
 docker image inspect orthrus-qwen38-company:a7b1f54-mtp --format '{{.Id}}'
 ```
 
-`runtime.sh` 下载和编译固定的 PyPTO 工具链，生成 `orthrus-qwen38-runtime:cann911-9875278`。`run.sh build` 在这个镜像上加进 serving、learner 和评测代码。接着用 `bash run.sh model` 下载基模，用 `bash run.sh download` 下载数据。执行 `run.sh prepare` 等价于把这些准备步骤一起跑。遇到 GitHub HTTPS 路由问题时，也可设 `LEARNER_URL=git@github.com:wangzili121/online-speculation.git`。
+`runtime.sh` 下载和编译固定的 PyPTO 工具链，生成 `orthrus-qwen38-runtime:cann911-9875278`。`run.sh build` 在这个镜像上加进 serving、learner 和评测代码。接着用 `bash run.sh model` 下载基模，用 `bash run.sh download` 下载数据。执行 `run.sh prepare` 等价于把这些准备步骤一起跑。
 
 ```bash
 # 也可以逐阶段执行

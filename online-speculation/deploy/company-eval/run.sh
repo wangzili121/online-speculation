@@ -51,7 +51,7 @@ sources() {
   local qwen_checkout="$state/qwen.git"
   local qwen=pypto-serving-qwen3.8-27B
   local learner_checkout
-  fetch "$qwen_checkout" "${QWEN_URL:-git@github.com:wangzili121/Qwen3.8-27B.git}" "$qwen_pin"
+  fetch "$qwen_checkout" "${QWEN_URL:-https://github.com/wangzili121/Qwen3.8-27B.git}" "$qwen_pin"
   learner_checkout="$(git -C "$here" rev-parse --show-toplevel)"
   if ! git -C "$learner_checkout" cat-file -e "$learner_pin:online-speculation/src" 2>/dev/null; then
     learner_checkout="$state/learner.git"
