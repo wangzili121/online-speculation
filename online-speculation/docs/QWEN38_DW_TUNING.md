@@ -601,3 +601,7 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 四行逐行归约另在 61 卡 6/7 跑了独立 KV/GDN 回滚探针，512 上下文、三候选。7 组实际单／双请求、跨页和不同拒绝位置的 37 行全词表验证 logits、10 份 KV/GDN 接受后状态、10 行续写 logits 均与逐 token AR 逐位一致。[回滚实测](validation/pypto-qwen38/tp2-round6-20261201/short-rowwise-state-parity.json)
 
 在 Adam 与 BF16 渲染融合的基础上，把候选参数有限性和平方和的首级归约也移到同一次权重遍历，保持 4096 元素原归约分组。111 卡 7 使用相同 step160、真实 last-4、512 上下文和物理 16 行，五次更新与一次拒绝的梯度统计、最终 6.37 GB 状态逐位相同。比较四个预热后的有效步骤，优化器子阶段由 107.01 降到 102.34 ms，整步由 182.58 降到 178.12 ms。这组基线已经融合渲染，未计入 TP2 的实际发布。[实机时延和哈希](validation/pypto-qwen38/tp2-round6-20261201/adam-render-check-fusion-last4-ab.json)
+
+逐行四行 verifier 的真实 last-1 在线在 61 卡 3/5 复验。与 last-4 相同的 313-token 提示、K8 三候选和单／双设置，5／11 次更新以及两 rank 最终 BF16 head、生成、采样 RNG 逐位相同。验证累计用时由 3.403／4.385 秒变为 3.257／4.244 秒。双请求候选作为该形状首次起草测量多花约 3.21 秒，与 last-4 测得的首次起草差额相近。分别预热每一臂的实际 B1/B2 形状后再比较在线端到端性能。[last-1 精度及分段时间](validation/pypto-qwen38/tp2-round6-20261201/short-rowwise-last1-ab.json)
+
+异步 Orthrus 在 167 卡 2/3 跑过真实 last-4。K8 七候选、313-token 提示、单请求 greedy、双请求混合采样，生成、RNG、更新统计、两 rank 发布哈希与同步一致。异步分别排了 63／65 次后续批。B1 的中位 TPOT 41.90→40.02 ms。B2 的首次起草在异步臂额外花约 3.17 秒，该用例本来只预热单请求，需补齐 B2 预热再判断吞吐。[真实 TP2 异步回归](validation/pypto-qwen38/tp2-round6-20261201/orth-async-last4-ab.json)
