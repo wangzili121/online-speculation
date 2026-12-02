@@ -8,12 +8,12 @@ state="${WORK_ROOT:-$storage/orthrus-eval-work}"
 mkdir -p "$state"
 state="$(cd -- "$state" && pwd)"
 data="${DATA_ROOT:-$state/data}"
-image="${EVAL_IMAGE:-orthrus-qwen38-company:a7b1f54-mtp}"
+image="${EVAL_IMAGE:-orthrus-qwen38-company:c619e3d-mtp}"
 export PYPTO_BASE_IMAGE="${RUNTIME_IMAGE:-orthrus-qwen38-runtime:cann911-9875278}"
 export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
-qwen_pin=a7b1f541470e350cefd18add5676b53761405461
+qwen_pin=c619e3dc012f965efad14ef43ae39a513e00294c
 learner_pin=b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d
 
 usage() {
@@ -252,8 +252,17 @@ full() {
   if [[ "${SAVE_UPDATED_HEADS:-0}" == 1 ]]; then flags+=(--export-head); fi
   for domain in "${domains[@]}"; do
     if [[ -f "$base/$domain/report.json" ]]; then
-      python3 -c 'import json,sys; raise SystemExit(not json.load(open(sys.argv[1]))["complete"])' \
-        "$base/$domain/report.json" || { echo "Incomplete prior run in $base/$domain; choose a new RUN_DIR" >&2; return 2; }
+      python3 - "$base/$domain/report.json" "$qwen_pin" "$learner_pin" <<'PY' || {
+import json
+import sys
+
+with open(sys.argv[1]) as stream:
+    report = json.load(stream)
+raise SystemExit(not report["complete"] or report.get("source_pins") != dict(qwen=sys.argv[2], learner=sys.argv[3]))
+PY
+        echo "Prior run in $base/$domain is incomplete or uses different sources; choose a new RUN_DIR" >&2
+        return 2
+      }
     else
       RUN_DIR="$base/$domain" run "$@" --domain "$domain" "${flags[@]}"
     fi
