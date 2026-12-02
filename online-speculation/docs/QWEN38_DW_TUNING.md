@@ -110,6 +110,10 @@ K4 三候选在本轮两种并发下最快，比 AR 高 46.81%／44.21%，吞吐
 
 受控条件下，八行的整网验证次数从单／双请求的 264／138 降至 138／72。相对 MTP3 的吞吐差距为 14.61%／11.48%。受控回放保留计算和提交开销，使用预先算出的 AR 候选来覆盖指定的接受区间。[同卡吞吐、形状和阶段时间](validation/pypto-qwen38/tp2-round6-20261201/grouped-eight-serving.json)
 
+部署提交 `be12534` 在 `a2-orthrus-tp2` 增加 `--orthrus-verify-rows 8`。适用范围为固定 head、512 上下文、4–7 个候选和纯 greedy 请求批。合并版在 111 原生基线同卡复验 96 个生成序列，全部逐 token 匹配 AR。带一个或两个采样请求的批均沿四行路径，temperature=1、Top-K8 的固定种子输出一致。所测 K8 组中，单请求的七候选最快（34.51 tok/s），双请求的五候选最快（59.74 tok/s）。16 项 CPU 回归通过，另一对 A2 上完整 logits、KV 和 GDN 状态逐位一致。[部署复验原始指标](validation/pypto-qwen38/tp2-round6-20261201/grouped-eight-release.json)
+
+起草侧 LM 投影与 greedy top-1 融合的六组 M16 独立对照逐位一致，从 2.05–2.22 ms 降到 1.81–1.86 ms。整网 K4 三候选的单请求为 32.88 → 32.88 tok/s，双请求为 59.64 → 59.81 tok/s。全部 greedy 以及纯采样、混合温度的固定种子输出一致。该版本仍为独立候选。[起草服务指标](validation/pypto-qwen38/tp2-round6-20261201/draft-top1-serving.json)
+
 ## last-4 权重发布微基准
 
 双卡间传输各三个 BF16 层片，更新写到 rank 1 的待发布缓冲。QKV 为 150 MiB（每层 5120×5120），输出投影为 90 MiB（每层 5120×3072）。同卡交错八次，从两批不同输入核对全部 BF16 位。向目标卡直接推送分别为 10.15、7.00 ms，主机中转为 76.40、46.63 ms。服务候选按层复用通信窗口，完整在线发布与启动成本另行复验。[原始采样](validation/pypto-qwen38/tp2-round6-20261201/peer-matrices-copy.json)

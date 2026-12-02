@@ -1,0 +1,245 @@
+{
+  "mode": "orthrus",
+  "samples": [
+    {
+      "fused": false,
+      "exact": true,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "batch": 1,
+      "seconds": 23.35797196,
+      "tok_s": 32.87956682691385,
+      "stats": {
+        "proposed": 746,
+        "accepted": 499,
+        "rejected_rounds": 154,
+        "draft_ns": 10759470546,
+        "verify_ns": 12044576471,
+        "rounds": 253,
+        "verify_calls": 253,
+        "restore_ns": 235592532
+      },
+      "num_sequences": 12,
+      "outputs_sha256": "3c0e4113de7cd13636457a5ab45bd451a0dffd3dbfaea5a25b86c8226619a658"
+    },
+    {
+      "fused": true,
+      "exact": true,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "batch": 1,
+      "seconds": 23.355470761000003,
+      "tok_s": 32.88308798649609,
+      "stats": {
+        "proposed": 746,
+        "accepted": 499,
+        "rejected_rounds": 154,
+        "draft_ns": 10730919993,
+        "verify_ns": 12064286152,
+        "rounds": 253,
+        "verify_calls": 253,
+        "restore_ns": 237405788
+      },
+      "num_sequences": 12,
+      "outputs_sha256": "3c0e4113de7cd13636457a5ab45bd451a0dffd3dbfaea5a25b86c8226619a658"
+    },
+    {
+      "fused": false,
+      "exact": true,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "batch": 2,
+      "seconds": 12.877008356000001,
+      "tok_s": 59.64118207954356,
+      "stats": {
+        "proposed": 734,
+        "accepted": 499,
+        "rejected_rounds": 146,
+        "draft_ns": 5704491715,
+        "verify_ns": 6819483137,
+        "rounds": 249,
+        "verify_calls": 129,
+        "restore_ns": 162816342
+      },
+      "num_sequences": 12,
+      "outputs_sha256": "3c0e4113de7cd13636457a5ab45bd451a0dffd3dbfaea5a25b86c8226619a658"
+    },
+    {
+      "fused": true,
+      "exact": true,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "batch": 2,
+      "seconds": 12.840983216000001,
+      "tok_s": 59.808504308537984,
+      "stats": {
+        "proposed": 734,
+        "accepted": 499,
+        "rejected_rounds": 146,
+        "draft_ns": 5684713862,
+        "verify_ns": 6805981498,
+        "rounds": 249,
+        "verify_calls": 129,
+        "restore_ns": 162977432
+      },
+      "num_sequences": 12,
+      "outputs_sha256": "3c0e4113de7cd13636457a5ab45bd451a0dffd3dbfaea5a25b86c8226619a658"
+    }
+  ],
+  "revision": "de3a335+draft-top1",
+  "physical_cards": "3,6",
+  "prompt_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "contexts": [
+    51,
+    41,
+    55,
+    87,
+    51,
+    79,
+    38,
+    52,
+    69,
+    65,
+    78,
+    124
+  ],
+  "count": 12,
+  "width": 4,
+  "candidates": 3,
+  "max_model_len": 512,
+  "max_new_tokens": 64,
+  "sampling": [
+    {
+      "batch": 1,
+      "mixed": false,
+      "exact": true,
+      "samples": [
+        {
+          "batch": 1,
+          "seconds": 3.603924751,
+          "tok_s": 17.758417398210543,
+          "stats": {
+            "proposed": 67,
+            "accepted": 39,
+            "rejected_rounds": 16,
+            "draft_ns": 1746894289,
+            "verify_ns": 1158023009,
+            "rounds": 23,
+            "verify_calls": 23,
+            "restore_ns": 26055404
+          },
+          "num_sequences": 2,
+          "outputs_sha256": "705e1b2e1318f972ac4b912c3e80262c84639f991dcd7eea3e2228bc49291739"
+        },
+        {
+          "batch": 1,
+          "seconds": 3.5220013470000002,
+          "tok_s": 18.171486519877245,
+          "stats": {
+            "proposed": 67,
+            "accepted": 39,
+            "rejected_rounds": 16,
+            "draft_ns": 1682556284,
+            "verify_ns": 1157539184,
+            "rounds": 23,
+            "verify_calls": 23,
+            "restore_ns": 26135317
+          },
+          "num_sequences": 2,
+          "outputs_sha256": "705e1b2e1318f972ac4b912c3e80262c84639f991dcd7eea3e2228bc49291739"
+        }
+      ]
+    },
+    {
+      "batch": 2,
+      "mixed": true,
+      "exact": true,
+      "samples": [
+        {
+          "batch": 2,
+          "seconds": 1.8573902530000002,
+          "tok_s": 34.45694834277781,
+          "stats": {
+            "proposed": 64,
+            "accepted": 39,
+            "rejected_rounds": 14,
+            "draft_ns": 836012729,
+            "verify_ns": 657775646,
+            "rounds": 22,
+            "verify_calls": 11,
+            "restore_ns": 17266028
+          },
+          "num_sequences": 2,
+          "outputs_sha256": "2dc4c5b24c5b8f44ad903cd7d494d1efe354a1a1cb86105b47761aac83f3db67"
+        },
+        {
+          "batch": 2,
+          "seconds": 1.8560301170000002,
+          "tok_s": 34.48219908384169,
+          "stats": {
+            "proposed": 64,
+            "accepted": 39,
+            "rejected_rounds": 14,
+            "draft_ns": 835164621,
+            "verify_ns": 658533896,
+            "rounds": 22,
+            "verify_calls": 11,
+            "restore_ns": 17514851
+          },
+          "num_sequences": 2,
+          "outputs_sha256": "2dc4c5b24c5b8f44ad903cd7d494d1efe354a1a1cb86105b47761aac83f3db67"
+        }
+      ]
+    }
+  ],
+  "complete": true
+}
