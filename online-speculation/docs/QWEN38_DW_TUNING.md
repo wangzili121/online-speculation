@@ -641,3 +641,5 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 111 卡 7 对 BF16 M16 的 draft FFN gate/up 加 SwiGLU 做独立 PipeUtilization 采样。这项探针每次执行 64 层同型投影，四组 resident 权重，160 次重复。21 个 Cube core 的 MTE2 中位数 77.8%（77.1%–78.3%），MAC 中位数 20.6%，MTE1 中位数 70.2%。优先检查权重搬运和执行重叠。该为独立测量的每核聚合，未用于推断整网 HBM 带宽或硬件上限。CANN 8.5.2 的 app 采集没有捕获分布式 worker 的记录；单设备系统采集成功，通过同版本的分析入口解析。[采样数据](validation/pypto-qwen38/tp2-round6-20261201/draft-ffn-pipe-utilization.json)
 
 同卡完成起草侧 48 层 GDN 只读卷积和 Q/K 归一化的融合台架。使用非零历史，原 FP32 加法和 BF16 舍入顺序，各形状的 V、FP32 Q/K 全部逐位匹配。块行数 1×16、2×8、1×32、2×16、2×32 的一次单卡调用分别从 1.294、1.504、1.362、1.580、1.703 ms 降到 1.204、1.438、1.202、1.426、1.384 ms。真实服务候选已接好，排队比较同一 head 的 K8 真轨迹和接受数约 4.5 的回放。[设备数值和时延](validation/pypto-qwen38/tp2-round6-20261201/draft-conv-qk-isolated-ab.json)
+
+四行 GDN 融合已在 fork 的 0705a2a 启用固定 head 路径，生产入口 19 项 CPU 回归通过。last-4 使用真实 27B、313-token 提示、K8 三候选和同形状预热后，单／双输出、采样 RNG、5／11 次更新、2／5 次发布和权重哈希继续逐位一致。整体吞吐分别是 20.20→19.46、21.02→20.86 tok/s，在线仍走已发布的逐行 verifier。两种执行模式各自使用通过吞吐门槛的路径。[last-4 对照](validation/pypto-qwen38/tp2-round6-20261201/short-gdn-epilogue-last4-warmed.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/0705a2a)
