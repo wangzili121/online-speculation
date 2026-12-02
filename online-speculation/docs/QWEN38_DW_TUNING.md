@@ -554,3 +554,28 @@ for each request. This narrows the reproducible difference to target prefill
 partitioning. The state-only result does not establish a final logit delta.
 A separate run uses the compact-tail layout to read the final logits.
 [State data](validation/pypto-qwen38/tp2-round6-20261201/prefix-prefill-state-parity.json)
+
+### Rowwise TP reduction for the four-row verifier
+
+Only the Orthrus M16 target calls with four-row snapshots select the candidate
+kernel schedule. It reuses the rowwise TP reduction and fused residual/RMSNorm
+schedule from the wider verifier. The ordinary AR, native MTP3 and eight-row
+routes use their current paths.
+
+The same worker served 12 identical 64-output-token GSM8K requests using
+the same BF16 27B model, trained head and A2 TP2 cards 6/7. Its K4 configuration
+proposed three tokens. B1 tested baseline then candidate and B2 used reverse
+order. All greedy outputs matched AR. Both arms matched their round and accept
+counts, 144 audited full-vocabulary verifier logits rows, and the same-seed
+temperature-1/Top-K8 outputs and RNG state, including a mixed B2 batch.
+
+| Metric | B1 original → rowwise | B2 original → rowwise |
+| --- | ---: | ---: |
+| End-to-end tok/s | 32.490 → 33.468 (+3.01%) | 59.860 → 61.728 (+3.12%) |
+| Target time per verifier call | 48.515 → 45.385 ms (−6.45%) | 53.147 → 50.089 ms (−5.75%) |
+| Verifier calls and accepted tokens | 253 / 499 in both arms | 129 / 499 in both arms |
+
+The early fixed-head result is the throughput gate. The state rollback and
+online learner acceptance use separate real-worker comparisons before
+deployment.
+[Raw same-worker data](validation/pypto-qwen38/tp2-round6-20261201/short-rowwise-tp2-serving.json)
