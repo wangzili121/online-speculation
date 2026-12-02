@@ -12,7 +12,7 @@ import torch
 from safetensors.torch import save_file
 
 from serving.orthrus.checkpoint import BLOCK, FORMAT, POLICY, VOCABULARY, digest, load_manifest, tensor_schema
-from serving.weight import verify_model_identity
+from serving.weight import EXPECTED_DIGESTS, FULL_HEAD_DIM, verify_model_identity
 
 MANIFEST_KEYS = ("base_config_sha256", "base_index_sha256", "block_size", "mask_token_id", "hybrid_policy")
 GOAL_PLUS_FORMAT = "goal-plus-orthrus-draft-deployment-v1"
@@ -155,7 +155,7 @@ def shard(layer, name, weight, rank):
     return value.to(dtype=dtype, copy=True, memory_format=torch.contiguous_format)
 
 
-def load_goal_plus(model, payloads):
+def load_goal_plus(payloads, *, model=None):
     """Validate rank identities and adapt Goal Plus' split Q/gate projections."""
     from blockspec.pypto_qwen38.head import merge_parameter
 
@@ -181,18 +181,25 @@ def load_goal_plus(model, payloads):
     if not isinstance(config, Mapping) or not isinstance(source, Mapping):
         raise ValueError("Goal Plus draft requires model configuration and source hashes")
     pinned = json.loads(Path(__file__).with_name("modelscope-shards.json").read_text())["shards"]
-    if (source.get("config_sha256") != digest(model / "config.json")
+    tokenizer_hashes = source.get("tokenizer_sha256")
+    if (source.get("config_sha256") != EXPECTED_DIGESTS["config.json"]
             or source.get("weight_sha256") != {name: spec["sha256"] for name, spec in pinned.items()}
-            or source.get("tokenizer_sha256", {}).get("tokenizer.json") != digest(model / "tokenizer.json")):
+            or not isinstance(tokenizer_hashes, Mapping)
+            or tokenizer_hashes.get("tokenizer.json") != EXPECTED_DIGESTS["tokenizer.json"]):
         raise ValueError("Goal Plus training base hashes differ from the pinned BF16 Qwen3.8 model")
-    base = json.loads((model / "config.json").read_text())["text_config"]
-    layout_fields = ("hidden_size", "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
-                     "head_dim", "layer_types", "linear_num_key_heads", "linear_num_value_heads",
-                     "linear_key_head_dim", "linear_value_head_dim", "linear_conv_kernel_dim")
-    if (any(config.get(key) != base[key] for key in layout_fields)
-            or config.get("attn_output_gate") is not True or config.get("zero_centered_rms") is not True
-            or config.get("attention_bias") is not False):
+    if (config.get("head_dim") != FULL_HEAD_DIM or config.get("attn_output_gate") is not True
+            or config.get("zero_centered_rms") is not True or config.get("attention_bias") is not False):
         raise ValueError("Goal Plus draft architecture differs from the PyPTO gated-attention layout")
+    mask = config.get("mask_token_id")
+    if config.get("block_size") != BLOCK or type(mask) is not int or not 0 <= mask < VOCABULARY:
+        raise ValueError("Goal Plus draft requires K32 and a valid mask token ID")
+    if model is not None:
+        base = json.loads((model / "config.json").read_text())["text_config"]
+        layout_fields = ("hidden_size", "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
+                         "head_dim", "layer_types", "linear_num_key_heads", "linear_num_value_heads",
+                         "linear_key_head_dim", "linear_value_head_dim", "linear_conv_kernel_dim")
+        if any(config.get(key) != base[key] for key in layout_fields):
+            raise ValueError("Goal Plus draft architecture differs from the pinned model config")
 
     states = [payload["state"] for _, payload in sorted(zip(ranks, payloads))]
     aliases = {"q_proj.weight": "q.weight", "k_proj.weight": "k.weight",
@@ -212,18 +219,20 @@ def load_goal_plus(model, payloads):
             value = state[name]
             if not isinstance(value, torch.Tensor) or tuple(value.shape) != shape:
                 raise ValueError(f"Goal Plus rank {rank}: expected {name} with shape {shape}")
+            if value.dtype != torch.bfloat16 and not (name.endswith(".A_log") and value.dtype == torch.float32):
+                raise ValueError(f"Goal Plus rank {rank}: unexpected dtype {value.dtype} for {name}")
 
     def read(layer, name):
         head = f"layers.{layer}.attention.draft."
         values = [state[head + aliases.get(name, name)] for state in states]
         if name == "q_proj.weight":
-            values = [interleave_q_gate(q, state[head + "gate.weight"], base["head_dim"])
+            values = [interleave_q_gate(q, state[head + "gate.weight"], FULL_HEAD_DIM)
                       for q, state in zip(values, states, strict=True)]
         return merge_parameter(layer, name, values)
 
     supplied = dict(base_config_sha256=source["config_sha256"],
-                    base_index_sha256=digest(model / "model.safetensors.index.json"),
-                    block_size=config.get("block_size"), mask_token_id=config.get("mask_token_id"),
+                    base_index_sha256=EXPECTED_DIGESTS["model.safetensors.index.json"],
+                    block_size=config["block_size"], mask_token_id=mask,
                     hybrid_policy=POLICY)
     return supplied, read
 
@@ -236,10 +245,29 @@ def interleave_q_gate(q, gate, head_dim):
                        dim=1).reshape(-1, width)
 
 
-def convert(checkpoint, metadata, model, destination):
+def checkpoint_paths(checkpoint):
     paths = sorted(checkpoint.glob("*.pt")) if checkpoint.is_dir() else [checkpoint]
     if not paths or len(paths) > 4:
         raise ValueError("Expected a .pt file or a directory with the complete Goal Plus rank bundle")
+    return paths
+
+
+def check_goal_plus(checkpoint):
+    paths = checkpoint_paths(checkpoint)
+    payloads = [read_checkpoint(path) for path in paths]
+    if payloads[0].get("format") != GOAL_PLUS_FORMAT:
+        raise ValueError("check-head expects a complete Goal Plus deployment checkpoint")
+    contract, _ = load_goal_plus(payloads)
+    first = payloads[0]
+    return dict(status="passed", step=first["step"], tp=first["tp_world_size"],
+                ranks={path.name: payload["tp_rank"] for path, payload in zip(paths, payloads, strict=True)},
+                tensors_per_rank=len(first["state"]), block_size=contract["block_size"],
+                mask_token_id=contract["mask_token_id"], base_weights_match_pinned_bf16=True,
+                training_execution_dtype=first["source"].get("execution_dtype"))
+
+
+def convert(checkpoint, metadata, model, destination):
+    paths = checkpoint_paths(checkpoint)
     payloads = [read_checkpoint(path) for path in paths]
     payload = payloads[0]
     goal_plus = payload.get("format") == GOAL_PLUS_FORMAT
@@ -249,7 +277,7 @@ def convert(checkpoint, metadata, model, destination):
         raise ValueError("A directory input requires Goal Plus deployment checkpoints")
     verify_model_identity(model)
     if goal_plus:
-        supplied, read = load_goal_plus(model, payloads)
+        supplied, read = load_goal_plus(payloads, model=model)
         if metadata:
             override = json.loads(metadata.read_text())
             if any(supplied[key] != override.get(key) for key in MANIFEST_KEYS):
@@ -305,9 +333,13 @@ def main():
     parser.add_argument("--model", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--inspect", action="store_true")
+    parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if args.inspect:
         print(json.dumps(inspect_checkpoint(args.checkpoint), indent=2))
+        return
+    if args.check:
+        print(json.dumps(check_goal_plus(args.checkpoint), indent=2))
         return
     if any(value is None for value in (args.model, args.output)):
         parser.error("conversion requires --model and --output")

@@ -76,6 +76,8 @@ DATASETS="bird cfbench" bash run.sh full --temperature 1
 
 Goal Plus 的 `goal-plus-orthrus-draft-deployment-v1` 交付格式也可以直接转换。将同一 step 的全部 rank 文件放在一个目录，并把 `HEAD_PT` 指向该目录。转换会核对所有 rank 和训练基模哈希，在 CPU 上把分开的 Q 和 gate 按 head 交错打包，再按张量布局重分成 TP2。该格式自带训练元数据，训练源匹配时即可使用。可先用单个 rank 运行 `inspect-head`，查看 `checkpoint_info.base_weights_match_pinned_bf16`。
 
+基模下载期间可以先运行 `HEAD_PT=/path/to/rank-directory bash ./run.sh check-head`。这个命令复用已有镜像，在 CPU 上检查 rank、step、训练基模哈希、张量名称、形状和 dtype。正式转换还会校验实际下载的基模，检查张量的有限值和跨 rank 的重复参数。
+
 基模的 18 个权重分片默认从官方 ModelScope 仓并行下载，默认 4 路，可通过 `MODEL_DOWNLOAD_WORKERS` 调整。每 15 秒报告已写入大小与完成文件数。每个完成的分片按固定 Hugging Face 版本的 SHA256 校验，已完成分片会复用，未完成分片会续传。配置、分词器等小文件仍从固定的 Hugging Face 版本下载。需要由 Hugging Face 下载全部权重时，设置 `MODEL_SOURCE=huggingface`。切换下载源前先停止原下载，并保持相同的 `MODEL_ROOT`。
 
 ```bash

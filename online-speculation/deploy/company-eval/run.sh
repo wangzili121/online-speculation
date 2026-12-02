@@ -16,7 +16,7 @@ learner_pin=b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {gsm8k|all|prepare|sources|smoke|full|build|download|model|inspect-head|convert|run} [benchmark options]
+Usage: run.sh {gsm8k|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 all          Prepare from public sources, run smoke, then all datasets
 prepare      Pull the public CANN image, build pinned PyPTO and evaluation images, download data and BF16 model
@@ -24,6 +24,7 @@ sources      Fetch and verify the two GitHub source revisions used in the image
 smoke        Run a paired GSM8K sanity check on two assigned NPUs
 full         Run paired arms for each DATASETS entry and create summary.md and results.csv
 inspect-head Inspect tensor names/shapes inside HEAD_PT using the built container
+check-head   Check all Goal Plus ranks and pinned training-base hashes without loading the base model
 convert      Convert HEAD_PT (.pt or a complete Goal Plus rank directory) into native TP2
 Run: NPU_DEVICES=4,5, either HEAD_ROOT or HEAD_PT (HEAD_META if metadata is separate)
 Optional: MODEL_ROOT, DATASETS='bird cfbench gsm8k spoc', RUN_DIR, DATA_ROOT, SAVE_IMAGE, EVAL_IMAGE_TAR
@@ -129,12 +130,15 @@ convert() {
   else
     checkpoint="$(file_path "$HEAD_PT")"
   fi
-  if [[ "${1:-}" == --inspect ]]; then
-    [[ -f "$checkpoint" ]] || { echo 'Inspect a single rank .pt file' >&2; return 2; }
+  if [[ "${1:-}" == --inspect || "${1:-}" == --check ]]; then
+    if [[ "$1" == --inspect && ! -f "$checkpoint" ]]; then
+      echo 'Inspect a single rank .pt file' >&2
+      return 2
+    fi
     docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp \
       -v "$checkpoint:/checkpoint.pt:ro" -v "$here/convert_head.py:/opt/orthrus/convert_head.py:ro" \
       -v "$here/modelscope-shards.json:/opt/orthrus/modelscope-shards.json:ro" \
-      "$image" convert /checkpoint.pt --inspect
+      "$image" convert /checkpoint.pt "$1"
     return
   fi
   local metadata meta_sha target
@@ -265,6 +269,7 @@ case "${1:-}" in
   download) download;;
   model) model;;
   inspect-head) convert --inspect;;
+  check-head) convert --check;;
   convert) convert;;
   build) build;;
   run) shift; run "$@";;
