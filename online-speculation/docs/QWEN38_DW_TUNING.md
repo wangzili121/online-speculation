@@ -462,3 +462,16 @@ The actual serving option combines paged history gathering and reached teacher r
 
 On A2 TP2 (context 512, K8/three candidates, 313-token inputs sharing a 255-token prefix), enabling prefix reuse produced seven hits. Of eight output sequences one sampled sequence changed at generated index 21, even though the RNG states matched. The first two losses differed (0.315029 vs 0.316262 at step 1); 10 vs 11 updates completed and final shards differed. This is why prefix reuse remains disabled in the deployment configuration pending isolation from training. The counters here compare prefix reuse on and off with asynchronous scheduling disabled.
 [Diagnostic data](validation/pypto-qwen38/tp2-round6-20261201/last4-prefix-diagnostic.json)
+
+### Sixteen-row serving with K32
+
+A2 TP2 on cards 2/4, BF16 27B, 512 context, K32/31 candidates, same head and 12 GSM8K prompts with 64 generated tokens in each measured arm. Eight and sixteen target rows run in the same serving process. All greedy outputs match the local AR reference. Temperature 1 / Top-K 8, including a mixed greedy/sampling batch, returns identical tokens and generator state with either configuration. The replay measurements still execute the draft and control only its proposed IDs.
+
+| Acceptance | B1 eight / sixteen rows, tok/s | B2 eight / sixteen rows, tok/s | B1 / B2 call counts |
+| --- | ---: | ---: | ---: |
+| Trained head, ~2.3 | 32.736 / 32.018 | 51.682 / 48.402 | 229 / 121, unchanged |
+| Replay, ~4.5 | 53.076 / 51.740 | 84.266 / 78.009 | 138 / 72, unchanged |
+| Replay, ~14.7 | 99.537 / 130.649 | 158.233 / 192.703 | 96→48 / 48→24 |
+
+Widening the first verification costs more if the useful prefix normally fits in eight rows. At ~14.7 acceptance, it halves target passes and yields +31.26% / +21.78% on B1/B2. These observations support testing a per-request width selection policy before changing runtime defaults. The sixteen-row candidate is not part of the deployed release.
+[Serving output and counters](validation/pypto-qwen38/tp2-round6-20261201/sixteen-row-verifier-serving.json)
