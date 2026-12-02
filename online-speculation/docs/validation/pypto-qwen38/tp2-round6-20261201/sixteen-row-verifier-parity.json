@@ -1,0 +1,3961 @@
+{
+  "complete": true,
+  "cases": [
+    {
+      "positions": [
+        31
+      ],
+      "counts": [
+        9
+      ],
+      "accepted": [
+        1
+      ],
+      "logits": [
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                90,
+                11.5625
+              ],
+              [
+                4754,
+                10.9375
+              ]
+            ],
+            "block_top2": [
+              [
+                90,
+                11.5625
+              ],
+              [
+                4754,
+                10.9375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                306,
+                12.125
+              ],
+              [
+                591,
+                11.875
+              ]
+            ],
+            "block_top2": [
+              [
+                306,
+                12.125
+              ],
+              [
+                591,
+                11.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                3147,
+                19.875
+              ],
+              [
+                763,
+                19.875
+              ]
+            ],
+            "block_top2": [
+              [
+                3147,
+                19.875
+              ],
+              [
+                763,
+                19.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                20.0
+              ],
+              [
+                5046,
+                15.4375
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                20.0
+              ],
+              [
+                5046,
+                15.4375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                59605,
+                10.1875
+              ],
+              [
+                12702,
+                9.875
+              ]
+            ],
+            "block_top2": [
+              [
+                59605,
+                10.1875
+              ],
+              [
+                12702,
+                9.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                17.0
+              ],
+              [
+                11023,
+                14.5625
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                17.0
+              ],
+              [
+                11023,
+                14.5625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.375
+              ],
+              [
+                198,
+                14.9375
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.375
+              ],
+              [
+                198,
+                14.9375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                21.5
+              ],
+              [
+                5599,
+                18.375
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                21.5
+              ],
+              [
+                5599,
+                18.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.0
+              ],
+              [
+                1,
+                13.625
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.0
+              ],
+              [
+                1,
+                13.625
+              ]
+            ]
+          }
+        ]
+      ],
+      "restored": [
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        }
+      ],
+      "next_row": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              306,
+              12.125
+            ],
+            [
+              591,
+              11.875
+            ]
+          ],
+          "block_top2": [
+            [
+              306,
+              12.125
+            ],
+            [
+              591,
+              11.875
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "positions": [
+        126
+      ],
+      "counts": [
+        16
+      ],
+      "accepted": [
+        15
+      ],
+      "logits": [
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                90,
+                14.1875
+              ],
+              [
+                4754,
+                13.9375
+              ]
+            ],
+            "block_top2": [
+              [
+                90,
+                14.1875
+              ],
+              [
+                4754,
+                13.9375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                1267,
+                12.625
+              ],
+              [
+                1334,
+                12.5
+              ]
+            ],
+            "block_top2": [
+              [
+                1267,
+                12.625
+              ],
+              [
+                1334,
+                12.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                20.75
+              ],
+              [
+                3147,
+                20.625
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                20.75
+              ],
+              [
+                3147,
+                20.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                5046,
+                15.6875
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                5046,
+                15.6875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                50,
+                10.125
+              ],
+              [
+                32,
+                10.0
+              ]
+            ],
+            "block_top2": [
+              [
+                50,
+                10.125
+              ],
+              [
+                32,
+                10.0
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                16.875
+              ],
+              [
+                11023,
+                14.375
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                16.875
+              ],
+              [
+                11023,
+                14.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                22.0
+              ],
+              [
+                198,
+                15.25
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                22.0
+              ],
+              [
+                198,
+                15.25
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                22.0
+              ],
+              [
+                2256,
+                18.875
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                22.0
+              ],
+              [
+                2256,
+                18.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.125
+              ],
+              [
+                1,
+                13.625
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.125
+              ],
+              [
+                1,
+                13.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                220,
+                22.0
+              ],
+              [
+                328,
+                16.75
+              ]
+            ],
+            "block_top2": [
+              [
+                220,
+                22.0
+              ],
+              [
+                328,
+                16.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                18,
+                20.125
+              ],
+              [
+                17,
+                19.75
+              ]
+            ],
+            "block_top2": [
+              [
+                18,
+                20.125
+              ],
+              [
+                17,
+                19.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                15,
+                22.125
+              ],
+              [
+                20,
+                17.125
+              ]
+            ],
+            "block_top2": [
+              [
+                15,
+                22.125
+              ],
+              [
+                20,
+                17.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                11,
+                22.125
+              ],
+              [
+                92,
+                19.125
+              ]
+            ],
+            "block_top2": [
+              [
+                11,
+                22.125
+              ],
+              [
+                92,
+                19.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                20.375
+              ],
+              [
+                198,
+                14.3125
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                20.375
+              ],
+              [
+                198,
+                14.3125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                8656,
+                22.25
+              ],
+              [
+                284,
+                21.375
+              ]
+            ],
+            "block_top2": [
+              [
+                8656,
+                22.25
+              ],
+              [
+                284,
+                21.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.875
+              ],
+              [
+                4000,
+                15.1875
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.875
+              ],
+              [
+                4000,
+                15.1875
+              ]
+            ]
+          }
+        ]
+      ],
+      "restored": [
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        }
+      ],
+      "next_row": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              763,
+              22.875
+            ],
+            [
+              4000,
+              15.1875
+            ]
+          ],
+          "block_top2": [
+            [
+              763,
+              22.875
+            ],
+            [
+              4000,
+              15.1875
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "positions": [
+        127
+      ],
+      "counts": [
+        13
+      ],
+      "accepted": [
+        8
+      ],
+      "logits": [
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                90,
+                15.75
+              ],
+              [
+                4754,
+                15.0
+              ]
+            ],
+            "block_top2": [
+              [
+                90,
+                15.75
+              ],
+              [
+                4754,
+                15.0
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                1267,
+                12.5625
+              ],
+              [
+                1334,
+                12.375
+              ]
+            ],
+            "block_top2": [
+              [
+                1267,
+                12.5625
+              ],
+              [
+                1334,
+                12.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                20.625
+              ],
+              [
+                3147,
+                20.5
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                20.625
+              ],
+              [
+                3147,
+                20.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.125
+              ],
+              [
+                5046,
+                15.4375
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.125
+              ],
+              [
+                5046,
+                15.4375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                59605,
+                10.5625
+              ],
+              [
+                50,
+                10.1875
+              ]
+            ],
+            "block_top2": [
+              [
+                59605,
+                10.5625
+              ],
+              [
+                50,
+                10.1875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                17.0
+              ],
+              [
+                11023,
+                14.625
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                17.0
+              ],
+              [
+                11023,
+                14.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                198,
+                14.75
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                198,
+                14.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                22.0
+              ],
+              [
+                2256,
+                18.5
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                22.0
+              ],
+              [
+                2256,
+                18.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.0
+              ],
+              [
+                1,
+                13.6875
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.0
+              ],
+              [
+                1,
+                13.6875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                220,
+                21.75
+              ],
+              [
+                328,
+                16.625
+              ]
+            ],
+            "block_top2": [
+              [
+                220,
+                21.75
+              ],
+              [
+                328,
+                16.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                18,
+                20.375
+              ],
+              [
+                17,
+                19.5
+              ]
+            ],
+            "block_top2": [
+              [
+                18,
+                20.375
+              ],
+              [
+                17,
+                19.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                15,
+                21.375
+              ],
+              [
+                20,
+                17.375
+              ]
+            ],
+            "block_top2": [
+              [
+                15,
+                21.375
+              ],
+              [
+                20,
+                17.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                11,
+                21.75
+              ],
+              [
+                92,
+                18.75
+              ]
+            ],
+            "block_top2": [
+              [
+                11,
+                21.75
+              ],
+              [
+                92,
+                18.75
+              ]
+            ]
+          }
+        ]
+      ],
+      "restored": [
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        }
+      ],
+      "next_row": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              763,
+              22.0
+            ],
+            [
+              1,
+              13.6875
+            ]
+          ],
+          "block_top2": [
+            [
+              763,
+              22.0
+            ],
+            [
+              1,
+              13.6875
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "positions": [
+        495
+      ],
+      "counts": [
+        16
+      ],
+      "accepted": [
+        16
+      ],
+      "logits": [
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                4754,
+                17.875
+              ],
+              [
+                8160,
+                15.8125
+              ]
+            ],
+            "block_top2": [
+              [
+                4754,
+                17.875
+              ],
+              [
+                8160,
+                15.8125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                1334,
+                13.625
+              ],
+              [
+                2738,
+                13.3125
+              ]
+            ],
+            "block_top2": [
+              [
+                1334,
+                13.625
+              ],
+              [
+                2738,
+                13.3125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                21.125
+              ],
+              [
+                3147,
+                21.0
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                21.125
+              ],
+              [
+                3147,
+                21.0
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.75
+              ],
+              [
+                819,
+                15.625
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.75
+              ],
+              [
+                819,
+                15.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                59605,
+                10.875
+              ],
+              [
+                12702,
+                10.5625
+              ]
+            ],
+            "block_top2": [
+              [
+                59605,
+                10.875
+              ],
+              [
+                12702,
+                10.5625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                17.625
+              ],
+              [
+                11023,
+                15.125
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                17.625
+              ],
+              [
+                11023,
+                15.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                22.125
+              ],
+              [
+                198,
+                14.625
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                22.125
+              ],
+              [
+                198,
+                14.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                23.125
+              ],
+              [
+                5599,
+                19.125
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                23.125
+              ],
+              [
+                5599,
+                19.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.625
+              ],
+              [
+                1,
+                13.8125
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.625
+              ],
+              [
+                1,
+                13.8125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                220,
+                22.25
+              ],
+              [
+                328,
+                16.75
+              ]
+            ],
+            "block_top2": [
+              [
+                220,
+                22.25
+              ],
+              [
+                328,
+                16.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                18,
+                22.5
+              ],
+              [
+                17,
+                20.5
+              ]
+            ],
+            "block_top2": [
+              [
+                18,
+                22.5
+              ],
+              [
+                17,
+                20.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                15,
+                21.875
+              ],
+              [
+                20,
+                16.5
+              ]
+            ],
+            "block_top2": [
+              [
+                15,
+                21.875
+              ],
+              [
+                20,
+                16.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                11,
+                22.25
+              ],
+              [
+                92,
+                19.75
+              ]
+            ],
+            "block_top2": [
+              [
+                11,
+                22.25
+              ],
+              [
+                92,
+                19.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.375
+              ],
+              [
+                248046,
+                13.875
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.375
+              ],
+              [
+                248046,
+                13.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                8656,
+                22.75
+              ],
+              [
+                284,
+                22.0
+              ]
+            ],
+            "block_top2": [
+              [
+                8656,
+                22.75
+              ],
+              [
+                284,
+                22.0
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                23.375
+              ],
+              [
+                4000,
+                15.5
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                23.375
+              ],
+              [
+                4000,
+                15.5
+              ]
+            ]
+          }
+        ]
+      ],
+      "restored": [
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        }
+      ],
+      "next_row": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              328,
+              24.25
+            ],
+            [
+              819,
+              16.625
+            ]
+          ],
+          "block_top2": [
+            [
+              328,
+              24.25
+            ],
+            [
+              819,
+              16.625
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "positions": [
+        31,
+        126
+      ],
+      "counts": [
+        16,
+        16
+      ],
+      "accepted": [
+        1,
+        14
+      ],
+      "logits": [
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                90,
+                11.5625
+              ],
+              [
+                4754,
+                10.9375
+              ]
+            ],
+            "block_top2": [
+              [
+                90,
+                11.5625
+              ],
+              [
+                4754,
+                10.9375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                306,
+                12.125
+              ],
+              [
+                591,
+                11.875
+              ]
+            ],
+            "block_top2": [
+              [
+                306,
+                12.125
+              ],
+              [
+                591,
+                11.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                3147,
+                19.875
+              ],
+              [
+                763,
+                19.875
+              ]
+            ],
+            "block_top2": [
+              [
+                3147,
+                19.875
+              ],
+              [
+                763,
+                19.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                20.0
+              ],
+              [
+                5046,
+                15.4375
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                20.0
+              ],
+              [
+                5046,
+                15.4375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                59605,
+                10.1875
+              ],
+              [
+                12702,
+                9.875
+              ]
+            ],
+            "block_top2": [
+              [
+                59605,
+                10.1875
+              ],
+              [
+                12702,
+                9.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                17.0
+              ],
+              [
+                11023,
+                14.5625
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                17.0
+              ],
+              [
+                11023,
+                14.5625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.375
+              ],
+              [
+                198,
+                14.9375
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.375
+              ],
+              [
+                198,
+                14.9375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                21.5
+              ],
+              [
+                5599,
+                18.375
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                21.5
+              ],
+              [
+                5599,
+                18.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.0
+              ],
+              [
+                1,
+                13.625
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.0
+              ],
+              [
+                1,
+                13.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                220,
+                19.625
+              ],
+              [
+                328,
+                15.5
+              ]
+            ],
+            "block_top2": [
+              [
+                220,
+                19.625
+              ],
+              [
+                328,
+                15.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                17,
+                18.125
+              ],
+              [
+                18,
+                17.75
+              ]
+            ],
+            "block_top2": [
+              [
+                17,
+                18.125
+              ],
+              [
+                18,
+                17.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                15,
+                19.0
+              ],
+              [
+                20,
+                18.0
+              ]
+            ],
+            "block_top2": [
+              [
+                15,
+                19.0
+              ],
+              [
+                20,
+                18.0
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                11,
+                22.375
+              ],
+              [
+                92,
+                19.625
+              ]
+            ],
+            "block_top2": [
+              [
+                11,
+                22.375
+              ],
+              [
+                92,
+                19.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                22.125
+              ],
+              [
+                198,
+                13.8125
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                22.125
+              ],
+              [
+                198,
+                13.8125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                8656,
+                22.125
+              ],
+              [
+                284,
+                21.125
+              ]
+            ],
+            "block_top2": [
+              [
+                8656,
+                22.125
+              ],
+              [
+                284,
+                21.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.75
+              ],
+              [
+                4000,
+                15.25
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.75
+              ],
+              [
+                4000,
+                15.25
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                90,
+                14.1875
+              ],
+              [
+                4754,
+                13.9375
+              ]
+            ],
+            "block_top2": [
+              [
+                90,
+                14.1875
+              ],
+              [
+                4754,
+                13.9375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                1267,
+                12.625
+              ],
+              [
+                1334,
+                12.5
+              ]
+            ],
+            "block_top2": [
+              [
+                1267,
+                12.625
+              ],
+              [
+                1334,
+                12.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                20.75
+              ],
+              [
+                3147,
+                20.625
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                20.75
+              ],
+              [
+                3147,
+                20.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                5046,
+                15.6875
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                5046,
+                15.6875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                50,
+                10.125
+              ],
+              [
+                32,
+                10.0
+              ]
+            ],
+            "block_top2": [
+              [
+                50,
+                10.125
+              ],
+              [
+                32,
+                10.0
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                16.875
+              ],
+              [
+                11023,
+                14.375
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                16.875
+              ],
+              [
+                11023,
+                14.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                22.0
+              ],
+              [
+                198,
+                15.25
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                22.0
+              ],
+              [
+                198,
+                15.25
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                22.0
+              ],
+              [
+                2256,
+                18.875
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                22.0
+              ],
+              [
+                2256,
+                18.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.125
+              ],
+              [
+                1,
+                13.625
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.125
+              ],
+              [
+                1,
+                13.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                220,
+                22.0
+              ],
+              [
+                328,
+                16.75
+              ]
+            ],
+            "block_top2": [
+              [
+                220,
+                22.0
+              ],
+              [
+                328,
+                16.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                18,
+                20.125
+              ],
+              [
+                17,
+                19.75
+              ]
+            ],
+            "block_top2": [
+              [
+                18,
+                20.125
+              ],
+              [
+                17,
+                19.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                15,
+                22.125
+              ],
+              [
+                20,
+                17.125
+              ]
+            ],
+            "block_top2": [
+              [
+                15,
+                22.125
+              ],
+              [
+                20,
+                17.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                11,
+                22.125
+              ],
+              [
+                92,
+                19.125
+              ]
+            ],
+            "block_top2": [
+              [
+                11,
+                22.125
+              ],
+              [
+                92,
+                19.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                20.375
+              ],
+              [
+                198,
+                14.3125
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                20.375
+              ],
+              [
+                198,
+                14.3125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                8656,
+                22.25
+              ],
+              [
+                284,
+                21.375
+              ]
+            ],
+            "block_top2": [
+              [
+                8656,
+                22.25
+              ],
+              [
+                284,
+                21.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.875
+              ],
+              [
+                4000,
+                15.1875
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.875
+              ],
+              [
+                4000,
+                15.1875
+              ]
+            ]
+          }
+        ]
+      ],
+      "restored": [
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        },
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        }
+      ],
+      "next_row": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              306,
+              12.125
+            ],
+            [
+              591,
+              11.875
+            ]
+          ],
+          "block_top2": [
+            [
+              306,
+              12.125
+            ],
+            [
+              591,
+              11.875
+            ]
+          ]
+        },
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              8656,
+              22.25
+            ],
+            [
+              284,
+              21.375
+            ]
+          ],
+          "block_top2": [
+            [
+              8656,
+              22.25
+            ],
+            [
+              284,
+              21.375
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "positions": [
+        126,
+        255
+      ],
+      "counts": [
+        4,
+        16
+      ],
+      "accepted": [
+        4,
+        11
+      ],
+      "logits": [
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                90,
+                14.1875
+              ],
+              [
+                4754,
+                13.9375
+              ]
+            ],
+            "block_top2": [
+              [
+                90,
+                14.1875
+              ],
+              [
+                4754,
+                13.9375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                1267,
+                12.625
+              ],
+              [
+                1334,
+                12.5
+              ]
+            ],
+            "block_top2": [
+              [
+                1267,
+                12.625
+              ],
+              [
+                1334,
+                12.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                20.75
+              ],
+              [
+                3147,
+                20.625
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                20.75
+              ],
+              [
+                3147,
+                20.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                5046,
+                15.6875
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                5046,
+                15.6875
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                4754,
+                17.5
+              ],
+              [
+                40,
+                15.75
+              ]
+            ],
+            "block_top2": [
+              [
+                4754,
+                17.5
+              ],
+              [
+                40,
+                15.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                1334,
+                13.0625
+              ],
+              [
+                591,
+                12.75
+              ]
+            ],
+            "block_top2": [
+              [
+                1334,
+                13.0625
+              ],
+              [
+                591,
+                12.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                3147,
+                21.0
+              ],
+              [
+                763,
+                20.875
+              ]
+            ],
+            "block_top2": [
+              [
+                3147,
+                21.0
+              ],
+              [
+                763,
+                20.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                819,
+                15.4375
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.5
+              ],
+              [
+                819,
+                15.4375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                59605,
+                10.4375
+              ],
+              [
+                12702,
+                10.1875
+              ]
+            ],
+            "block_top2": [
+              [
+                59605,
+                10.4375
+              ],
+              [
+                12702,
+                10.1875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                17.25
+              ],
+              [
+                11023,
+                14.8125
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                17.25
+              ],
+              [
+                11023,
+                14.8125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.75
+              ],
+              [
+                198,
+                14.5625
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.75
+              ],
+              [
+                198,
+                14.5625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                22.75
+              ],
+              [
+                5599,
+                18.875
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                22.75
+              ],
+              [
+                5599,
+                18.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.375
+              ],
+              [
+                1,
+                13.8125
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.375
+              ],
+              [
+                1,
+                13.8125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                220,
+                22.125
+              ],
+              [
+                328,
+                16.75
+              ]
+            ],
+            "block_top2": [
+              [
+                220,
+                22.125
+              ],
+              [
+                328,
+                16.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                18,
+                21.625
+              ],
+              [
+                17,
+                20.375
+              ]
+            ],
+            "block_top2": [
+              [
+                18,
+                21.625
+              ],
+              [
+                17,
+                20.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                15,
+                21.75
+              ],
+              [
+                17,
+                16.25
+              ]
+            ],
+            "block_top2": [
+              [
+                15,
+                21.75
+              ],
+              [
+                17,
+                16.25
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                11,
+                22.0
+              ],
+              [
+                92,
+                19.375
+              ]
+            ],
+            "block_top2": [
+              [
+                11,
+                22.0
+              ],
+              [
+                92,
+                19.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                20.5
+              ],
+              [
+                248046,
+                14.25
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                20.5
+              ],
+              [
+                248046,
+                14.25
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                8656,
+                22.5
+              ],
+              [
+                284,
+                21.75
+              ]
+            ],
+            "block_top2": [
+              [
+                8656,
+                22.5
+              ],
+              [
+                284,
+                21.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                23.25
+              ],
+              [
+                4000,
+                15.3125
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                23.25
+              ],
+              [
+                4000,
+                15.3125
+              ]
+            ]
+          }
+        ]
+      ],
+      "restored": [
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        },
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        }
+      ],
+      "next_row": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              50,
+              10.125
+            ],
+            [
+              32,
+              10.0
+            ]
+          ],
+          "block_top2": [
+            [
+              50,
+              10.125
+            ],
+            [
+              32,
+              10.0
+            ]
+          ]
+        },
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              15,
+              21.75
+            ],
+            [
+              17,
+              16.25
+            ]
+          ],
+          "block_top2": [
+            [
+              15,
+              21.75
+            ],
+            [
+              17,
+              16.25
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "positions": [
+        257,
+        498
+      ],
+      "counts": [
+        16,
+        12
+      ],
+      "accepted": [
+        10,
+        3
+      ],
+      "logits": [
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                4754,
+                16.0
+              ],
+              [
+                90,
+                15.5625
+              ]
+            ],
+            "block_top2": [
+              [
+                4754,
+                16.0
+              ],
+              [
+                90,
+                15.5625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                1267,
+                13.125
+              ],
+              [
+                591,
+                12.9375
+              ]
+            ],
+            "block_top2": [
+              [
+                1267,
+                13.125
+              ],
+              [
+                591,
+                12.9375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                3147,
+                20.875
+              ],
+              [
+                763,
+                20.875
+              ]
+            ],
+            "block_top2": [
+              [
+                3147,
+                20.875
+              ],
+              [
+                763,
+                20.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.625
+              ],
+              [
+                819,
+                15.375
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.625
+              ],
+              [
+                819,
+                15.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                59605,
+                10.5
+              ],
+              [
+                50,
+                10.25
+              ]
+            ],
+            "block_top2": [
+              [
+                59605,
+                10.5
+              ],
+              [
+                50,
+                10.25
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                17.125
+              ],
+              [
+                11023,
+                14.6875
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                17.125
+              ],
+              [
+                11023,
+                14.6875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.625
+              ],
+              [
+                198,
+                14.6875
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.625
+              ],
+              [
+                198,
+                14.6875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                22.25
+              ],
+              [
+                5599,
+                18.75
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                22.25
+              ],
+              [
+                5599,
+                18.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.125
+              ],
+              [
+                1,
+                14.0625
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.125
+              ],
+              [
+                1,
+                14.0625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                220,
+                22.0
+              ],
+              [
+                328,
+                16.5
+              ]
+            ],
+            "block_top2": [
+              [
+                220,
+                22.0
+              ],
+              [
+                328,
+                16.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                18,
+                22.125
+              ],
+              [
+                17,
+                20.375
+              ]
+            ],
+            "block_top2": [
+              [
+                18,
+                22.125
+              ],
+              [
+                17,
+                20.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                15,
+                21.75
+              ],
+              [
+                17,
+                15.6875
+              ]
+            ],
+            "block_top2": [
+              [
+                15,
+                21.75
+              ],
+              [
+                17,
+                15.6875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                11,
+                22.0
+              ],
+              [
+                92,
+                19.25
+              ]
+            ],
+            "block_top2": [
+              [
+                11,
+                22.0
+              ],
+              [
+                92,
+                19.25
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                20.375
+              ],
+              [
+                248046,
+                16.0
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                20.375
+              ],
+              [
+                248046,
+                16.0
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                8656,
+                22.375
+              ],
+              [
+                284,
+                21.5
+              ]
+            ],
+            "block_top2": [
+              [
+                8656,
+                22.375
+              ],
+              [
+                284,
+                21.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.875
+              ],
+              [
+                4000,
+                15.1875
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.875
+              ],
+              [
+                4000,
+                15.1875
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                4754,
+                16.125
+              ],
+              [
+                8160,
+                15.1875
+              ]
+            ],
+            "block_top2": [
+              [
+                4754,
+                16.125
+              ],
+              [
+                8160,
+                15.1875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                1267,
+                13.3125
+              ],
+              [
+                591,
+                13.25
+              ]
+            ],
+            "block_top2": [
+              [
+                1267,
+                13.3125
+              ],
+              [
+                591,
+                13.25
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                21.125
+              ],
+              [
+                3147,
+                20.75
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                21.125
+              ],
+              [
+                3147,
+                20.75
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                21.75
+              ],
+              [
+                5046,
+                15.625
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                21.75
+              ],
+              [
+                5046,
+                15.625
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                59605,
+                10.875
+              ],
+              [
+                12702,
+                10.5
+              ]
+            ],
+            "block_top2": [
+              [
+                59605,
+                10.875
+              ],
+              [
+                12702,
+                10.5
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                487,
+                17.625
+              ],
+              [
+                11023,
+                14.875
+              ]
+            ],
+            "block_top2": [
+              [
+                487,
+                17.625
+              ],
+              [
+                11023,
+                14.875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                328,
+                22.125
+              ],
+              [
+                198,
+                15.125
+              ]
+            ],
+            "block_top2": [
+              [
+                328,
+                22.125
+              ],
+              [
+                198,
+                15.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                416,
+                22.625
+              ],
+              [
+                5599,
+                19.125
+              ]
+            ],
+            "block_top2": [
+              [
+                416,
+                22.625
+              ],
+              [
+                5599,
+                19.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                763,
+                22.5
+              ],
+              [
+                1,
+                14.1875
+              ]
+            ],
+            "block_top2": [
+              [
+                763,
+                22.5
+              ],
+              [
+                1,
+                14.1875
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                220,
+                22.125
+              ],
+              [
+                328,
+                16.375
+              ]
+            ],
+            "block_top2": [
+              [
+                220,
+                22.125
+              ],
+              [
+                328,
+                16.375
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                18,
+                21.5
+              ],
+              [
+                17,
+                20.125
+              ]
+            ],
+            "block_top2": [
+              [
+                18,
+                21.5
+              ],
+              [
+                17,
+                20.125
+              ]
+            ]
+          },
+          {
+            "exact": true,
+            "max_abs": 0.0,
+            "different_logits": 0,
+            "top1_equal": true,
+            "ar_top2": [
+              [
+                15,
+                22.0
+              ],
+              [
+                17,
+                16.375
+              ]
+            ],
+            "block_top2": [
+              [
+                15,
+                22.0
+              ],
+              [
+                17,
+                16.375
+              ]
+            ]
+          }
+        ]
+      ],
+      "restored": [
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        },
+        {
+          "convolution": true,
+          "recurrent": true,
+          "keys": true,
+          "values": true
+        }
+      ],
+      "next_row": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              18,
+              22.125
+            ],
+            [
+              17,
+              20.375
+            ]
+          ],
+          "block_top2": [
+            [
+              18,
+              22.125
+            ],
+            [
+              17,
+              20.375
+            ]
+          ]
+        },
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              328,
+              21.75
+            ],
+            [
+              5046,
+              15.625
+            ]
+          ],
+          "block_top2": [
+            [
+              328,
+              21.75
+            ],
+            [
+              5046,
+              15.625
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "context": 512,
+  "candidates": 31,
+  "verify_rows": 16,
+  "physical_cards": "2,3"
+}
