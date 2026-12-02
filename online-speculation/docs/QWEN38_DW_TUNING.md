@@ -385,3 +385,7 @@ last-1 的 Q/O 发布走两个非活跃 rank 分片。用现有卡内复制写 r
 GDN 门控融合完成 61 卡 6/7 的真实 BF16 27B 对照。512 总上下文、全层 head、K8 七候选、12 条 GSM8K 各生成 64 token。单／双请求的起草累计时间从 9.763／5.495 s 降到 9.729／5.482 s。完整吞吐为 36.448→36.543／62.526→62.654 tok/s。六次起草共 63 行完整 BF16 词表 logits 的摘要一致，输出逐 token 匹配同并发 AR，接受、拒绝和调用统计不变。收益不足 0.3%，当前保留原部署路径。[整网对照](validation/pypto-qwen38/tp2-round6-20261201/draft-gdn-ab-serving.json)
 
 last-1 跨卡发布通过后，fork `ebcd12b` 接入原有 `--orthrus-peer-publication 1` 开关，并固定包含同版学习器的提交。两仓的回归保持 K4/K8 的默认路径、last-4 和固定 head 的 4K 配置。[部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/ebcd12b)
+
+Online learner 的最后一层历史可以通过两个 rank 直接组装到 rank 0。物理页每段 128 token、每 rank 两头 256 维，512/1024 上下文各 11 个历史长度覆盖 空历史、15/16-token 对齐、127/128 跨页及满页。所有 key/value 输出含末尾清零与原 gather + 主机缓冲路径逐位一致。采用部署的持久窗口且复用通信 credit 时，累计中位数分别为 2.927→1.312 ms 和 3.957→1.482 ms，首次通信约 0.82 s 单列。默认每次重置窗口的台架会反向变慢，保留该数据以明确运行时条件。1024 的真实在线对照将该路径和两行以上教师直传一起验证。[持久窗口结果](validation/pypto-qwen38/tp2-round6-20261201/attention-history-transfer.json) · [窗口重置对照](validation/pypto-qwen38/tp2-round6-20261201/attention-history-transfer-reset.json)
+
+在 111 卡 7 将投影测试从四组旋转权重扩到 64 组独立权重。M16 BF16 输出投影 `5120×3072` 的 ND/NZ 为 2.594/2.260 ms，MLP down `5120×8704` 为 5.787/5.064 ms，两类各 5,242,880 个 FP32 输出逐位一致。四组权重复用时分别为 1.679/1.654 ms 与 3.560/3.187 ms。独立权重对照隔离了重用差异，两项总节省约 1.06 ms 属于算子台架；共享 MLP down 若换布局需要主模型同时消费该布局，不能将重复存储产生的配置与现有服务直接比较。[独立权重、时长和精度](validation/pypto-qwen38/tp2-round6-20261201/draft-projection-distinct.json)
