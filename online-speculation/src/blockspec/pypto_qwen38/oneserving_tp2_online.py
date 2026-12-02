@@ -717,10 +717,15 @@ class TP2Online:
                 teacher.fill_(-10000.)
                 teacher[torch.arange(count), list(target_ids[:count])] = 0.
             else:
-                source = self.runner.outputs[self.runner._last_layout["output_key"]][1]
+                layout = self.runner._last_layout
+                source = self.runner.outputs[layout["output_key"]][1]
+                stride = layout.get("logit_stride", VERIFY_ROWS)
+                if count > VERIFY_ROWS or not 0 <= source_row <= stride - count:
+                    raise ValueError("Teacher rows exceed the verifier layout or staging buffer")
+                byte_offset = (stride * batch_slot + source_row) * TP_VOCAB * teacher.element_size()
                 parts = [self.feedback_teacher_parts[rank, :count] for rank in range(2)]
                 for rank in range(2):
-                    self.read(rank, source, parts[rank], (4 * batch_slot + source_row) * TP_VOCAB * 2)
+                    self.read(rank, source, parts[rank], byte_offset)
                 torch.cat(parts, dim=-1, out=teacher)
                 if self.teacher_temperature != 1 and not self.device_teacher_scaling:
                     # 保留原 FP32 缩放/BF16 舍入，并放回已登记的上传缓冲。
