@@ -314,7 +314,8 @@ class TP2Online:
             local_shapes.extend(shape for _, shape, _, _ in self.local_rows)
             if local_shapes:
                 from .local_publication import compile_copy
-                self.local_copy = compile_copy(local_shapes, self.config)
+                tile_rows = 64 if len(self.layers) == 1 else 8
+                self.local_copy = compile_copy(local_shapes, self.config, tile_rows=tile_rows)
         partial = torch.empty((self.training_rows, 8), dtype=torch.float32, device="meta")
         total = torch.empty((1, 8), dtype=torch.float32, device="meta")
         self.loss_program = make_loss_sum(self.training_rows).compile(partial, total, config=self.config)
