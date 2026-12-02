@@ -172,7 +172,7 @@ convert() {
     fi
     docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp \
       -v "$checkpoint:/checkpoint.pt:ro" "${converter[@]}" \
-      "$image" convert /checkpoint.pt "$1" "${model_check[@]}"
+      "$image" convert /checkpoint.pt "$1" ${model_check[@]+"${model_check[@]}"}
     return
   fi
   local metadata meta_sha target
@@ -195,9 +195,9 @@ convert() {
   mkdir -p "$(dirname "$target")"
   if [[ ! -f "$target/manifest.json" ]]; then
     docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e OMP_NUM_THREADS=4 \
-      -v "$checkpoint:/checkpoint.pt:ro" "${converter[@]}" "${options[@]}" \
+      -v "$checkpoint:/checkpoint.pt:ro" "${converter[@]}" ${options[@]+"${options[@]}"} \
       -v "$(cd "$MODEL_ROOT" && pwd):/model:ro" -v "$(dirname "$target"):/converted" \
-      "$image" convert /checkpoint.pt "${extra[@]}" --model /model --output "/converted/$meta_sha"
+      "$image" convert /checkpoint.pt ${extra[@]+"${extra[@]}"} --model /model --output "/converted/$meta_sha"
   fi
   export HEAD_ROOT="$target"
   printf 'Head: %s\n' "$HEAD_ROOT"
@@ -268,7 +268,7 @@ run() {
   esac
   printf 'Results: %s\n' "$out"
   docker run "${opt[@]}" "$image" --model /model --head /head --data /data --output /output \
-    "${extra[@]}" "$@" 2>&1 | tee "$out/run.log"
+    ${extra[@]+"${extra[@]}"} "$@" 2>&1 | tee "$out/run.log"
 }
 
 full() {
@@ -301,7 +301,7 @@ PY
       RUN_DIR="$base/$domain" run "$@" --domain "$domain" "${flags[@]}"
     fi
   done
-  python3 "$here/summary.py" "${summary_flags[@]}" "$base" "${domains[@]}"
+  python3 "$here/summary.py" ${summary_flags[@]+"${summary_flags[@]}"} "$base" "${domains[@]}"
   cat "$base/summary.md"
 }
 
