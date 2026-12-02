@@ -605,3 +605,7 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 逐行四行 verifier 的真实 last-1 在线在 61 卡 3/5 复验。与 last-4 相同的 313-token 提示、K8 三候选和单／双设置，5／11 次更新以及两 rank 最终 BF16 head、生成、采样 RNG 逐位相同。验证累计用时由 3.403／4.385 秒变为 3.257／4.244 秒。双请求候选作为该形状首次起草测量多花约 3.21 秒，与 last-4 测得的首次起草差额相近。分别预热每一臂的实际 B1/B2 形状后再比较在线端到端性能。[last-1 精度及分段时间](validation/pypto-qwen38/tp2-round6-20261201/short-rowwise-last1-ab.json)
 
 异步 Orthrus 在 167 卡 2/3 跑过真实 last-4。K8 七候选、313-token 提示、单请求 greedy、双请求混合采样，生成、RNG、更新统计、两 rank 发布哈希与同步一致。异步分别排了 63／65 次后续批。B1 的中位 TPOT 41.90→40.02 ms。B2 的首次起草在异步臂额外花约 3.17 秒，该用例本来只预热单请求，需补齐 B2 预热再判断吞吐。[真实 TP2 异步回归](validation/pypto-qwen38/tp2-round6-20261201/orth-async-last4-ab.json)
+
+61 卡 0/1 的 last-4 对照为每个性能臂预热相同的单／双请求形状并重置训练状态。K8 三候选、313-token 输入，完整在线用时的单／双吞吐从 20.11／21.08 提到 20.88／21.41 tok/s，验证累计时间减少 5.4%／3.4%，输出、RNG、更新和发布后的权重再次全等。四行逐行归约随部署提交 `00ef383` 启用。精度覆盖固定 head、温度 1、跨页回滚及 last-1/last-4，发布包 19 项 CPU 测试通过。[预热后在线结果](validation/pypto-qwen38/tp2-round6-20261201/short-rowwise-last4-warmed.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/00ef3830da3d9ad690a4392f94592d2137016be5)
+
+167 同卡 last-1 异步回归也通过，64／66 次 lookahead，固定种子轨迹、各步更新统计及两 rank 发布权重全等。单请求同热度下持平，双请求异步臂的首次起草多 3.54 秒。异步仍需对每个 B2 性能臂预热后复测。[异步 last-1 细节](validation/pypto-qwen38/tp2-round6-20261201/orth-async-last1-ab.json)
