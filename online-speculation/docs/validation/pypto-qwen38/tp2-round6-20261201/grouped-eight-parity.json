@@ -1,0 +1,21 @@
+{
+  "parity": {
+    "cards": "4,5",
+    "history_limit": 512,
+    "cases": 7,
+    "verify_logits": 71,
+    "next_logits": 10,
+    "exact_verify": 71,
+    "exact_next": 10,
+    "top1_verify": 71,
+    "top1_next": 10,
+    "max_logit_error": 0.0,
+    "states": 10,
+    "exact_state": {
+      "convolution": 10,
+      "recurrent": 10,
+      "keys": 10,
+      "values": 10
+    }
+  }
+}
