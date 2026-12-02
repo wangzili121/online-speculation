@@ -615,3 +615,5 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 167 卡 2/3 比较给 K8 起草的 64 层 FFN down 单独加载 NZ 权重。512 上下文、七候选、12 条 GSM8K 各输出 64 token，单／双抽查 112 行全词表 draft logits 逐位一致。单请求 23.05→23.37，双请求 41.90→42.11 tok/s，同时每 rank 多分配 5.31 GiB。保持共同 ND 权重。该节点的两个性能臂使用同一 head 文件，抽样校验显示该文件与 61 的历史 head 权重不同，两者的 manifest 文本相同，吞吐不跨节点合并。[实机及显存数据](validation/pypto-qwen38/tp2-round6-20261201/draft-nz-down-ab.json)
 
 连续零接受后跳过一轮起草，在 61 卡 0/1、K8 五候选、512 上下文下完成。同一真实 head，关闭／单次／连续两次零接受的单／双吞吐分别为 35.89／62.70、35.47／60.35 和 36.44／62.87 tok/s。双次阈值各只触发两次，三次阈值未触发。全部 greedy 输出与 AR 逐 token 匹配，默认调度保留。[流量及分段详情](validation/pypto-qwen38/tp2-round6-20261201/zero-acceptance-fallback-ab.json)
+
+61 卡 3/5 的起草 TP2 归约比较逐行同步、保留本 rank 的向量结果、每两行共用一次同步。FP32 两卡分片、物理 16×5120、128 个 epoch、8 套交替输入，9 个有效行布局的 BF16 输出与 CPU 舍入参考逐位一致，所有 credit 归零。每两行同步在这个台架节省 1.12%–7.58%（约 0.06–0.30 ms），单独保留本 rank 输入在另一组试验最多节省约 0.05 ms。两行同步候选已接入使用同一 resident head 的固定权重服务 A/B，验证 actual 与约 4.5 接受回放。当前是隔离归约数据。[三方案实机时间与形状](validation/pypto-qwen38/tp2-round6-20261201/draft-paired-credit-ab.json) · [候选代码](validation/pypto-qwen38/tp2-round6-20261201/prototype-paired-reduce.py)
