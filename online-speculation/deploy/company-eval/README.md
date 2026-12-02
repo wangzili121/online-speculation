@@ -6,7 +6,7 @@
 
 - 宿主机有匹配 CANN 9.1.1 的 Ascend 驱动、Docker 和注册的 Ascend Docker Runtime，并有 Bash、Git、curl、Python 3.10+。脚本需要获分配的两张卡。宿主的驱动、Docker 和其他任务由管理员维护。
 - 用 `HEAD_PT` 指定离线权重。脚本读取同目录下同名的 `.meta.json`，也支持 checkpoint 中的内嵌元数据，或用 `HEAD_META` 指定单独的文件。元数据包含实际基模 config 与索引 SHA256、训练块宽度、mask token ID 和 GDN 策略。两处都缺失时，向训练方核实后填写 `head-meta.example.json` 模板。
-- 默认目录 `work/` 下包括完整 BF16 基模、镜像构建输入和转换后的头。基模约 57 GiB，完整 draft TP2 两个分片合计约 14 GiB，可另设 `MODEL_ROOT` 和 `WORK_ROOT`。开启每数据集的更新头导出时再给每份保留约 14 GiB。
+- 默认目录 `work/` 下包括完整 BF16 基模、镜像构建输入和转换后的头。基模权重约 55.6 GB，完整 draft TP2 两个分片合计约 14 GiB，可另设 `MODEL_ROOT` 和 `WORK_ROOT`。开启每数据集的更新头导出时再给每份保留约 14 GiB。
 - 公司节点需要访问 Quay、GitHub、PyPI、Hugging Face 和数据源，或使用公司允许的镜像。运行时 JIT 依赖所选 PyPTO 提交与 CANN 组合。
 
 ## 一键执行
@@ -73,6 +73,12 @@ DATASETS="bird cfbench" bash run.sh full --temperature 1
 ```
 
 `inspect-head` 仅读取张量名、shape 和 dtype。转换支持包含完整 64 层、未做 TP 切分的 draft state dict，可识别常见的 `draft_state_dict` 和 `state_dict` 包装及明确标注的 draft 参数名。用 `weights_only=True` 读取，逐张量检查 shape、dtype 和有限值，再按 Qwen TP 规则切成两个分片。未知 key 布局、缺层、LoRA 或优化器才有的 checkpoint 需要训练方导出标准 state dict。已有原生 TP2 `manifest.json` 目录可直接设 `HEAD_ROOT`。
+
+如果 Hugging Face 的大文件下载较慢，可以设置 `MODEL_SOURCE=modelscope`。18 个权重分片由官方 ModelScope 仓并行下载，默认 4 路，可通过 `MODEL_DOWNLOAD_WORKERS` 调整。每个完成的分片按固定 Hugging Face 版本的 SHA256 校验，已完成的合格分片会复用。配置、分词器等小文件仍从固定的 Hugging Face 版本下载。切换下载源前先停止原下载，并保持相同的 `MODEL_ROOT`。
+
+```bash
+MODEL_SOURCE=modelscope bash ./run.sh gsm8k
+```
 
 基模需保留 `.cache/huggingface/download/config.json.metadata`，供模型代码验证 HF revision。公开数据保留固定版本及哈希。
 

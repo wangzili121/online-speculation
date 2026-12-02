@@ -27,6 +27,7 @@ inspect-head Inspect tensor names/shapes inside HEAD_PT using the built containe
 convert      Convert HEAD_PT into the native TP2 directory
 Run: NPU_DEVICES=4,5, either HEAD_ROOT or HEAD_PT (HEAD_META if metadata is separate)
 Optional: MODEL_ROOT, DATASETS='bird cfbench gsm8k spoc', RUN_DIR, DATA_ROOT, SAVE_IMAGE, EVAL_IMAGE_TAR
+Model download: MODEL_SOURCE=huggingface|modelscope, MODEL_DOWNLOAD_WORKERS=4 (ModelScope only)
 Source overrides: QWEN_URL, LEARNER_URL
 EOF
 }
@@ -79,14 +80,25 @@ build() {
 }
 
 model() {
+  local source="${MODEL_SOURCE:-huggingface}"
+  local -a includes=('*.json' '*.jinja' 'merges.txt')
+  case "$source" in
+    huggingface) includes+=('*.safetensors');;
+    modelscope) ;;
+    *) echo 'MODEL_SOURCE must be huggingface or modelscope' >&2; return 2;;
+  esac
   mkdir -p "$MODEL_ROOT"
   docker run --rm --pull=never --network=host \
-    -e HF_ENDPOINT -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY \
+    -e HF_ENDPOINT -e HF_TOKEN -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY \
     -e https_proxy -e http_proxy -e no_proxy -e all_proxy \
     --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$(cd "$MODEL_ROOT" && pwd):/model" --entrypoint /opt/orthrus-runtime/bin/hf "$image" \
     download Qwen/Qwen3.8-27B --revision "$model_revision" --local-dir /model \
-    --include '*.safetensors' --include '*.json' --include '*.jinja' --include 'merges.txt'
+    --include "${includes[@]}"
+  if [[ "$source" == modelscope ]]; then
+    python3 "$here/download_model_shards.py" "$MODEL_ROOT" "$model_revision" \
+      --workers "${MODEL_DOWNLOAD_WORKERS:-4}"
+  fi
 }
 
 prepare() {
