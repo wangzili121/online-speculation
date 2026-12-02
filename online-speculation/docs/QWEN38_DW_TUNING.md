@@ -629,3 +629,11 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 61 卡 2/4 的温度 1、Top-K8、同卡同模型对照完成。12 条 GSM8K 每条 64 token，AR 为 8.75／11.49 tok/s，K4 三候选为 17.54／20.76，K8 七候选为 15.44／20.87。K8 单／双接受数是 2.13／2.13，验证调用数从 K4 的 265／140 增至 283／159。K8 的采样继续按四行逻辑验证。每个模式的短预热复跑输出和 RNG 对自己的同种子参考一致。该发布版的原生融合 MTP3 仅支持 greedy，因此没有温度 1 的 MTP3 数字。[实测汇总](validation/pypto-qwen38/tp2-round6-20261201/tp2-temperature-one-summary.json)
 
 四行 GDN 计算候选将短卷积和 Q/K 归一化合并，再把递推输出门控放在同一阶段。61 卡 0/1 真实模型的七组短块布局中，37 行完整词表 logits、10 组接受后 KV/GDN 状态与 10 行恢复后的续写 logits 和逐 token AR 逐位一致。完整服务的同卡吞吐门槛仍待结果。[状态精度回归](validation/pypto-qwen38/tp2-round6-20261201/short-gdn-epilogue-state-parity.json)
+
+61 卡 0/1、真实 27B BF16、512 上下文、K4 三候选。同卡整网中，四行 GDN 融合的单／双请求为 34.47→35.01／62.19→63.06 tok/s，每次验证 44.42→43.16／49.82→48.50 ms；greedy、采样 RNG、完整词表抽查一致。同一候选已启动实际 last-1 和 last-4 的训练、发布和回滚复测。在独立 A/B 中，将四行 greedy 接受判定和回滚合入主模型验证调用，单／双从 33.32→34.10／61.38→62.02 tok/s，253／129 次验证和接受数保持一致，独立恢复平均用时从 1.19／1.34 ms 降为零。两项在不同进程单独比较，尚未测叠加收益。八行合并继续验证受控 4.5 接受和提前停止后的额外回滚。[GDN 整网](validation/pypto-qwen38/tp2-round6-20261201/short-gdn-epilogue-serving-ab.json) · [内联回滚](validation/pypto-qwen38/tp2-round6-20261201/inline-greedy-rollback-k4-serving-ab.json)
+
+61 卡 3/5、512、K8 七候选的固定 head 温度 1 Top-K8，用一次八行验证保持两个逻辑四行块的 RNG 顺序。单请求／双请求／greedy 混合双请求的验证调用从 281／165／145 到 246／137／128，输出、RNG 及每轮计数全等。由于预计算最终未达位置的分布与候选，吞吐从 18.14／22.91／33.40 降到 16.12／19.40／30.10 tok/s，继续采用默认四行。后续候选仅在已备好输入或上一轮接受前缀足够长时提前验证。[固定种子 A/B](validation/pypto-qwen38/tp2-round6-20261201/wide-sampled-verifier-k8-ab.json)
+
+同形状预热并重置训练和权重后的异步服务对照完成。真实 last-4 单／双请求为 20.02→20.00／20.91→20.69 tok/s。last-1 为 21.94→22.04／23.39→23.34 tok/s，last-1 双请求中位 TPOT 66.25→65.57 ms。生成、采样 RNG、更新与两 rank 发布哈希再次一致，现有请求形状下吞吐基本持平。[last-1](validation/pypto-qwen38/tp2-round6-20261201/orth-async-warmed-last1.json) · [last-4](validation/pypto-qwen38/tp2-round6-20261201/orth-async-warmed-last4.json)
+
+167 卡 0/1 的紧凑快照完整 AR／MTP3／K4／K8 回归已结束。四臂均匹配同并发 AR，候选与现网计数一致。每 rank 快照 K4 节省 8.66 GiB、K8 节省 8.08 GiB。单／双整体 K4 22.21→22.76／39.14→40.03 tok/s、K8 21.74→21.85／39.31→38.23 tok/s，选项主要价值是容量。准备上仓的版本还将卷积快照地址显式展平，避免跨逻辑 bank 借位，继续按一／两个工作 slot 复验。[完整同卡报告](validation/pypto-qwen38/tp2-round6-20261201/compact-verifier-serve-ab.json)
