@@ -3,6 +3,8 @@
 import pypto.language as pl
 import pypto.language.distributed as pld
 
+from .tp2_gdn_feedback import HISTORY_LAYERS, STATE_ROWS, STATE_WIDTH, make_history_kernels
+
 
 COLUMNS = 1024
 MAX_ROWS = 25600
@@ -14,6 +16,10 @@ WORKERS = 48
 BANKS = (0, 1, 2, 9, 14)
 QUERY_ROWS = 2 * NARROW_ROWS
 WINDOW_BYTES = WINDOW_ROWS * COLUMNS * 2
+HISTORY_ROWS = len(HISTORY_LAYERS) * STATE_ROWS
+RECORD_SHAPE = (2, 32, 48, 24, STATE_WIDTH, STATE_WIDTH)
+HISTORY_SHAPE = (2 * STATE_ROWS, STATE_WIDTH)
+send_history, gather_history = make_history_kernels()
 
 
 @pl.jit.inline(auto_scope=False)
@@ -150,22 +156,33 @@ def publish_shared(source_wide: pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16],
                    output: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
                    target_query: pl.InOut[pl.Tensor[[QUERY_ROWS, COLUMNS], pl.BF16]],
                    target_output: pl.InOut[pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16]],
-                   mode: pl.Scalar[pl.INT32]):
-    data = pld.alloc_window_buffer([WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
+                   state: pl.Tensor[[2, 32, 48, 24, STATE_WIDTH, STATE_WIDTH], pl.FP32],
+                   first: pl.InOut[pl.Tensor[[2 * STATE_ROWS, STATE_WIDTH], pl.FP32]],
+                   second: pl.InOut[pl.Tensor[[2 * STATE_ROWS, STATE_WIDTH], pl.FP32]],
+                   third: pl.InOut[pl.Tensor[[2 * STATE_ROWS, STATE_WIDTH], pl.FP32]],
+                   mode: pl.Scalar[pl.INT32], slot: pl.Scalar[pl.INT32]):
+    # The learner uses these directions sequentially. Each branch resets its credit before the next call.
+    data = pld.alloc_window_buffer(WINDOW_BYTES)
     signal = pld.alloc_window_buffer([2, 1], dtype=pl.INT32)
-    sender = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
     sender_signal = pld.window(signal, [2, 1], dtype=pl.INT32)
-    receiver = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
     receiver_signal = pld.window(signal, [2, 1], dtype=pl.INT32)
-    if mode == 2:
-        stage_attention(query, output, sender, sender_signal, device=0)
-        install_attention(receiver, receiver_signal, target_query, target_output, device=1)
-    elif mode == 1:
-        stage_narrow(first_narrow, second_narrow, third_narrow, sender, sender_signal, device=0)
-        install_narrow(receiver, receiver_signal, target_narrow, device=1)
+    if mode == 3:
+        remote_state = pld.window(data, [HISTORY_ROWS, STATE_WIDTH], dtype=pl.FP32)
+        local_state = pld.window(data, [HISTORY_ROWS, STATE_WIDTH], dtype=pl.FP32)
+        send_history(state[1], remote_state, sender_signal, slot, device=1)
+        gather_history(state[0], local_state, receiver_signal, first, second, third, slot, device=0)
     else:
-        stage_wide(source_wide, sender, sender_signal, device=0)
-        install_wide(receiver, receiver_signal, target_wide, device=1)
+        sender = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
+        receiver = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
+        if mode == 2:
+            stage_attention(query, output, sender, sender_signal, device=0)
+            install_attention(receiver, receiver_signal, target_query, target_output, device=1)
+        elif mode == 1:
+            stage_narrow(first_narrow, second_narrow, third_narrow, sender, sender_signal, device=0)
+            install_narrow(receiver, receiver_signal, target_narrow, device=1)
+        else:
+            stage_wide(source_wide, sender, sender_signal, device=0)
+            install_wide(receiver, receiver_signal, target_wide, device=1)
 
 
 def compile_grouped_publication(config):
@@ -175,11 +192,14 @@ def compile_grouped_publication(config):
     narrow = torch.empty((NARROW_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
     group = torch.empty((GROUP_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
     query = torch.empty((QUERY_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
+    state = torch.empty(RECORD_SHAPE, dtype=torch.float32, device="meta")
+    snapshot = torch.empty(HISTORY_SHAPE, dtype=torch.float32, device="meta")
     return publish_shared.compile(wide, wide, narrow, narrow, narrow, group,
-                                  query, narrow, query, narrow, 0, config=config)
+                                  query, narrow, query, narrow, state, snapshot, snapshot, snapshot,
+                                  0, 0, config=config)
 
 
-def stage_grouped_publication(worker, program, regions, attention_pair, config):
+def stage_grouped_publication(worker, program, regions, attention_pair, history, config):
     from pypto.runtime.task_interface import DataType
 
     wide, narrow = [], []
@@ -215,7 +235,23 @@ def stage_grouped_publication(worker, program, regions, attention_pair, config):
     tail = (q, o, target_q, target_o)
     # Other modes bind real weight slices without accessing them.
     for pair in wide:
-        worker.run(program, *pair, *groups[0], *tail, 0, config=config)
+        worker.run(program, *pair, *groups[0], *tail, *history, 0, 0, config=config)
     for group in groups:
-        worker.run(program, *wide[0], *group, *tail, 1, config=config)
-    worker.run(program, *wide[0], *groups[0], *tail, 2, config=config)
+        worker.run(program, *wide[0], *group, *tail, *history, 1, 0, config=config)
+    worker.run(program, *wide[0], *groups[0], *tail, *history, 2, 0, config=config)
+
+
+def gather_grouped_history(worker, program, banks, history, slot, config):
+    from pypto.runtime.task_interface import DataType
+
+    def view(bank, rank, rows, offset=0):
+        return banks[bank].shards[rank].buffer.tensor((rows, COLUMNS), DataType.BFLOAT16, byte_offset=offset)
+
+    # Mode 3 only accesses the FP32 state. Bind existing BF16 views for the other branches.
+    wide = (view(0, 0, MAX_ROWS), view(0, 1, MAX_ROWS))
+    layer_bytes = NARROW_ROWS * COLUMNS * 2
+    narrow = tuple(view(1, 0, NARROW_ROWS, i * layer_bytes) for i in range(3))
+    output = view(1, 1, GROUP_ROWS)
+    tail = (view(9, 0, QUERY_ROWS), view(14, 0, NARROW_ROWS),
+            view(9, 1, QUERY_ROWS), view(14, 1, NARROW_ROWS))
+    worker.run(program, *wide, *narrow, output, *tail, *history, 3, slot, config=config)

@@ -151,7 +151,6 @@ class TP2Online:
         self.local_publication = local_publication
         self.peer_publication = peer_publication
         self.peer_transfer = None
-        self.recurrent_copy = None
         self.local_copy, self.local_banks, self.local_rows = None, (), ()
         self.gdn_feedback = None
         if type(overlap_sampling) is not bool or overlap_sampling and (background or last_layers not in (1, 4)):
@@ -399,16 +398,12 @@ class TP2Online:
         self.ordinary, self.special = self.allocate_execution_host()
         runner._host_slabs.update(orthrus_render_bf16=self.ordinary, orthrus_render_fp32=self.special)
         if self.peer_publication:
-            from .tp2_gdn_feedback import HISTORY_LAYERS, STATE_ROWS, STATE_WIDTH, make_gdn_history
+            from .tp2_grouped_publication import HISTORY_LAYERS, RECORD_SHAPE
 
             shape, dtype = runner.state_specs[1]
             layers = tuple(layer - layer // 4 for layer in self.layers[:-1])
-            if layers != HISTORY_LAYERS or shape != (32, 48, 24, STATE_WIDTH, STATE_WIDTH) or dtype != torch.float32:
+            if layers != HISTORY_LAYERS or shape != RECORD_SHAPE[1:] or dtype != torch.float32:
                 raise ValueError("the learner's GDN bank is incompatible with resident feedback")
-            source = torch.empty((2, *shape), dtype=dtype, device="meta")
-            out = torch.empty((2 * STATE_ROWS, STATE_WIDTH), dtype=dtype, device="meta")
-            self.recurrent_copy = make_gdn_history().compile(source, out, out, out, 0, config=self.config)
-            programs.append(self.recurrent_copy)
         return programs
 
     def start(self, runner):
@@ -629,9 +624,13 @@ class TP2Online:
 
     def capture_gdn_history(self, conv, recurrent, slot):
         layers = self.layers[:-1]
-        if self.recurrent_copy is not None:
-            destinations = [self.inputs[f"l{layer}_recurrent_history"] for layer in layers]
-            self.runner._worker_call("run", self.recurrent_copy, recurrent, *destinations, slot, config=self.config)
+        shared = self.peer_transfer is not None
+        if shared:
+            from .tp2_grouped_publication import gather_grouped_history
+
+            destinations = tuple(self.inputs[f"l{layer}_recurrent_history"] for layer in layers)
+            gather_grouped_history(self.worker, self.peer_transfer, self.updated,
+                                   (recurrent, *destinations), slot, self.config)
         for layer in layers:
             item = slot * 48 + layer - layer // 4
             if self.gdn_feedback is None:
@@ -645,7 +644,7 @@ class TP2Online:
             groups = [part.split((1024, 1024, 3072), dim=1) for part in conv_parts]
             joined = torch.cat([groups[rank][group] for group in range(3) for rank in range(2)], dim=1, out=joined)
             self.upload(f"l{layer}_conv_history", joined)
-            if self.recurrent_copy is not None:
+            if shared:
                 continue
             recurrent_name = f"l{layer}_recurrent_history"
             if recurrent_parts is None:
@@ -1077,7 +1076,9 @@ class TP2Online:
                 raise RuntimeError("publication allocation changed")
             elements = prod(SHAPES[bank][0])
             attention.append((source, self.updated[bank].shards[1], offset + elements * 2))
-        stage_grouped_publication(self.worker, self.peer_transfer, regions, attention, self.config)
+        history = (self.runner.resident[1], *(self.inputs[f"l{layer}_recurrent_history"]
+                                              for layer in self.layers[:-1]))
+        stage_grouped_publication(self.worker, self.peer_transfer, regions, attention, history, self.config)
 
     def collect_update(self, *, wait=False):
         future = self.pending_update

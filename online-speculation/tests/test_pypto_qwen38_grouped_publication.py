@@ -2,6 +2,7 @@
 
 from math import prod
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -77,7 +78,9 @@ def test_peer_publication_groups_only_inactive_rank_one_slices():
     learned.updated.extend([None] * 12)
     learned.updated[9] = SimpleNamespace(shards=(None, buffer(800)))
     learned.updated[14] = SimpleNamespace(shards=(None, buffer(900)))
-    learned.runner = SimpleNamespace(suffix=[1])
+    learned.inputs = {f"l{layer}_recurrent_history": f"snapshot-{layer}" for layer in learned.layers[:-1]}
+    learned.runner = SimpleNamespace(suffix=[1], resident=(None, "gdn"))
+    history = ("gdn", *learned.inputs.values())
     calls = []
     learned.worker = SimpleNamespace(run=lambda *args, config: calls.append(args))
     destinations = {0: SimpleNamespace(base=100, offset=64, tensor=buffer(100)),
@@ -104,9 +107,33 @@ def test_peer_publication_groups_only_inactive_rank_one_slices():
     tail = ((300, direct.offset * 2 + prod(q_shape) * 2, q_shape),
             (400, 512 + z_bytes, narrow_shape),
             (800, 0, q_shape), (900, 0, narrow_shape))
-    normal = [("grouped", *pair, *z, *tail, 0) for pair in pairs] + [
-        ("grouped", *pairs[0], *group, *tail, 1) for group in (z, out)]
-    assert calls == normal + [("grouped", *pairs[0], *z, *tail, 2)]
+    normal = [("grouped", *pair, *z, *tail, *history, 0, 0) for pair in pairs] + [
+        ("grouped", *pairs[0], *group, *tail, *history, 1, 0) for group in (z, out)]
+    assert calls == normal + [("grouped", *pairs[0], *z, *tail, *history, 2, 0)]
     learned.runner.suffix = learned.updated
     with pytest.raises(RuntimeError, match="inactive"):
         learned.stage_peer_publication(layout, source, destinations)
+
+
+
+def test_history_gather_uses_publication_window_in_reverse():
+    from blockspec.pypto_qwen38.tp2_grouped_publication import (
+        COLUMNS, GROUP_ROWS, MAX_ROWS, NARROW_ROWS, QUERY_ROWS, gather_grouped_history,
+    )
+
+    def shard(bank, rank):
+        return SimpleNamespace(buffer=SimpleNamespace(
+            tensor=lambda shape, dtype, byte_offset: (bank, rank, shape, byte_offset)))
+
+    banks = [SimpleNamespace(shards=(shard(bank, 0), shard(bank, 1))) for bank in range(15)]
+    worker = SimpleNamespace(run=Mock())
+    history = ("states", "layer60", "layer61", "layer62")
+    gather_grouped_history(worker, "exchange", banks, history, 2, "config")
+    worker.run.assert_called_once_with(
+        "exchange", (0, 0, (MAX_ROWS, COLUMNS), 0), (0, 1, (MAX_ROWS, COLUMNS), 0),
+        *((1, 0, (NARROW_ROWS, COLUMNS), i * NARROW_ROWS * COLUMNS * 2) for i in range(3)),
+        (1, 1, (GROUP_ROWS, COLUMNS), 0),
+        (9, 0, (QUERY_ROWS, COLUMNS), 0), (14, 0, (NARROW_ROWS, COLUMNS), 0),
+        (9, 1, (QUERY_ROWS, COLUMNS), 0), (14, 1, (NARROW_ROWS, COLUMNS), 0),
+        *history, 3, 2, config="config",
+    )

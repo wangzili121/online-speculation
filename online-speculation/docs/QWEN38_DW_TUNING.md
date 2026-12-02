@@ -247,4 +247,6 @@ K16/15 和 K32/31 在同一对卡、相同 checkpoint、512 上下文及 12 条�
 
 ## 复用双向通信窗
 
-61 卡 2/7，90 MiB BF16 Q/O 传输和 rank 1→0 的 9216×128 FP32 GDN 状态切片交替提交。分别用 NaN 清目标缓冲后核对两类数据逐位一致。冷启动累计从 6.845 降到 3.020 s。稳定态分别约 1.14 和 5.4 ms，独立和共享方案差异在 0.03 ms 内。线上版本保留原 GDN 状态索引和相同 FP32/BF16 形状，实机对照单独进行。[正反向通信台架](validation/pypto-qwen38/tp2-round6-20261201/shared-bidirectional-window.json)
+61 卡 2/7，90 MiB BF16 Q/O 传输和 rank 1→0 的 9216×128 FP32 GDN 状态切片交替提交。分别用 NaN 清目标缓冲后核对两类数据逐位一致。冷启动累计从 6.845 降到 3.020 s。稳定态分别约 1.14 和 5.4 ms，独立和共享方案差异在 0.03 ms 内。线上版本保留原 GDN 状态索引和相同 FP32/BF16 形状。[正反向通信台架](validation/pypto-qwen38/tp2-round6-20261201/shared-bidirectional-window.json)
+
+61 卡 2/4，BF16 27B，last-4、K8 三候选、512 上下文、每 4 轮更新且每步发布。共享与独立通信窗各执行 20 次更新和发布，单／双请求、temperature=0/1 的输出、训练统计和两 rank 十组 BF16 bank 哈希一致。预热后吞吐为独立 20.24、共享 20.28 tok/s。共享配置首次读历史约 3.12 s，随后首次经同一窗口发送参数约 15 ms。独立配置在该进程里复用了已预热的参数发布窗口，冷启动总时长采用独立台架的测量。[整网对照](validation/pypto-qwen38/tp2-round6-20261201/shared-bidirectional-serving.json)

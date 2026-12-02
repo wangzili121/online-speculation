@@ -5,7 +5,7 @@ STATE_ROWS = 3072
 STATE_WIDTH = 128
 
 
-def make_gdn_history():
+def make_history_kernels():
     import pypto.language as pl
     import pypto.language.distributed as pld
 
@@ -66,19 +66,4 @@ def make_gdn_history():
             pld.system.notify(signal, peer=rank_zero, offsets=[1, 0], value=-1, op=pld.NotifyOp.AtomicAdd)
         return first, second, third
 
-    @pl.jit.host
-    def entry(source: pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32],
-              first: pl.InOut[pl.Tensor[[2 * STATE_ROWS, STATE_WIDTH], pl.FP32]],
-              second: pl.InOut[pl.Tensor[[2 * STATE_ROWS, STATE_WIDTH], pl.FP32]],
-              third: pl.InOut[pl.Tensor[[2 * STATE_ROWS, STATE_WIDTH], pl.FP32]],
-              slot: pl.Scalar[pl.INT32]):
-        data_buffer = pld.alloc_window_buffer([transfer_rows, STATE_WIDTH], dtype=pl.FP32)
-        signal_buffer = pld.alloc_window_buffer([2, 1], dtype=pl.INT32)
-        sender_data = pld.window(data_buffer, [transfer_rows, STATE_WIDTH], dtype=pl.FP32)
-        sender_signal = pld.window(signal_buffer, [2, 1], dtype=pl.INT32)
-        publish(source[1], sender_data, sender_signal, slot, device=1)
-        receiver_data = pld.window(data_buffer, [transfer_rows, STATE_WIDTH], dtype=pl.FP32)
-        receiver_signal = pld.window(signal_buffer, [2, 1], dtype=pl.INT32)
-        snapshot(source[0], receiver_data, receiver_signal, first, second, third, slot, device=0)
-
-    return entry
+    return publish, snapshot
