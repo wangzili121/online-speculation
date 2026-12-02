@@ -1,6 +1,6 @@
 # Qwen3.8-27B Orthrus TP2 优化与验证
 
-部署的 serving 入口、核函数和启动参数见模型 fork `eb66b75`。部署文档固定了包含正反向、在线反馈和权重发布的学习器版本。以下吞吐来自同一对 A2、BF16 27B、512 总上下文、12 条 GSM8K 各 64 token 的 greedy 对照。所有输出逐 token 匹配 AR。[部署代码](https://github.com/wangzili121/Qwen3.8-27B/commit/eb66b7555af39a44b1c25846bae7984d2193ff64)
+部署的 serving 入口、核函数和启动参数见模型 fork `29f5b84`。部署文档固定了包含正反向、在线反馈和权重发布的学习器版本。表中吞吐使用 serving `e0e0a7f`，来自同一对 A2、BF16 27B、512 总上下文、12 条 GSM8K 各 64 token 的 greedy 对照。所有输出逐 token 匹配 AR。[部署代码](https://github.com/wangzili121/Qwen3.8-27B/commit/29f5b84)
 
 | 路径 | 单请求 tok/s | 双请求 tok/s |
 | --- | ---: | ---: |
@@ -375,3 +375,7 @@ K16/15 和 K32/31 在同一对卡、相同 checkpoint、512 上下文及 12 条�
 固定 head 的 prefill 复用与调度回归分别在 167 的双卡完成。Cache 对照使用 255-token 公共前缀，两个续接请求 313／306 token，各输出 32 token。AR／Orthrus、单／双请求、缓存开／关八组逐 token 一致，启用时每组命中两个前缀并复制两次共享的部分 KV 页。短前缀试验中缓存开启时的 Orthrus 端到端耗时增加，候选默认关闭。异步对照包括 120／230／305／444-token 输入及 17–40-token 输出，greedy 与 temperature=1 Top-K8 在同步／异步间 token、最终 RNG 状态和验证次数一致。设备位置推导输出预算的实现已提交到 serving；异步与在线更新的组合仍在验证。异步对照的首次 greedy 路径含冷启动设备通信，保留原时间但不作为提速证据。[前缀缓存](validation/pypto-qwen38/tp2-round6-20261201/prefix-cache-fixed-head.json) · [异步调度](validation/pypto-qwen38/tp2-round6-20261201/asynchronous-fixed-head.json)
 
 61 卡 6/7 完成 4096-token 最大长度的等并发 AR 对照。K8 七候选、固定 head、真实 BF16 27B、两请求各最多 64-token prefill 分块。输入 1023／2045／3083／4063 token，每请求输出 24 token。固定 head 和受控接受前缀的输出都逐 token 匹配同并发 AR。四个单请求和八个双请求的首个八行验证全词表 logits 逐位相同，覆盖真正双请求同批八行。较早的 prefill 分块试验在 AR 本身观察到 B1/B2 输出差异，本轮每请求的 prefill 分块明确配置且逐模式建立基线。该测试覆盖固定 head greedy 和跨页恢复，4K 培训与长上下文采样未计入验收。短输出下的报告吞吐包含完整长 prompt 的 prefill。[原始数据](validation/pypto-qwen38/tp2-round6-20261201/four-k-matched-verifier.json)
+
+在线教师的两份半词表可直接在 rank 0 拼接，rank 1 通过通信缓冲传送选中行，rank 0 只写该反馈块的教师行。167 卡 0/1 实测，输入每 rank `[128,124160]` BF16，目标 M16/M32，1／2／4 行与交错地址八组和 CPU 拼接逐位一致，非目标行保留原字节。两行采集稳态中位数从 1.59–1.63 ms 降至 1.10–1.17 ms，四行从 2.54–2.60 ms 降至 1.14–1.43 ms。单行原路径为 1.01–1.21 ms，比直传快。首次通信启动另记 118／836 ms。整网候选在预热之后仅让两行及以上走直传，原有 teacher 温度和单行路径保留。[精度、形状和逐次时长](validation/pypto-qwen38/tp2-round6-20261201/teacher-transfer.json)
+
+4K 起草 Attention 的分段 kernel 尝试在同一 tile 中让两个 query head 复用一次分页 K/V 加载，仍分别维持原来的 softmax 统计和加权累加。111 卡 7，两个物理块宽 16／32、每 rank 12 query heads／2 KV heads、256 head dim，14 个跨页和近 4K 用例与部署版逐位一致。最长两个 case 在 16 行时约慢 1.2%–3.6%，32 行时相差不到 1%，部署保留原版。另用 4K/K32 生成了四个 A2 binary；本组 32 行 Attention 仅算子级验收。[分页 KV 复用对照](validation/pypto-qwen38/tp2-round6-20261201/gqa-long-history-pair.json)
