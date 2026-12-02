@@ -35,18 +35,25 @@ bash run.sh sources
 
 Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `de3a3358c6781cfeb79b748cfa03cae7188c673c`。在线学习器使用本仓固定提交 `51774d35e4b408c50bc54acaf1bc5b1a9983a3d8`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向 HTTPS 镜像仓。Serving 合入上游 `ed00137` 的 TP2 长上下文 prefill 和 decode 优化。Orthrus 的 verifier 复用原生 decode 的元数据打包和 M16 短块投影，固定 head 专用服务的 draft 归约会跳过填充行，在线学习沿用已验证的归约路径。在线学习器复用单反馈块的梯度缓冲，并在 rank 0 设备上更新对应的 GDN Z 权重分片。PyPTO 工具链与上游的 `pypto.pin` 一致。
 
-### 对比 K4 和 K8
+### 跑一晚的 GSM8K 对照
 
-完成一次 `bash run.sh prepare` 后，在相同两张卡上分别运行。两组都会比较 AR、原生 MTP3、固定离线头、全程在线和更新后冻结，使用相同请求和生成参数。
+`overnight` 在同两张卡上顺序跑 K4／3 候选、K8／7、K8／5、K6／5、K16／7。K 含一个 anchor。K8 的两档固定块宽，只改变候选上限。K6／5 与 K8／5 固定候选上限，比较块宽。K16／7 保持七候选，检查较宽的起草块是否提高接受数。
+
+每档按同一种子选取 128 个流请求和 32 个留出请求，单请求、greedy、总上下文 1024、最多输出 192 token。每档从同一个离线头开始，分别跑 AR、原生 MTP3、固定离线头、全程在线和更新后冻结。在线配置为 last-1、TV、学习率 1e-5、每 32 轮更新、每 4 步发布。
+
+已有完整基模和固定运行时镜像时，可从当前目录后台启动。先将卡号换成实际分配的两张卡。若还没有固定运行时镜像，去掉 `SKIP_RUNTIME_BUILD=1`。
 
 ```bash
-DATASETS=gsm8k RUN_DIR=/workspace/models/wangzili/orthrus-eval-work/results/gsm8k-k4 \
-  bash run.sh full --mtp --concurrency 1 --temperature 0 --width 4 --candidates 3
-DATASETS=gsm8k RUN_DIR=/workspace/models/wangzili/orthrus-eval-work/results/gsm8k-k8 \
-  bash run.sh full --mtp --concurrency 1 --temperature 0 --width 8 --candidates 7
+RUN_DIR="/workspace/models/wangzili/orthrus-eval-work/results/gsm8k-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$RUN_DIR"
+nohup env RUN_DIR="$RUN_DIR" NPU_DEVICES=4,5 SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1 \
+  bash ./run.sh overnight > "$RUN_DIR/overnight.log" 2>&1 < /dev/null &
+printf 'PID=%s  Results=%s\n' "$!" "$RUN_DIR"
 ```
 
-K 含一个 anchor，候选上限单独记录。当前发布版的 K8 仍可拆成两次目标验证。聚合报告记录每轮验证调用数，用于和一次验完的宽块版本对照。
+顶层 `results.csv` 在每档成功完成后增加结果，`status.tsv` 记录完成状态和退出码。单档的 `summary.md`、`gsm8k/report.json` 和 `gsm8k/run.log` 保存在对应的 `k*-c*/` 目录。单档执行失败会记录并继续后续档位。若需要缩短今晚的请求流，可以传 `overnight --stream 64 --holdout 16`。每次新矩阵使用新的 `RUN_DIR`。
+
+此分支使用已验证的 4 行目标 verifier。起草宽度大于 4 的配置可能分多次执行目标模型，从 `verify_calls_per_draft_round` 可看出额外调用的频率。
 
 ### 单独构建镜像
 

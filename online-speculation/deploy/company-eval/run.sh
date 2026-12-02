@@ -18,8 +18,9 @@ learner_pin=51774d35e4b408c50bc54acaf1bc5b1a9983a3d8
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {gsm8k|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {gsm8k|overnight|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
+overnight    Compare five GSM8K draft widths/candidate caps sequentially on the same TP2 pair
 all          Prepare from public sources, run smoke, then all datasets
 prepare      Pull the public CANN image, build pinned PyPTO and evaluation images, download data and BF16 model
 sources      Fetch and verify the two GitHub source revisions used in the image
@@ -271,6 +272,42 @@ PY
   cat "$base/summary.md"
 }
 
+overnight() {
+  : "${NPU_DEVICES:?Set NPU_DEVICES to two assigned physical card IDs, e.g. 4,5}"
+  local base case width candidates result code failures=0
+  base="${RUN_DIR:-$state/results/gsm8k-overnight-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  mkdir -p "$base"
+  base="$(cd "$base" && pwd)"
+  (set -o noclobber; printf 'draft_width\tcandidates\texit_code\n' > "$base/status.tsv") || {
+    echo "Choose a fresh RUN_DIR for the overnight matrix" >&2; return 2;
+  }
+  printf 'Matrix results: %s\n' "$base"
+  export DATASETS=gsm8k
+  prepare
+  ensure_head
+  for case in 4:3 8:7 8:5 6:5 16:7; do
+    IFS=: read -r width candidates <<< "$case"
+    printf '\n=== GSM8K K%s / %s candidates ===\n' "$width" "$candidates"
+    result="$base/k${width}-c${candidates}"
+    code=0
+    RUN_DIR="$result" bash "$here/run.sh" full "$@" --width "$width" --candidates "$candidates" \
+      --concurrency 1 --temperature 0 --mtp --device-probe || code=$?
+    printf '%s\t%s\t%s\n' "$width" "$candidates" "$code" >> "$base/status.tsv"
+    if (( code != 0 )); then
+      failures=$((failures + 1))
+      printf 'K%s / %s candidates failed (exit %s). See %s/gsm8k/run.log\n' \
+        "$width" "$candidates" "$code" "$result" >&2
+      continue
+    fi
+    if [[ ! -e "$base/results.csv" ]]; then
+      sed -n '1s/^/draft_width,candidates,/p' "$result/results.csv" > "$base/results.csv"
+    fi
+    sed -n "2,\$s/^/$width,$candidates,/p" "$result/results.csv" >> "$base/results.csv"
+  done
+  printf 'Matrix finished: %s failure(s). See %s/status.tsv\n' "$failures" "$base"
+  (( failures == 0 ))
+}
+
 smoke() {
   run --domain gsm8k --context 512 --stream 4 --holdout 2 --max-tokens 32 \
       --candidates 3 --stride 2 --publish-every 1 --replay-seen --device-probe "$@"
@@ -278,6 +315,7 @@ smoke() {
 
 case "${1:-}" in
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
+  overnight) shift; overnight "$@";;
   all) shift; prepare; ensure_head; RUN_DIR="$state/results/smoke-$(date -u +%Y%m%dT%H%M%SZ)-$$" smoke; full "$@";;
   prepare) prepare;;
   sources) sources;;
