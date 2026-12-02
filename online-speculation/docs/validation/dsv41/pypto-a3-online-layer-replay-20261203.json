@@ -1,0 +1,152 @@
+{
+  "toolchain": {
+    "pypto": "2e31e0c",
+    "simpler": "a5349f4",
+    "ptoas": "0.78",
+    "cloud_lib": "2cfe1c5",
+    "cloud_serving": "cbc19d7"
+  },
+  "loss_source_sha256": "d1122cda174573371a7705a534714a6f00f451eb803f2e0fc649364b53aa407b",
+  "replay": {
+    "passed": true,
+    "block": 16,
+    "tp": 4,
+    "dp": 4,
+    "ep": 16,
+    "checkpoint": "Eco-Tech/DeepSeek-V4.1-Flash-w8a8",
+    "checkpoint_layer": 39,
+    "resident_layer": 0,
+    "tape_slot": 0,
+    "routed_experts": 38,
+    "cases": [
+      {
+        "owner": 8,
+        "active_rows": 7,
+        "relative_l2": 0.0012757622715942184,
+        "max_abs": 5.562378633762119e-06
+      }
+    ],
+    "teacher_rows": 7,
+    "terminal_chain": true,
+    "execution": "Simpler EP16 CPU simulation",
+    "teacher_fixture": "FP32 student shifted by 701 vocabulary IDs; 2+1+4 rows",
+    "precision_replay": "real layer 39 expert banks, one real bank per EP rank repeated for that rank’s expert slots"
+  },
+  "gradient_boundaries": {
+    "stage": "terminal_reverse",
+    "tv": 0.9910334348678589,
+    "max_abs": {
+      "loss_gradient": 0.00029754638671875,
+      "lm_head": 5.651009632856585e-05,
+      "final_streams": 3.3269741834374145e-05,
+      "ffn_post": 0.00010208269668510184
+    }
+  },
+  "adam": {
+    "execution": "Ascend 910B3, real layer 39 Q gamma",
+    "result": {
+      "passed": true,
+      "compiled": 3,
+      "tp": 1,
+      "world": 1,
+      "executed": true,
+      "layers": 1,
+      "execution_weight_max_abs": 0.0,
+      "updates": [
+        {
+          "version": 0,
+          "applied": false,
+          "teacher_rows": 7,
+          "loss": 0.012,
+          "gradient_norm": 0.0,
+          "clip": 0.0,
+          "reverse_seconds": 0.0026877349882852286,
+          "stage_seconds": 0.32333607600594405,
+          "optimizer_seconds": 0.0,
+          "publication_seconds": 0.0,
+          "owner": 0,
+          "invalid_gradient": false,
+          "explicit_zero_gradient": true,
+          "unchanged_weight_check": true
+        },
+        {
+          "version": 1,
+          "applied": true,
+          "teacher_rows": 7,
+          "loss": 0.012,
+          "gradient_norm": 0.16970563151506374,
+          "clip": 1.0,
+          "reverse_seconds": 0.002153794004698284,
+          "stage_seconds": 0.020033253997098655,
+          "optimizer_seconds": 0.017640778998611495,
+          "publication_seconds": 0.021920137005508877,
+          "owner": 0,
+          "invalid_gradient": false,
+          "explicit_zero_gradient": false,
+          "unchanged_weight_check": false
+        },
+        {
+          "version": 1,
+          "applied": false,
+          "teacher_rows": 7,
+          "loss": 0.012,
+          "gradient_norm": null,
+          "clip": 0.0,
+          "reverse_seconds": 0.0020806340035051107,
+          "stage_seconds": 0.020526095002423972,
+          "optimizer_seconds": 0.0,
+          "publication_seconds": 0.0,
+          "owner": 0,
+          "invalid_gradient": true,
+          "explicit_zero_gradient": false,
+          "unchanged_weight_check": true
+        },
+        {
+          "version": 2,
+          "applied": true,
+          "teacher_rows": 7,
+          "loss": 0.012,
+          "gradient_norm": 0.16970563151506374,
+          "clip": 1.0,
+          "reverse_seconds": 0.0021087939967401326,
+          "stage_seconds": 0.02045255400298629,
+          "optimizer_seconds": 0.018194531003246084,
+          "publication_seconds": 0.017825629998696968,
+          "owner": 0,
+          "invalid_gradient": false,
+          "explicit_zero_gradient": false,
+          "unchanged_weight_check": false
+        }
+      ],
+      "gradient_transport": "local_p2p",
+      "checkpoint_layer": 39,
+      "checkpoint_lane": 0
+    }
+  },
+  "yundao_launcher": {
+    "image": "0.0.2",
+    "script_sha256": "e5b5343c22682ca6376398035d97578e3086fd78cd11b21e44f67534c76cf259",
+    "graph_registration": {
+      "graphs": 33,
+      "callables": 56
+    },
+    "fault_injection": "first verify exception survived worker cleanup error",
+    "zero_gradient_reference": "per-row FP64 comparison emitted and BF16 tail remained nonzero"
+  },
+  "resident_window_turnover": {
+    "device": "Ascend 910B3",
+    "physical_devices": 1,
+    "persistent_workers": 1,
+    "phase_dispatches": 24,
+    "full_vocabulary_tv_dispatches": 8,
+    "teacher_rows": 7,
+    "phase_graphs": "three notification/wait fixtures",
+    "tv": 0.58775848,
+    "gradient_repeat_bitwise": true,
+    "teardown": "clean"
+  },
+  "contract_tests": {
+    "lib_passed": 26,
+    "serving_passed": 26
+  }
+}

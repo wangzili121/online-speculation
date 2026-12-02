@@ -117,6 +117,14 @@
 | FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 混合 0–511 行/查询 | 设备 μs | 219.82 | 205.43 | -6.55% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
 | FP4 解包 / 短 Indexer 已知顺序 | 单卡 K32，页内连续 512 行/查询 | 设备 μs | 231.55 | 215.01 | -7.14% | 输出与 LSE 逐字节一致 | 采用 / [逐轮样本](validation/dsv41/pypto-a3-fp4-history-20261129.json) |
 
+### 2026-12-03 TV 反向与捕获绑定
+
+| 算子或阶段 | 用例 | 计时口径 | 上次 | 本轮 | 变动 | 精度 | 原始数据 |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- |
+| TV VJP | 全词表 129280、7 个教师位置、FP32 logits | 910B3 设备 μs | 705.04 | 416.27 | −41.0% | 峰值梯度误差 ≤0.250%，无效行全零 | [原始计时](validation/dsv41/pypto-a3-tv-saturated-20261203.json) |
+| TV VJP | 同上 | 910B3 阻塞调用 ms | 17.50 | 17.22 | −1.6% | 同上 | [原始计时](validation/dsv41/pypto-a3-tv-saturated-20261203.json) |
+| Draft 捕获 | K16 last-1、DP4/TP4/EP16 | 仅 Python 参数绑定 μs | 150.181 | 1.280 | −99.1% | 设备地址、rank 与形状一致 | [原始计时](validation/dsv41/pypto-a3-draft-capture-binding-20261203.json) |
+
 ### 2026-12-01 Draft 固定输入与 CPU Engram 查表
 
 Draft 每轮只查询 anchor 的 embedding。会话创建时准备 mask embedding 和固定的 mHC 输入，K8/K16/K32 另准备一行 n-gram 完全由 mask 构成的 Engram 结果。每轮只查受当前前缀影响的行，并让 C1A/C2A 共用一次物理页表检查。K4 的四行 Engram 都可能依赖前缀。在线采集和普通 Draft 使用同一份 staging 逻辑。

@@ -6,7 +6,7 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `9ad08a27e514a824aca4989fd7e09a4cd858e828` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `2fc9ed216c30dbc18cf8b6f7e3dac3012fee591c` |
 | [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `45540d6677e916c066092b4a636b1c1d66c5c473` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
@@ -31,6 +31,10 @@ K16 last-1 在线短测的第 39 层反向缓存中，FFN 输入第 2、4、5 �
 | 0.0.2 编译器和运行时 | K16 last-1 / last-2、K8 冻结 | 当前 Lib 的 EP16 整图编译与 Draft manifest 校验均通过。云道原版 Lib 的最小修订通过 Serving `--prepare-only`，按 DP4/TP4/EP16 注册 Prefill、Decode、Draft 及在线更新共 33 张图、56 个 callable。 |
 
 `validate_dsv41_a3_ffn_boundary.py` 可用 `--last-layers 1/2` 复查 TP4 固定槽位。测试替换 Attention 投影和 MoE 输出，保留相关调度和写入路径。16 卡云道验收需使用原失败用例，检查 FFN 输入及归一化缓存、各 rank 梯度、更新版本递增和 greedy 对照。单卡和 CPU 模拟覆盖叶子和通信逻辑，真实云道运行仍待验收。
+
+### 0.0.2 在线短测补丁
+
+0.0.2 用的新版 TV 与首步零梯度保护已通过同镜像的 33 张图、56 个 callable 编译和宿主注册。111 真卡通过 Adam 可恢复序列，三张通信测试图和全词表 TV 交错执行 32 次并正常回收。EP16 CPU 重放通过真实第 39 层专家反向。云道短测脚本单次进程内做 AR、固定 Draft、三次在线更新及更新后留出请求，终端按 30 秒报告阶段。若清理失败，终端保留 Draft 或 Verify 的首错；若 loss 梯度全为零，则打印 FP64 参考在 BF16 上仍有多少非零元素。脚本和单层证据的指纹见 [验证记录](validation/dsv41/pypto-a3-online-layer-replay-20261203.json)。上次 p2:comm_d0 只留下窗口回收错误，真实 16 卡通信及完整短测仍待云道验收。
 
 ## 准备
 

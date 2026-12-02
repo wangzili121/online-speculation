@@ -41,12 +41,35 @@ def golden(student, teacher, count, kind):
     per_row = ((sp.exp() - tp.exp()).abs().sum(1) * .5 if kind == "tv"
                else (tp.exp() * (tp - sp)).sum(1)) / count
     gradient, = torch.autograd.grad(per_row.sum(), s)
+    if kind == "tv":
+        probs, teacher_probs = sp.detach().exp(), tp.exp()
+        greater, less = probs > teacher_probs, probs < teacher_probs
+        pos_mass = (probs * greater).sum(dim=1, keepdim=True)
+        neg_mass = (probs * less).sum(dim=1, keepdim=True)
+        half_tie = (probs * (~greater & ~less)).sum(dim=1, keepdim=True) * .5
+        centered = torch.where(greater, neg_mass + half_tie,
+                               torch.where(less, -pos_mass - half_tie, (neg_mass - pos_mass) * .5))
+        stable = probs * centered / count
+        torch.testing.assert_close(gradient, stable, rtol=1e-10, atol=1e-12)
+        gradient = stable
     return per_row.detach(), gradient
+
+
+def load_module(path, suffix):
+    name = loss_kernels.__package__ + "." + suffix
+    spec = spec_from_file_location(name, path)
+    module = module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--candidate", type=Path, default=Path(loss_kernels.__file__))
+    parser.add_argument("--saturated-tv", action="store_true",
+                        help="Include student maxima with logit gaps of 12, 20, 30 and 40")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--trace-log", type=Path)
     parser.add_argument("--device", type=int, default=0)
@@ -55,12 +78,9 @@ def main():
     args = parser.parse_args()
     torch.set_num_threads(1)
 
-    name = loss_kernels.__package__ + "._baseline_loss_kernels"
-    spec = spec_from_file_location(name, args.baseline)
-    baseline = module_from_spec(spec)
-    sys.modules[name] = baseline
-    spec.loader.exec_module(baseline)
-    cfg = RunConfig(backend_type=BackendType.Ascend910, execution_mode=ExecutionMode.ONBOARD, device_id=args.device)
+    baseline = load_module(args.baseline, "_baseline_tv")
+    candidate = load_module(args.candidate, "_candidate_tv")
+    cfg = RunConfig(backend_type=BackendType.Ascend910B, execution_mode=ExecutionMode.ONBOARD, device_id=args.device)
     rng = torch.Generator().manual_seed(41129)
     s, t = (torch.randn((ROWS, VOCAB), generator=rng) for _ in range(2))
     # Exact ties and shifted logits with peaks in both vocabulary boundary tiles.
@@ -68,13 +88,21 @@ def main():
     s[1, 0], t[1, -1] = 12., 11.
     s[2].add_(23.)
     t[2].sub_(17.)
+    if args.saturated_tv:
+        for row, gap in enumerate((12., 20., 30., 40.), 3):
+            s[row].fill_(-gap)
+            s[row, 0] = 0.
+            t[row].fill_(-20.)
+            t[row, 1] = 0.
+            t[row, 0] = -5.872
     g = torch.empty_like(s, dtype=torch.bfloat16)
     loss = torch.empty((ROWS, 8), dtype=torch.float32)
     compiled = {
         kind: [entry(getattr(module, "make_" + kind)).compile(s, t, g, loss, ROWS, config=cfg)
-               for module in (baseline, loss_kernels)]
+               for module in (baseline, candidate)]
         for kind in ("tv", "kl")
     }
+    print("Loss kernels compiled", flush=True)
     cases, invocations = [], []
     with ChipWorker(cfg) as worker:
         tensors = [worker.alloc_tensor(h.shape, h.dtype) for h in (s, t, g, loss)]
@@ -93,8 +121,8 @@ def main():
                         if step >= args.warmup:
                             samples[mode].append(elapsed)
                 reference_loss, reference_grad = golden(s, t, count, kind)
-                expected = None
                 errors = {}
+                prior_grad = prior_loss = None
                 for i, mode in enumerate(samples):
                     worker.run(programs[i], *tensors, count, config=cfg)
                     invocations.append(None)
@@ -103,14 +131,25 @@ def main():
                     assert torch.count_nonzero(g[count:]) == torch.count_nonzero(loss[count:]) == 0
                     torch.testing.assert_close(loss[:count, 0].double(), reference_loss, atol=2e-6, rtol=2e-5)
                     torch.testing.assert_close(g[:count].double(), reference_grad, atol=5e-6, rtol=.01)
+                    extrema = []
+                    if kind == "tv" and args.saturated_tv:
+                        for row in range(3, min(count, 7)):
+                            expected = reference_grad[row, 0].item()
+                            actual = g[row, 0].float().item()
+                            relative = abs(expected - actual) / abs(expected)
+                            if mode == "candidate":
+                                assert relative < .01, (row, expected, actual, relative)
+                            extrema.append(dict(row=row, expected=expected, actual=actual, relative=relative))
                     errors[mode] = dict(loss_max_abs=(loss[:count, 0] - reference_loss).abs().max().item(),
-                                        grad_max_abs=(g[:count] - reference_grad).abs().max().item())
-                    if expected is None:
-                        expected = g.clone(), loss.clone()
-                    else:
-                        torch.testing.assert_close(g, expected[0], atol=0, rtol=0)
-                        torch.testing.assert_close(loss, expected[1], atol=0, rtol=0)
-                cases.append(dict(kind=kind, active_rows=count, exact=True, fp64_errors=errors, samples_us=samples,
+                                        grad_max_abs=(g[:count] - reference_grad).abs().max().item(),
+                                        saturated_peak_gradients=extrema)
+                    if mode == "prior":
+                        prior_grad, prior_loss = g.clone(), loss.clone()
+                exact = torch.equal(g, prior_grad) and torch.equal(loss, prior_loss)
+                if kind == "kl":
+                    assert exact, "KL control must match the pinned baseline"
+                cases.append(dict(kind=kind, active_rows=count, exact=exact, fp64_errors=errors,
+                                  samples_us=samples,
                                   median_us={mode: median(values) for mode, values in samples.items()}))
     if args.trace_log:
         pat = re.compile(r"inv=(\d+).*name=chip.run.runner_run.device_wall ts=\d+ dur=(\d+) clk=dev")
@@ -127,11 +166,11 @@ def main():
             case["device_median_us"] = {m: median(v) for m, v in case["device_samples_us"].items()}
     result = dict(passed=True, rounds=args.rounds, warmup=args.warmup, device=args.device,
                   logits_dtype="float32", gradient_dtype="bfloat16", shape=[ROWS, VOCAB],
-                  tile=loss_kernels.loss_vocabulary_tile(VOCAB), seed=41129,
-                  golden="Torch FP64 autograd", gradient_tolerance=dict(atol=5e-6, rtol=.01),
+                  tile=loss_kernels.loss_vocabulary_tile(VOCAB), seed=41129, saturated_tv=args.saturated_tv,
+                  golden="Torch FP64 signed mass for TV and autograd for KL", gradient_tolerance=dict(atol=5e-6, rtol=.01),
                   loss_tolerance=dict(atol=2e-6, rtol=2e-5),
                   sources={name: sha256(file.read_bytes()).hexdigest()
-                           for name, file in (("prior", args.baseline), ("candidate", Path(loss_kernels.__file__)))},
+                           for name, file in (("prior", args.baseline), ("candidate", args.candidate))},
                   cases=cases)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
 
