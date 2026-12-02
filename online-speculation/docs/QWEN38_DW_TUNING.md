@@ -623,3 +623,9 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 紧凑快照候选在 167 卡 0/1 通过原生 AR 与 MTP3 回归。相同 512 上下文、预填测试包含 跨越 128-token 分页边界的 129／130／131-token 输入，原生两个模式均保留 9,915,334,656 字节/rank 的原快照分配，单／双请求 greedy 序列和非计时计数一致。此结果隔离部署更改对原生路径的影响，Orthrus 自身的四／八行固定 head 正在同卡验证。[原生模式回归](validation/pypto-qwen38/tp2-round6-20261201/compact-native-regression-summary.json)
 
 在 BF16 TP2 当前参数布局下，64 层共用 FFN 的 gate/up 和 down 矩阵是 17,112,760,320 字节/rank（15.9375 GiB）。原生 MTP 的同类矩阵为 267,386,880 字节/rank（0.249 GiB），多步调用复用这一套权重。这里统计的是唯一参数容量，运行时 HBM 字节和算子活跃时间需要分别实测。共享 resident 权重能节省装载和显存，Orthrus 起草仍会在这些层对 draft hidden 做前向。要进一步接近 MTP3，重点是更快地执行这轮前向和宽 verifier，或在多请求间把两个阶段的共同 FFN 权重读取合并进同一计算批。后者需要保持请求间独立的因果状态和拒绝回滚，属于待验证设计。
+
+同一个真实 head 的两行起草 TP 同步整网 A/B 已完成。61 卡 3/5、K8 七候选、512 上下文、12 条 GSM8K 各 64 token。全部 greedy 输出、接受及回滚计数、抽查的完整 draft 词表一致。真实轨迹单／双从 35.96／61.91 到 35.93／61.69 tok/s。约 4.5 接受数的受控轨迹从 58.20／100.01 到 56.46／100.06 tok/s。独立归约台架的小幅省时未转化为稳定的端到端收益，保持原实现。[整网实测](validation/pypto-qwen38/tp2-round6-20261201/draft-paired-credit-serving-ab.json)
+
+61 卡 2/4 的温度 1、Top-K8、同卡同模型对照完成。12 条 GSM8K 每条 64 token，AR 为 8.75／11.49 tok/s，K4 三候选为 17.54／20.76，K8 七候选为 15.44／20.87。K8 单／双接受数是 2.13／2.13，验证调用数从 K4 的 265／140 增至 283／159。K8 的采样继续按四行逻辑验证。每个模式的短预热复跑输出和 RNG 对自己的同种子参考一致。该发布版的原生融合 MTP3 仅支持 greedy，因此没有温度 1 的 MTP3 数字。[实测汇总](validation/pypto-qwen38/tp2-round6-20261201/tp2-temperature-one-summary.json)
+
+四行 GDN 计算候选将短卷积和 Q/K 归一化合并，再把递推输出门控放在同一阶段。61 卡 0/1 真实模型的七组短块布局中，37 行完整词表 logits、10 组接受后 KV/GDN 状态与 10 行恢复后的续写 logits 和逐 token AR 逐位一致。完整服务的同卡吞吐门槛仍待结果。[状态精度回归](validation/pypto-qwen38/tp2-round6-20261201/short-gdn-epilogue-state-parity.json)

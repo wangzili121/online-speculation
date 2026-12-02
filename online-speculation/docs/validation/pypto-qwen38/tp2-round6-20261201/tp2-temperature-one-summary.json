@@ -1,0 +1,99 @@
+{
+  "base_seed": 772901,
+  "cards": "2,4",
+  "complete": true,
+  "context": 512,
+  "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+  "host": "liteserver-cf0e-2.novalocal",
+  "ignore_eos": true,
+  "input_lengths": [
+    51,
+    41,
+    55,
+    87,
+    51,
+    79,
+    38,
+    52,
+    69,
+    65,
+    78,
+    124
+  ],
+  "max_num_batched_tokens": 128,
+  "max_num_seqs": 2,
+  "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "release": "ebcd12b31a02d8e5dabbbc3d1792716ddb719bab",
+  "temperature": 1,
+  "tokens_per_request": 64,
+  "top_k": 8,
+  "tp": 2,
+  "mtp3": "this release requires greedy mode for native fused MTP3",
+  "batches": {
+    "1": {
+      "ar": {
+        "tok_s": 8.753738274241632,
+        "over_ar_pct": 0.0,
+        "candidate_tokens": 0,
+        "draft_width": 0,
+        "verifier_width": null,
+        "accepted_per_request_round": null,
+        "verify_calls": 0,
+        "fixed_seed_repeat_exact": true
+      },
+      "orth4": {
+        "tok_s": 17.536396395007227,
+        "over_ar_pct": 100.33037138669157,
+        "candidate_tokens": 3,
+        "draft_width": 4,
+        "verifier_width": 4,
+        "accepted_per_request_round": 1.8377358490566038,
+        "verify_calls": 265,
+        "fixed_seed_repeat_exact": true
+      },
+      "orth8": {
+        "tok_s": 15.442953381044843,
+        "over_ar_pct": 76.41552554166033,
+        "candidate_tokens": 5,
+        "draft_width": 8,
+        "verifier_width": 4,
+        "accepted_per_request_round": 2.1333333333333333,
+        "verify_calls": 283,
+        "fixed_seed_repeat_exact": true
+      }
+    },
+    "2": {
+      "ar": {
+        "tok_s": 11.492375214226408,
+        "over_ar_pct": 0.0,
+        "candidate_tokens": 0,
+        "draft_width": 0,
+        "verifier_width": null,
+        "accepted_per_request_round": null,
+        "verify_calls": 0,
+        "fixed_seed_repeat_exact": true
+      },
+      "orth4": {
+        "tok_s": 20.757304170065353,
+        "over_ar_pct": 80.61805138740938,
+        "candidate_tokens": 3,
+        "draft_width": 4,
+        "verifier_width": 4,
+        "accepted_per_request_round": 1.7666666666666666,
+        "verify_calls": 140,
+        "fixed_seed_repeat_exact": true
+      },
+      "orth8": {
+        "tok_s": 20.87433473344015,
+        "over_ar_pct": 81.63638363982248,
+        "candidate_tokens": 5,
+        "draft_width": 8,
+        "verifier_width": 4,
+        "accepted_per_request_round": 2.1297071129707112,
+        "verify_calls": 159,
+        "fixed_seed_repeat_exact": true
+      }
+    }
+  }
+}
