@@ -1,0 +1,82 @@
+{
+  "complete": true,
+  "card": "7",
+  "shapes": [
+    [
+      1024,
+      5120
+    ],
+    [
+      4,
+      17408,
+      5120
+    ],
+    [
+      1024,
+      8704
+    ]
+  ],
+  "layers": 64,
+  "weight_banks": 4,
+  "physical_rows": 16,
+  "precision": "BF16 input/output, FP32 accumulation",
+  "compile_errors": {},
+  "numeric": {
+    "current": {
+      "exact": true,
+      "elements": 8912896,
+      "max_abs": 0.0
+    },
+    "bypass_n128": {
+      "exact": true,
+      "elements": 8912896,
+      "max_abs": 0.0
+    },
+    "paired_n256": {
+      "exact": true,
+      "elements": 8912896,
+      "max_abs": 0.0
+    }
+  },
+  "timing": {
+    "current": {
+      "median_ms": 5.79954,
+      "samples_ms": [
+        6.430491,
+        5.577119,
+        5.585198999999999,
+        5.89809,
+        5.6218889999999995,
+        5.79073,
+        6.5758909999999995,
+        5.80835
+      ]
+    },
+    "bypass_n128": {
+      "median_ms": 6.790697,
+      "samples_ms": [
+        6.729482,
+        6.885581999999999,
+        6.621271999999999,
+        6.615602,
+        6.851912,
+        6.637512,
+        7.041733,
+        6.922682
+      ]
+    },
+    "paired_n256": {
+      "median_ms": 5.96283,
+      "samples_ms": [
+        5.95911,
+        6.138971,
+        5.811641,
+        5.949,
+        5.96655,
+        5.688759999999999,
+        6.05652,
+        6.156931
+      ]
+    }
+  }
+}
