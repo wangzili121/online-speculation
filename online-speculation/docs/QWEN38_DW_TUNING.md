@@ -213,3 +213,23 @@ CPU 台架使用 248,320 词表、temperature=1、Top-K8 和相同种子，逐�
 延迟到拒绝或补发时才计算整条目标概率归一化，接受判断只归一化被验证的一个分量。真实词表的 CPU 台架在四行、Top-K8、Top-K64 和稠密分布上，同种子输出和最终 RNG 逐位一致。Top-K8 四行全收中位数从 0.936 降到 0.508 ms，第三个候选后拒绝为 5.170→4.932 ms。整网对照继续使用原来的四行随机验证和相同的草稿 head。[采样归一化台架](validation/pypto-qwen38/tp2-round6-20261201/sampled-lazy-normalize-cpu.json)
 
 真实 last-4 A/B 在 61 卡 2/7 完成。BF16 Qwen3.8-27B、512 上下文、K8 三候选、每 4 轮更新且每步发布，覆盖单双请求和 temperature=0/1。两组各 20 次更新和发布，逐 token、非耗时训练统计及两 rank 十组 BF16 bank 哈希一致。原分组发布和 Q/O 扩展的预热吞吐为 19.84／20.40 tok/s，平均发布时间为 58.26／44.33 ms。rank 1 Q/O 使用现有 90 MiB 窗口。AR 和冻结 head 为 20.63／28.85 tok/s，首次通信约 6.13 s，计入预热。保持分组发布为可选功能。[整网原始数据](validation/pypto-qwen38/tp2-round6-20261201/full-attention-qo-serving.json)
+
+## 发布版原生基线与 K8
+
+111 卡 5/7、TP2、同一 BF16 27B、512 上下文、12 条 GSM8K 各 64 token，greedy。发布版本 `e0e0a7f` 的全部 AR、MTP3 与 K8 阶段输出逐 token 一致。K8 五候选受控接受数为每个有起草的请求轮 4.478／4.449，不含主模型补发 token。
+
+| 路径 | 单请求 tok/s | 双请求 tok/s |
+| --- | ---: | ---: |
+| AR | 22.19 | 42.11 |
+| 原生 MTP3 | 66.89 | 109.20 |
+| K4 / 三候选，通过 K8 已编译图 | 32.92 | 59.61 |
+| K8 / 五候选，旧 head | 36.37 | 62.37 |
+| K8 / 七候选，旧 head | 36.20 | 62.42 |
+| K8 / 五候选，约 4.5 接受数回放 | 59.54 | 101.56 |
+| K8 / 七候选，约 4.5 接受数回放 | 58.26 | 100.66 |
+
+K8 五候选的受控回放与 MTP3 相差约 11.0%／7.0%。K16、K32 和独立编译的 K4 三候选继续测量。独立 K4 将包括双请求跳过填充归约的编译路径。[AR](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-mtp3.json) · [K8](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth8.json)
+
+## 混合请求验证
+
+61 卡 4/6、K32/31 候选、12 条 GSM8K、512 上下文。逐请求的输出、采样 RNG 以及候选和接受计数一致。真实混合批的验证调用由 159 降到 141，强制 greedy 长前缀的两种行顺序分别由 185→138 和 182→137。两个采样请求保持各四行和 155 次验证，同样路径仍有 12.5% 墙钟波动。保留此轮精度与调用数，关闭运行时跟踪后二次交错测量，作为部署决策依据。[K32 混合批原始数据](validation/pypto-qwen38/tp2-round6-20261201/k32-mixed-verification.json)
