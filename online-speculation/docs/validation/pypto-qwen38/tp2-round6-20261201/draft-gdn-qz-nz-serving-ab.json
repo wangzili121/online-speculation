@@ -1,0 +1,57 @@
+{
+  "complete": true,
+  "cards": "3,5",
+  "context": 512,
+  "width": 8,
+  "candidates": 7,
+  "physical_draft_rows": {
+    "1": 16,
+    "2": 8
+  },
+  "prompts": [
+    51,
+    41,
+    55,
+    87,
+    51,
+    79,
+    38,
+    52,
+    69,
+    65,
+    78,
+    124
+  ],
+  "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "head_manifest_sha256": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "shutdown": true,
+  "exact": true,
+  "cases": {
+    "1": {
+      "tok_s": [
+        36.01104515809998,
+        35.981994838043825
+      ],
+      "draft_ns": [
+        9854652878,
+        9866359757
+      ],
+      "rounds": 229,
+      "logits_rows": 31
+    },
+    "2": {
+      "tok_s": [
+        62.44119988225996,
+        61.69163118128696
+      ],
+      "draft_ns": [
+        5499510121,
+        5526956190
+      ],
+      "rounds": 228,
+      "logits_rows": 61
+    }
+  }
+}
