@@ -1,0 +1,339 @@
+{
+  "complete": true,
+  "exact": true,
+  "batches": {
+    "1": {
+      "AR": 21.974532201079036,
+      "MTP3": 63.703977057420104,
+      "equal_candidate": {
+        "tok_s": 23.620049369476945,
+        "vs_ar_pct": 7.488292143562014,
+        "vs_mtp3_pct": -62.92217462626106,
+        "accepted_per_request_round": 1.1098591549295775,
+        "stats": {
+          "proposed": 1048,
+          "accepted": 394,
+          "rejected_rounds": 350,
+          "draft_ns": 15238070888,
+          "verify_ns": 15854982810,
+          "rounds": 355,
+          "verify_calls": 355,
+          "restore_ns": 760818124
+        }
+      },
+      "best_width": "K4/3",
+      "best_result": {
+        "tok_s": 23.620049369476945,
+        "vs_ar_pct": 7.488292143562014,
+        "vs_mtp3_pct": -62.92217462626106,
+        "accepted_per_request_round": 1.1098591549295775,
+        "stats": {
+          "proposed": 1048,
+          "accepted": 394,
+          "rejected_rounds": 350,
+          "draft_ns": 15238070888,
+          "verify_ns": 15854982810,
+          "rounds": 355,
+          "verify_calls": 355,
+          "restore_ns": 760818124
+        }
+      },
+      "actual": {
+        "K4/3": {
+          "tok_s": 23.620049369476945,
+          "vs_ar_pct": 7.488292143562014,
+          "vs_mtp3_pct": -62.92217462626106,
+          "accepted_per_request_round": 1.1098591549295775,
+          "stats": {
+            "proposed": 1048,
+            "accepted": 394,
+            "rejected_rounds": 350,
+            "draft_ns": 15238070888,
+            "verify_ns": 15854982810,
+            "rounds": 355,
+            "verify_calls": 355,
+            "restore_ns": 760818124
+          }
+        },
+        "K8/3": {
+          "tok_s": 22.851534101121402,
+          "vs_ar_pct": 3.990992354318701,
+          "vs_mtp3_pct": -64.12855969647863,
+          "accepted_per_request_round": 1.0980392156862746,
+          "stats": {
+            "proposed": 1054,
+            "accepted": 392,
+            "rejected_rounds": 351,
+            "draft_ns": 15702473547,
+            "verify_ns": 15866569448,
+            "rounds": 357,
+            "verify_calls": 357,
+            "restore_ns": 771897090
+          }
+        },
+        "K8/5": {
+          "tok_s": 23.206852525481345,
+          "vs_ar_pct": 5.607947933206958,
+          "vs_mtp3_pct": -63.570794795804254,
+          "accepted_per_request_round": 1.0980392156862746,
+          "stats": {
+            "proposed": 1731,
+            "accepted": 392,
+            "rejected_rounds": 352,
+            "draft_ns": 15657838095,
+            "verify_ns": 16090148809,
+            "rounds": 357,
+            "verify_calls": 357,
+            "restore_ns": 733117364
+          }
+        },
+        "K8/7": {
+          "tok_s": 22.989079067563445,
+          "vs_ar_pct": 4.616921339670621,
+          "vs_mtp3_pct": -63.91264701285125,
+          "accepted_per_request_round": 1.0980392156862746,
+          "stats": {
+            "proposed": 2385,
+            "accepted": 392,
+            "rejected_rounds": 352,
+            "draft_ns": 15653895504,
+            "verify_ns": 16409139892,
+            "rounds": 357,
+            "verify_calls": 357,
+            "restore_ns": 728315158
+          }
+        },
+        "K16/15": {
+          "tok_s": 22.460636912593642,
+          "vs_ar_pct": 2.2121276897568487,
+          "vs_mtp3_pct": -64.7421747431113,
+          "accepted_per_request_round": 1.0980392156862746,
+          "stats": {
+            "proposed": 4772,
+            "accepted": 392,
+            "rejected_rounds": 352,
+            "draft_ns": 16407255734,
+            "verify_ns": 16436558020,
+            "rounds": 357,
+            "verify_calls": 357,
+            "restore_ns": 685262140
+          }
+        },
+        "K32/31": {
+          "tok_s": 20.583787725968556,
+          "vs_ar_pct": -6.3288922939719665,
+          "vs_mtp3_pct": -67.68837884734388,
+          "accepted_per_request_round": 1.0980392156862746,
+          "stats": {
+            "proposed": 8459,
+            "accepted": 392,
+            "rejected_rounds": 352,
+            "draft_ns": 19332903643,
+            "verify_ns": 16565780962,
+            "rounds": 357,
+            "verify_calls": 357,
+            "restore_ns": 722569885
+          }
+        }
+      },
+      "controlled_replay": {
+        "K8/5": {
+          "tok_s": 58.176596735300194,
+          "vs_ar_pct": 164.74555272873337,
+          "vs_mtp3_pct": -8.676664436723879,
+          "accepted_per_request_round": 4.478260869565218,
+          "stats": {
+            "proposed": 654,
+            "accepted": 618,
+            "rejected_rounds": 36,
+            "draft_ns": 6066673860,
+            "verify_ns": 6786678883,
+            "rounds": 138,
+            "verify_calls": 138,
+            "restore_ns": 73878946
+          }
+        }
+      }
+    },
+    "2": {
+      "AR": 41.60940264731477,
+      "MTP3": 105.4077582541316,
+      "equal_candidate": {
+        "tok_s": 43.502817081847645,
+        "vs_ar_pct": 4.550448490168524,
+        "vs_mtp3_pct": -58.7290178613181,
+        "accepted_per_request_round": 1.1164772727272727,
+        "stats": {
+          "proposed": 1039,
+          "accepted": 393,
+          "rejected_rounds": 347,
+          "draft_ns": 8007425871,
+          "verify_ns": 8899607571,
+          "rounds": 352,
+          "verify_calls": 180,
+          "restore_ns": 400847352
+        }
+      },
+      "best_width": "K4/3",
+      "best_result": {
+        "tok_s": 43.502817081847645,
+        "vs_ar_pct": 4.550448490168524,
+        "vs_mtp3_pct": -58.7290178613181,
+        "accepted_per_request_round": 1.1164772727272727,
+        "stats": {
+          "proposed": 1039,
+          "accepted": 393,
+          "rejected_rounds": 347,
+          "draft_ns": 8007425871,
+          "verify_ns": 8899607571,
+          "rounds": 352,
+          "verify_calls": 180,
+          "restore_ns": 400847352
+        }
+      },
+      "actual": {
+        "K4/3": {
+          "tok_s": 43.502817081847645,
+          "vs_ar_pct": 4.550448490168524,
+          "vs_mtp3_pct": -58.7290178613181,
+          "accepted_per_request_round": 1.1164772727272727,
+          "stats": {
+            "proposed": 1039,
+            "accepted": 393,
+            "rejected_rounds": 347,
+            "draft_ns": 8007425871,
+            "verify_ns": 8899607571,
+            "rounds": 352,
+            "verify_calls": 180,
+            "restore_ns": 400847352
+          }
+        },
+        "K8/3": {
+          "tok_s": 42.72447107210511,
+          "vs_ar_pct": 2.6798472312659083,
+          "vs_mtp3_pct": -59.46743220826398,
+          "accepted_per_request_round": 1.1045197740112995,
+          "stats": {
+            "proposed": 1045,
+            "accepted": 391,
+            "rejected_rounds": 348,
+            "draft_ns": 8363402942,
+            "verify_ns": 8862684793,
+            "rounds": 354,
+            "verify_calls": 181,
+            "restore_ns": 388004035
+          }
+        },
+        "K8/5": {
+          "tok_s": 42.03601331993183,
+          "vs_ar_pct": 1.025274686668931,
+          "vs_mtp3_pct": -60.12056985541273,
+          "accepted_per_request_round": 1.1045197740112995,
+          "stats": {
+            "proposed": 1716,
+            "accepted": 391,
+            "rejected_rounds": 349,
+            "draft_ns": 8368638288,
+            "verify_ns": 9159268066,
+            "rounds": 354,
+            "verify_calls": 181,
+            "restore_ns": 386095551
+          }
+        },
+        "K8/7": {
+          "tok_s": 41.41413922311165,
+          "vs_ar_pct": -0.46927716280426024,
+          "vs_mtp3_pct": -60.71053980365969,
+          "accepted_per_request_round": 1.1045197740112995,
+          "stats": {
+            "proposed": 2364,
+            "accepted": 391,
+            "rejected_rounds": 349,
+            "draft_ns": 8417995325,
+            "verify_ns": 9343144917,
+            "rounds": 354,
+            "verify_calls": 181,
+            "restore_ns": 401753985
+          }
+        },
+        "K16/15": {
+          "tok_s": 39.23446982101128,
+          "vs_ar_pct": -5.707683060085333,
+          "vs_mtp3_pct": -62.77838512947083,
+          "accepted_per_request_round": 1.1045197740112995,
+          "stats": {
+            "proposed": 4727,
+            "accepted": 391,
+            "rejected_rounds": 349,
+            "draft_ns": 9497736152,
+            "verify_ns": 9341611985,
+            "rounds": 354,
+            "verify_calls": 181,
+            "restore_ns": 365730005
+          }
+        },
+        "K32/31": {
+          "tok_s": 34.619071489805386,
+          "vs_ar_pct": -16.79988347047442,
+          "vs_mtp3_pct": -67.15699862780409,
+          "accepted_per_request_round": 1.1045197740112995,
+          "stats": {
+            "proposed": 8366,
+            "accepted": 391,
+            "rejected_rounds": 349,
+            "draft_ns": 12027249125,
+            "verify_ns": 9401899241,
+            "rounds": 354,
+            "verify_calls": 181,
+            "restore_ns": 379445817
+          }
+        }
+      },
+      "controlled_replay": {
+        "K8/5": {
+          "tok_s": 99.39365386778533,
+          "vs_ar_pct": 138.8730612411222,
+          "vs_mtp3_pct": -5.705561417829063,
+          "accepted_per_request_round": 4.449275362318841,
+          "stats": {
+            "proposed": 650,
+            "accepted": 614,
+            "rejected_rounds": 36,
+            "draft_ns": 3330600096,
+            "verify_ns": 4152155984,
+            "rounds": 138,
+            "verify_calls": 72,
+            "restore_ns": 73935422
+          }
+        }
+      }
+    }
+  },
+  "release": "00ef3830da3d9ad690a4392f94592d2137016be5",
+  "host": "liteserver-cf0e-1.novalocal",
+  "cards": "2,3",
+  "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+  "input_lengths": [
+    51,
+    41,
+    55,
+    87,
+    51,
+    79,
+    38,
+    52,
+    69,
+    65,
+    78,
+    124
+  ],
+  "context": 512,
+  "max_num_seqs": 2,
+  "max_num_batched_tokens": 128,
+  "tp": 2,
+  "tokens_per_request": 64,
+  "temperature": 0,
+  "ignore_eos": true
+}

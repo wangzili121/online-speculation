@@ -643,3 +643,15 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 同卡完成起草侧 48 层 GDN 只读卷积和 Q/K 归一化的融合台架。使用非零历史，原 FP32 加法和 BF16 舍入顺序，各形状的 V、FP32 Q/K 全部逐位匹配。块行数 1×16、2×8、1×32、2×16、2×32 的一次单卡调用分别从 1.294、1.504、1.362、1.580、1.703 ms 降到 1.204、1.438、1.202、1.426、1.384 ms。真实服务候选已接好，排队比较同一 head 的 K8 真轨迹和接受数约 4.5 的回放。[设备数值和时延](validation/pypto-qwen38/tp2-round6-20261201/draft-conv-qk-isolated-ab.json)
 
 四行 GDN 融合已在 fork 的 0705a2a 启用固定 head 路径，生产入口 19 项 CPU 回归通过。last-4 使用真实 27B、313-token 提示、K8 三候选和同形状预热后，单／双输出、采样 RNG、5／11 次更新、2／5 次发布和权重哈希继续逐位一致。整体吞吐分别是 20.20→19.46、21.02→20.86 tok/s，在线仍走已发布的逐行 verifier。两种执行模式各自使用通过吞吐门槛的路径。[last-4 对照](validation/pypto-qwen38/tp2-round6-20261201/short-gdn-epilogue-last4-warmed.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/0705a2a)
+
+167 卡 2/3 的 fork 00ef383 完整宽度矩阵覆盖 512 上下文、12 条 GSM8K ×64 个输出 token、greedy、BF16 TP2。AR 单／双为 21.97／41.61，原生 MTP3 为 63.70／105.41 tok/s。此处真实 head 接受约 1.11 个，单／双实测最佳均为 K4 三候选，即等候选数基线 23.62／43.50 tok/s。K8 五候选的约 4.5 受控轨迹为 58.18／99.39 tok/s，按原调用数还差 8.30／6.12 ms 每次验证。全部输出与同并发 AR 一致。该 head 两 rank 的权重抽样哈希在各宽度一致，与 61 的历史 head 是不同权重。[完整同卡结果](validation/pypto-qwen38/tp2-round6-20261201/fork-00ef383-gsm8k-all-widths.json)
+
+四候选的 K8 温度 1 优化在 61 卡 0/1 验证。四个候选提议后，额外的 verifier 输入已经具备，可以在同一次设备执行计算后续分布。仅在四项全接受且没有停止时才取后续样本。现有 K8/四候选、Top-K8、512、12×64 的逐 token 输出、RNG 和接受计数一致。单／双请求由 16.43→19.27、23.68→25.41 tok/s，混合双请求 33.13→33.71。可部署版省去提前采样，20 项 CPU 回归通过，实际服务复验待回收。[四候选同卡数据](validation/pypto-qwen38/tp2-round6-20261201/temperature-one-sampled-bonus4-ab.json)
+
+8K K32 在第一个 4095/4097 页界和长提示上的单请求通过，双请求在一条 8015-token 提示上复现第 18 个输出分叉。真实 head 和受控回放均出现同一个现象，四行和八行验证也均复现。对照第 8031 个输入位置，目标 AR 的 token 2984 和 43089 同为 22.5，分块验证的后者为 22.625，完整词表最大差 0.125。已启动保留 AR 投影顺序、分别使用 AR 或逐行 TP 的隔离对照，8K/16K 保留在验收范围。[真实长上下文首分叉](validation/pypto-qwen38/tp2-round6-20261201/long-context-8k-first-diff.json)
+
+八行内联恢复真实 head 的单／双请求吞吐从 35.91／62.18 到 36.78／62.66，约 4.5 接受的同路径回放从 58.63／100.90 到 59.32／102.06 tok/s。验证次数和接受计数相同。另触发了接受前缀中间的 stop token，确认退回更早快照后正确结束。在独立起草融合 A/B 中，读取历史卷积与 Q/K 归一化合并的实际轨迹吞吐 35.93→36.26、61.98→62.19，受控 58.39→58.47、100.14→100.51；完整词表抽查、输出与接受计数一致。两项分别衡量。[回滚](validation/pypto-qwen38/tp2-round6-20261201/inline-rollback-k8-ab.json) · [起草 GDN](validation/pypto-qwen38/tp2-round6-20261201/draft-conv-qk-serving-ab.json)
+
+111 卡 7 的 M16 gate/up + SwiGLU 进一步实测 N64/128、K128/256/512、二级／三级软件流水和 64/68 个逻辑块。每候选四组权重、64 层、12 次交错。实际通过精度的最快仍是原配置 5.64 ms，最接近的变体 5.73／5.77 ms。N128/K512 的双缓冲变体编译 557,056 字节，超出 A2 的 524,288 字节矩阵缓冲限制。更大的节省取决于减少权重读取或在其他阶段复用已读数据。[tile 矩阵](validation/pypto-qwen38/tp2-round6-20261201/draft-ffn-panel-pipeline-ab.json)
+
+真实 peer 发布下，last-4 将 Adam、BF16 执行权重生成、候选检查融合后，单／双平均训练步骤 136.46→124.73／136.49→127.04 ms，整体服务吞吐 20.28→20.52／21.59→21.79 tok/s。5／11 次更新、2／5 次发布及两 rank 最终权重和生成完全一致。last-1 相同策略的双请求吞吐 24.10→23.06 tok/s，因此发布候选只给 last-4 使用。113 项 CPU 回归通过，移除中间实验模式后正在用真实 peer 发布复验。[last-4](validation/pypto-qwen38/tp2-round6-20261201/adam-render-peer-last4-ab.json) · [last-1](validation/pypto-qwen38/tp2-round6-20261201/adam-render-peer-last1-ab.json)
