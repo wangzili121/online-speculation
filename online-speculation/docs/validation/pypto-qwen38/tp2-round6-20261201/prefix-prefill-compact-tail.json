@@ -1,0 +1,223 @@
+{
+  "complete": true,
+  "physical_cards": "0,1",
+  "context": 512,
+  "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "input_lengths": [
+    313,
+    313
+  ],
+  "full": [
+    128,
+    128,
+    57
+  ],
+  "aligned": [
+    128,
+    127,
+    58
+  ],
+  "logit_layout": "compact-tail",
+  "batches": {
+    "1": {
+      "cached_boundary_equals_seed": [
+        true
+      ],
+      "cow_preserves_boundary": true,
+      "aligned_boundary_equals_seed": [
+        true
+      ],
+      "aligned_logits": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              8160,
+              24.875
+            ],
+            [
+              1206,
+              24.625
+            ]
+          ],
+          "block_top2": [
+            [
+              8160,
+              24.875
+            ],
+            [
+              1206,
+              24.625
+            ]
+          ]
+        }
+      ],
+      "canonical_logits": [
+        {
+          "exact": false,
+          "max_abs": 0.390625,
+          "different_logits": 239269,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              8160,
+              25.0
+            ],
+            [
+              1206,
+              24.625
+            ]
+          ],
+          "block_top2": [
+            [
+              8160,
+              24.875
+            ],
+            [
+              1206,
+              24.625
+            ]
+          ]
+        }
+      ],
+      "aligned_state_exact": [
+        true
+      ],
+      "canonical_state_exact": [
+        false
+      ],
+      "prefix_capacity": 4
+    },
+    "2": {
+      "cached_boundary_equals_seed": [
+        true,
+        true
+      ],
+      "cow_preserves_boundary": true,
+      "aligned_boundary_equals_seed": [
+        true,
+        true
+      ],
+      "aligned_logits": [
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              8160,
+              24.875
+            ],
+            [
+              1206,
+              24.625
+            ]
+          ],
+          "block_top2": [
+            [
+              8160,
+              24.875
+            ],
+            [
+              1206,
+              24.625
+            ]
+          ]
+        },
+        {
+          "exact": true,
+          "max_abs": 0.0,
+          "different_logits": 0,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              1206,
+              22.875
+            ],
+            [
+              8160,
+              21.375
+            ]
+          ],
+          "block_top2": [
+            [
+              1206,
+              22.875
+            ],
+            [
+              8160,
+              21.375
+            ]
+          ]
+        }
+      ],
+      "canonical_logits": [
+        {
+          "exact": false,
+          "max_abs": 0.390625,
+          "different_logits": 239269,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              8160,
+              25.0
+            ],
+            [
+              1206,
+              24.625
+            ]
+          ],
+          "block_top2": [
+            [
+              8160,
+              24.875
+            ],
+            [
+              1206,
+              24.625
+            ]
+          ]
+        },
+        {
+          "exact": false,
+          "max_abs": 0.21875,
+          "different_logits": 225761,
+          "top1_equal": true,
+          "ar_top2": [
+            [
+              1206,
+              22.875
+            ],
+            [
+              8160,
+              21.5
+            ]
+          ],
+          "block_top2": [
+            [
+              1206,
+              22.875
+            ],
+            [
+              8160,
+              21.375
+            ]
+          ]
+        }
+      ],
+      "aligned_state_exact": [
+        true,
+        true
+      ],
+      "canonical_state_exact": [
+        false,
+        false
+      ],
+      "prefix_capacity": 4
+    }
+  }
+}

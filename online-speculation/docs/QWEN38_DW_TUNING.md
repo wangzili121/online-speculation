@@ -583,3 +583,7 @@ deployment.
 真实四层后缀训练复验在 111 的 A2 卡 7 使用同一个工作区，分别从同一份 step160 head 重放 Adam。物理块 16 行、有效位置最多 16 个、上下文 512。五次更新与一次故意构造的无效更新的结果一致，覆盖约 4.55 亿参数和 6.37 GB 的 FP32 参数、优化器及 BF16 权重。每步总中位数从 184.69 到 185.18 ms，保留现有反向实现。将 GDN 的 Q/K 归一化在 value head 之间共享，物理 16／32 行的 11 个形状中全部逐位一致，前向与反向均未见稳定收益，保留现有实现。[四层训练结果](validation/pypto-qwen38/tp2-round6-20261201/gdn-vjp-last4-ab.json) · [共享归一化结果](validation/pypto-qwen38/tp2-round6-20261201/gdn-shared-qk-ab.json)
 
 167 卡 2/3 的真实 27B GDN 回滚计时使用同一组权重、512 上下文、八至十六行的九组单／双请求布局，各重复六次。保留部分输入后重新递推可以节省快照存储，七组验证加恢复耗时增加 0.37–4.24 ms，另两组分别下降 0.25 和 2.39 ms。默认继续保存完整快照。[各布局及阶段耗时](validation/pypto-qwen38/tp2-round6-20261201/gdn-replay-timing-summary.json)
+
+纯 AR 的 prefix 诊断补取了 compact tail 的真实全词表位置。167 卡 0/1，313-token 输入在单／双请求下，缓存前缀和同样切为 128／127／58 的无缓存路径，在预填结束时 logits 与状态逐位一致。普通 128／128／57 切块出现不同状态，最大的单个 logit 差约为 0.391。本例 greedy 首选保持一致。默认 prefix 支持继续等待独立的数值契约和验证。[修正后的完整探针](validation/pypto-qwen38/tp2-round6-20261201/prefix-prefill-compact-tail.json)
+
+同卡最新完整吞吐对照的 K8 五候选，在约 4.5 平均接受数回放条件下，单／双请求的起草为 42.86／45.49 ms，验证为 48.71／57.43 ms，恢复加其余阶段为 1.96／2.89 ms（均按 Orthrus 验证调用折算）。现有输出和调用次数下，每次还需节省 10.44／9.87 ms 才追平原生 MTP3。即使消除恢复和剩余墙钟差额，起草和验证还需合计节省 8.48／6.97 ms。真实历史 head 的接受数为 2.26／2.24；受控结果用于同路径成本预算，不能用来报告未获得的 checkpoint 的真实吞吐。[同卡阶段预算](validation/pypto-qwen38/tp2-round6-20261201/matched-head-mtp3-budget.json)
