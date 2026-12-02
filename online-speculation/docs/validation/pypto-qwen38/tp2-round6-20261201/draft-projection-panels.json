@@ -1,0 +1,153 @@
+{
+  "complete": true,
+  "card": "7",
+  "physical_rows": 16,
+  "layers": 64,
+  "weights": 4,
+  "active_rows": 16,
+  "shapes": [
+    [
+      1024,
+      3072
+    ],
+    [
+      1024,
+      8704
+    ],
+    [
+      4,
+      5120,
+      3072
+    ],
+    [
+      4,
+      5120,
+      8704
+    ],
+    [
+      1024,
+      5120
+    ],
+    [
+      1024,
+      5120
+    ]
+  ],
+  "workloads": [
+    "output",
+    "down"
+  ],
+  "compile_errors": {},
+  "numeric": {
+    "128x2": [
+      {
+        "exact": true,
+        "max_abs": 0.0,
+        "elements": 5242880,
+        "bf16_exact": true
+      },
+      {
+        "exact": true,
+        "max_abs": 0.0,
+        "elements": 5242880,
+        "bf16_exact": true
+      }
+    ],
+    "64x2": [
+      {
+        "exact": true,
+        "max_abs": 0.0,
+        "elements": 5242880,
+        "bf16_exact": true
+      },
+      {
+        "exact": true,
+        "max_abs": 0.0,
+        "elements": 5242880,
+        "bf16_exact": true
+      }
+    ],
+    "64x3": [
+      {
+        "exact": true,
+        "max_abs": 0.0,
+        "elements": 5242880,
+        "bf16_exact": true
+      },
+      {
+        "exact": true,
+        "max_abs": 0.0,
+        "elements": 5242880,
+        "bf16_exact": true
+      }
+    ],
+    "128x3": [
+      {
+        "exact": true,
+        "max_abs": 0.0,
+        "elements": 5242880,
+        "bf16_exact": true
+      },
+      {
+        "exact": true,
+        "max_abs": 0.0,
+        "elements": 5242880,
+        "bf16_exact": true
+      }
+    ]
+  },
+  "timing": {
+    "128x2": {
+      "median_ms": 5.0137235,
+      "samples_ms": [
+        5.72896,
+        5.069359,
+        4.945938,
+        5.044199,
+        4.967259,
+        5.025889,
+        5.001558,
+        4.970269
+      ]
+    },
+    "64x2": {
+      "median_ms": 5.157109,
+      "samples_ms": [
+        5.281739,
+        5.268969,
+        5.3569,
+        5.160449,
+        5.146629,
+        5.114309,
+        5.146849,
+        5.153769
+      ]
+    },
+    "64x3": {
+      "median_ms": 5.147534,
+      "samples_ms": [
+        5.145279,
+        5.217489,
+        5.091579,
+        5.187209,
+        5.179699,
+        5.148009,
+        5.147059,
+        5.132539
+      ]
+    },
+    "128x3": {
+      "median_ms": 4.985794,
+      "samples_ms": [
+        4.987549,
+        4.877219,
+        5.069199,
+        4.969858,
+        5.066929,
+        4.988158,
+        4.984039,
+        4.943189
+      ]
+    }
+  }
+}
