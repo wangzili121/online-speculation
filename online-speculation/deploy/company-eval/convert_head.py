@@ -1,5 +1,6 @@
 """Convert a full, unsharded Orthrus draft state dict into the serving TP2 format."""
 import argparse
+from collections import Counter
 from collections.abc import Mapping
 import json
 from pathlib import Path
@@ -40,6 +41,34 @@ def embedded_contract(payload):
         if isinstance(candidate, Mapping) and all(key in candidate for key in MANIFEST_KEYS):
             return {key: candidate[key] for key in MANIFEST_KEYS}
     return None
+
+
+def inspect_checkpoint(checkpoint):
+    payload = read_checkpoint(checkpoint)
+    tensors = []
+    groups = Counter()
+    dtypes = Counter()
+    visited = set()
+
+    def walk(value, path=()):
+        if isinstance(value, torch.Tensor):
+            dtype = str(value.dtype)
+            name = "".join(f"[{key!r}]" for key in path)
+            tensors.append((name, list(value.shape), dtype))
+            groups[str(path[0]) if len(path) > 1 else "(root)"] += 1
+            dtypes[dtype] += 1
+        elif isinstance(value, (Mapping, tuple, list)) and id(value) not in visited:
+            visited.add(id(value))
+            children = value.items() if isinstance(value, Mapping) else enumerate(value)
+            for key, child in children:
+                walk(child, (*path, key))
+
+    walk(payload)
+    return dict(checkpoint_size_bytes=checkpoint.stat().st_size,
+                embedded_contract=embedded_contract(payload), num_tensors=len(tensors),
+                dtype_counts=dict(dtypes), tensor_groups=dict(groups),
+                top_level_keys={str(key): type(payload[key]).__name__
+                                for key in list(payload)[:32]}, tensors=tensors)
 
 
 def collect(state):
@@ -133,11 +162,7 @@ def main():
     parser.add_argument("--inspect", action="store_true")
     args = parser.parse_args()
     if args.inspect:
-        payload = read_checkpoint(args.checkpoint)
-        state = state_dict(payload)
-        names = [(name, list(value.shape), str(value.dtype)) for name, value in state.items()
-                 if isinstance(value, torch.Tensor)]
-        print(json.dumps(dict(embedded_contract=embedded_contract(payload), num_tensors=len(names), tensors=names), indent=2))
+        print(json.dumps(inspect_checkpoint(args.checkpoint), indent=2))
         return
     if any(value is None for value in (args.model, args.output)):
         parser.error("conversion requires --model and --output")

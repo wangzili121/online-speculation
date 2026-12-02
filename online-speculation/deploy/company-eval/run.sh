@@ -126,7 +126,8 @@ convert() {
   local checkpoint
   checkpoint="$(file_path "$HEAD_PT")"
   if [[ "${1:-}" == --inspect ]]; then
-    docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$checkpoint:/checkpoint.pt:ro" \
+    docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp \
+      -v "$checkpoint:/checkpoint.pt:ro" -v "$here/convert_head.py:/opt/orthrus/convert_head.py:ro" \
       "$image" convert /checkpoint.pt --inspect
     return
   fi
