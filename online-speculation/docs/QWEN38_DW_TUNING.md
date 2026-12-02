@@ -174,3 +174,18 @@ K8 七候选在同卡的约 4.5 受控回放中达到单／双请求 55.44／95.
 ## 90 MiB 分组发布的服务回归
 
 真实 TP2 last-4 同进程测试覆盖单／双请求、greedy 和 temperature=1 Top-K8、K8 三候选、512 上下文。三组各 20 次更新与发布，全部输出、非耗时训练统计、两 rank 六组活跃 BF16 bank 哈希一致。rank 0 本地发布、独立跨卡窗口、90 MiB 分组窗口单次平均发布 149.31／94.85／93.57 ms，服务吞吐 16.50／18.29／18.36 tok/s。分组窗口主要节省首次发布初始化。[服务数据](validation/pypto-qwen38/tp2-round6-20261201/grouped-publication-online.json)
+
+## 八行宽投影和逐行 TP 归约组合
+
+61 卡 0/1，真实 Qwen3.8-27B BF16、TP2、K8 七候选，512 上下文，12 条留出 GSM8K 各生成 64 token。保持 M16 宽投影，仅变更八行 verifier TP 归约并融合 Attention 残差与 RMSNorm。七种跨页、拒绝及批布局中，71 行全词表 BF16 logits、10 行续写和 10 组保留 KV/GDN 状态均逐位匹配 AR。A/B 的生成序列、接受与拒绝计数及验证次数相同。
+
+| 负载 | 宽投影 tok/s | 加逐行归约 tok/s | 吞吐变化 | 验证耗时变化 |
+| --- | ---: | ---: | ---: | ---: |
+| 单请求，实际 head | 34.44 | 35.78 | +3.90% | −5.85% |
+| 双请求，实际 head | 58.82 | 61.90 | +5.24% | −5.85% |
+| 单请求，约 4.5 受控回放 | 56.10 | 57.95 | +3.28% | −5.39% |
+| 双请求，约 4.5 受控回放 | 96.10 | 99.05 | +3.07% | −4.03% |
+
+[同进程吞吐](validation/pypto-qwen38/tp2-round6-20261201/wide-projection-rowwise-serving.json) · [逐位精度](validation/pypto-qwen38/tp2-round6-20261201/wide-projection-rowwise-parity.json)
+
+相同八行验证布局上，GDN 递推和 RMS 门控的融合候选也通过七组整网精度检查。吞吐仍需同进程对照。[GDN 融合精度](validation/pypto-qwen38/tp2-round6-20261201/wide-gdn-gate-parity.json)
