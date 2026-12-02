@@ -112,6 +112,12 @@ K4 三候选在本轮两种并发下最快，比 AR 高 46.81%／44.21%，吞吐
 
 部署提交 `be12534` 在 `a2-orthrus-tp2` 增加 `--orthrus-verify-rows 8`。适用范围为固定 head、512 上下文、4–7 个候选和纯 greedy 请求批。合并版在 111 原生基线同卡复验 96 个生成序列，全部逐 token 匹配 AR。带一个或两个采样请求的批均沿四行路径，temperature=1、Top-K8 的固定种子输出一致。所测 K8 组中，单请求的七候选最快（34.51 tok/s），双请求的五候选最快（59.74 tok/s）。16 项 CPU 回归通过，另一对 A2 上完整 logits、KV 和 GDN 状态逐位一致。[部署复验原始指标](validation/pypto-qwen38/tp2-round6-20261201/grouped-eight-release.json)
 
+同一部署代码的原生路径在 111 卡 5/7 补测。使用相同模型索引和 12 条 GSM8K 请求，各生成 64 个 token。AR 为 22.09／41.66 tok/s，MTP3 为 65.92／108.93 tok/s。单／双请求的 token 输出与早期参考逐位一致，MTP3 候选、接受与拒绝计数一致。部署版固定 head 的两个最佳配置较 AR 快 56.2%／43.4%。[同卡发布回归](validation/pypto-qwen38/tp2-round6-20261201/native-release-regression.json)
+
+八行 verifier 的逐行 TP 归约在两张 A2 上使用 16×5120 物理布局、连续 128 次通信。7／12／16 行有效输入的耗时分别从 6.73／6.86／6.76 ms 降到 3.24／4.25／4.55 ms。两 rank 的残差及 RMSNorm 结果逐位一致，该项正在做完整服务验证。[归约实测](validation/pypto-qwen38/tp2-round6-20261201/verifier-rowwise-reduce.json)
+
+起草 GDN 将每个块的 Q/K/V 一次搬入向量缓冲。同一次 dispatch 计算 48 层，单／双请求四种有效块宽逐位一致且未改写历史。隔离用时减少约 7–56 μs，尚未达到启用整网候选的收益量级。[GDN 实测](validation/pypto-qwen38/tp2-round6-20261201/draft-gdn-resident.json)
+
 起草侧 LM 投影与 greedy top-1 融合的六组 M16 独立对照逐位一致，从 2.05–2.22 ms 降到 1.81–1.86 ms。整网 K4 三候选的单请求为 32.88 → 32.88 tok/s，双请求为 59.64 → 59.81 tok/s。全部 greedy 以及纯采样、混合温度的固定种子输出一致。该版本仍为独立候选。[起草服务指标](validation/pypto-qwen38/tp2-round6-20261201/draft-top1-serving.json)
 
 ## last-4 权重发布微基准
