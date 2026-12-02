@@ -637,3 +637,7 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 同形状预热并重置训练和权重后的异步服务对照完成。真实 last-4 单／双请求为 20.02→20.00／20.91→20.69 tok/s。last-1 为 21.94→22.04／23.39→23.34 tok/s，last-1 双请求中位 TPOT 66.25→65.57 ms。生成、采样 RNG、更新与两 rank 发布哈希再次一致，现有请求形状下吞吐基本持平。[last-1](validation/pypto-qwen38/tp2-round6-20261201/orth-async-warmed-last1.json) · [last-4](validation/pypto-qwen38/tp2-round6-20261201/orth-async-warmed-last4.json)
 
 167 卡 0/1 的紧凑快照完整 AR／MTP3／K4／K8 回归已结束。四臂均匹配同并发 AR，候选与现网计数一致。每 rank 快照 K4 节省 8.66 GiB、K8 节省 8.08 GiB。单／双整体 K4 22.21→22.76／39.14→40.03 tok/s、K8 21.74→21.85／39.31→38.23 tok/s，选项主要价值是容量。准备上仓的版本还将卷积快照地址显式展平，避免跨逻辑 bank 借位，继续按一／两个工作 slot 复验。[完整同卡报告](validation/pypto-qwen38/tp2-round6-20261201/compact-verifier-serve-ab.json)
+
+111 卡 7 对 BF16 M16 的 draft FFN gate/up 加 SwiGLU 做独立 PipeUtilization 采样。这项探针每次执行 64 层同型投影，四组 resident 权重，160 次重复。21 个 Cube core 的 MTE2 中位数 77.8%（77.1%–78.3%），MAC 中位数 20.6%，MTE1 中位数 70.2%。优先检查权重搬运和执行重叠。该为独立测量的每核聚合，未用于推断整网 HBM 带宽或硬件上限。CANN 8.5.2 的 app 采集没有捕获分布式 worker 的记录；单设备系统采集成功，通过同版本的分析入口解析。[采样数据](validation/pypto-qwen38/tp2-round6-20261201/draft-ffn-pipe-utilization.json)
+
+同卡完成起草侧 48 层 GDN 只读卷积和 Q/K 归一化的融合台架。使用非零历史，原 FP32 加法和 BF16 舍入顺序，各形状的 V、FP32 Q/K 全部逐位匹配。块行数 1×16、2×8、1×32、2×16、2×32 的一次单卡调用分别从 1.294、1.504、1.362、1.580、1.703 ms 降到 1.204、1.438、1.202、1.426、1.384 ms。真实服务候选已接好，排队比较同一 head 的 K8 真轨迹和接受数约 4.5 的回放。[设备数值和时延](validation/pypto-qwen38/tp2-round6-20261201/draft-conv-qk-isolated-ab.json)
