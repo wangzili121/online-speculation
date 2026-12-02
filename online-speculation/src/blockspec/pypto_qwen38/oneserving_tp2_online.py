@@ -1064,7 +1064,20 @@ class TP2Online:
             target = self.updated[bank].shards[1]
             regions.extend((elements, source, target, offset + (3 + layer) * part_bytes, layer * part_bytes)
                            for layer in range(3))
-        stage_grouped_publication(self.worker, self.peer_transfer, regions, self.config)
+        attention = []
+        for bank in (9, 14):
+            base, offset = sources[bank]
+            if base == ordinary.data_ptr:
+                source = ordinary
+            elif self.publication_reuses_execution:
+                source = self.optimizer.execution[self.optimizer.index][0]
+            else:
+                source = destinations[bank].tensor
+            if source.data_ptr != base:
+                raise RuntimeError("publication allocation changed")
+            elements = prod(SHAPES[bank][0])
+            attention.append((source, self.updated[bank].shards[1], offset + elements * 2))
+        stage_grouped_publication(self.worker, self.peer_transfer, regions, attention, self.config)
 
     def collect_update(self, *, wait=False):
         future = self.pending_update

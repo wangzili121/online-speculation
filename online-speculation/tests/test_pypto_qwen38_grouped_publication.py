@@ -63,9 +63,8 @@ def test_peer_publication_groups_only_inactive_rank_one_slices():
     learned.publication_reuses_execution = False
     learned.config = None
     planned = object.__new__(SuffixPublicationPrograms)
-    matrix_shapes = {0: (5120, 5120), 2: (5120, 3072)}
     planned.plan = tuple(spec for spec in suffix_publication_plan(layout, set(range(15)))
-                         if spec.bank in matrix_shapes)
+                         if spec.bank in (0, 2, 9, 14))
     learned.publication = planned
 
     def buffer(pointer):
@@ -75,15 +74,19 @@ def test_peer_publication_groups_only_inactive_rank_one_slices():
 
     learned.updated = [SimpleNamespace(shards=(None, buffer(500))), SimpleNamespace(shards=(None, buffer(600))),
                        SimpleNamespace(shards=(None, buffer(700)))]
+    learned.updated.extend([None] * 12)
+    learned.updated[9] = SimpleNamespace(shards=(None, buffer(800)))
+    learned.updated[14] = SimpleNamespace(shards=(None, buffer(900)))
     learned.runner = SimpleNamespace(suffix=[1])
     calls = []
     learned.worker = SimpleNamespace(run=lambda *args, config: calls.append(args))
     destinations = {0: SimpleNamespace(base=100, offset=64, tensor=buffer(100)),
-                    2: SimpleNamespace(base=200, offset=128, tensor=buffer(200))}
+                    2: SimpleNamespace(base=200, offset=128, tensor=buffer(200)),
+                    14: SimpleNamespace(base=400, offset=512, tensor=buffer(400))}
     source = buffer(300)
     learned.stage_peer_publication(layout, source, destinations)
-    assert learned.peer_banks == (0, 1, 2)
-    from blockspec.pypto_qwen38.tp2_grouped_publication import COLUMNS, GROUP_ROWS, MAX_ROWS, NARROW_ROWS
+    assert learned.peer_banks == (0, 1, 2, 9, 14)
+    from blockspec.pypto_qwen38.tp2_grouped_publication import COLUMNS, GROUP_ROWS, MAX_ROWS, NARROW_ROWS, QUERY_ROWS
 
     wide_shape = (MAX_ROWS, COLUMNS)
     narrow_shape = (NARROW_ROWS, COLUMNS)
@@ -95,8 +98,15 @@ def test_peer_publication_groups_only_inactive_rank_one_slices():
          (600, 0, group_shape))
     out = (*((200, 128 + (3 + layer) * z_bytes, narrow_shape) for layer in range(3)),
            (700, 0, group_shape))
-    assert calls == [("grouped", *pair, *z, 0) for pair in pairs] + [
-        ("grouped", *pairs[0], *group, 1) for group in (z, out)]
+    query_spec = next(spec for spec in planned.plan if spec.bank == 9)
+    direct = next(entry for entry in layout.entries if entry.parameter.name == query_spec.name)
+    q_shape = (QUERY_ROWS, COLUMNS)
+    tail = ((300, direct.offset * 2 + prod(q_shape) * 2, q_shape),
+            (400, 512 + z_bytes, narrow_shape),
+            (800, 0, q_shape), (900, 0, narrow_shape))
+    normal = [("grouped", *pair, *z, *tail, 0) for pair in pairs] + [
+        ("grouped", *pairs[0], *group, *tail, 1) for group in (z, out)]
+    assert calls == normal + [("grouped", *pairs[0], *z, *tail, 2)]
     learned.runner.suffix = learned.updated
     with pytest.raises(RuntimeError, match="inactive"):
         learned.stage_peer_publication(layout, source, destinations)

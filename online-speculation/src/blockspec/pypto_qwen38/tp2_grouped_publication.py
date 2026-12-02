@@ -11,7 +11,8 @@ GROUP_ROWS = 3 * NARROW_ROWS
 WINDOW_ROWS = GROUP_ROWS
 TILE = 32
 WORKERS = 48
-BANKS = (0, 1, 2)
+BANKS = (0, 1, 2, 9, 14)
+QUERY_ROWS = 2 * NARROW_ROWS
 WINDOW_BYTES = WINDOW_ROWS * COLUMNS * 2
 
 
@@ -95,6 +96,49 @@ def install_narrow(data: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16],
     return install(data, signal, target)
 
 
+@pl.jit(auto_scope=False)
+def stage_attention(
+    q: pl.Tensor[[QUERY_ROWS, COLUMNS], pl.BF16], o: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+    data: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16],
+    credit: pld.DistributedTensor[[2, 1], pl.INT32],
+):
+    peer_rank = pl.cast(1, pl.INT32)
+    with pl.spmd(WORKERS, name_hint="orthrus_full_weight_send") as staged:
+        for tile in pl.range(pl.tile.get_block_idx(), WINDOW_ROWS // TILE, WORKERS):
+            row = tile * TILE
+            if row < QUERY_ROWS:
+                q_tile = pl.load(q, [row, 0], [TILE, COLUMNS])
+                pld.tile.remote_store(q_tile, data, peer=peer_rank, offsets=[row, 0])
+            else:
+                o_tile = pl.load(o, [row - QUERY_ROWS, 0], [TILE, COLUMNS])
+                pld.tile.remote_store(o_tile, data, peer=peer_rank, offsets=[row, 0])
+    with pl.at(level=pl.Level.CORE_GROUP, deps=[staged], name_hint="orthrus_full_weight_ready"):
+        pld.system.notify(credit, peer=peer_rank, offsets=[0, 0], value=1, op=pld.NotifyOp.AtomicAdd)
+
+
+@pl.jit(auto_scope=False)
+def install_attention(
+    data: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16], credit: pld.DistributedTensor[[2, 1], pl.INT32],
+    q: pl.InOut[pl.Tensor[[QUERY_ROWS, COLUMNS], pl.BF16]], o: pl.InOut[pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16]],
+):
+    peer_rank = pl.cast(1, pl.INT32)
+    with pl.at(level=pl.Level.CORE_GROUP, name_hint="orthrus_full_weight_wait",
+               allow_early_resolve=False) as ready:
+        pld.system.wait(credit, offsets=[0, 0], expected=1, cmp=pld.WaitCmp.Ge)
+    with pl.spmd(WORKERS, deps=[ready], name_hint="orthrus_full_weight_install") as stored:
+        for tile in pl.range(pl.tile.get_block_idx(), WINDOW_ROWS // TILE, WORKERS):
+            row = tile * TILE
+            value = pld.tile.remote_load(data, peer=peer_rank, offsets=[row, 0], shape=[TILE, COLUMNS])
+            if row < QUERY_ROWS:
+                pl.store(value, [row, 0], q)
+            else:
+                pl.store(value, [row - QUERY_ROWS, 0], o)
+    with pl.at(level=pl.Level.CORE_GROUP, deps=[stored], name_hint="orthrus_full_weight_release",
+               allow_early_resolve=False):
+        pld.system.notify(credit, peer=peer_rank, offsets=[0, 0], value=-1, op=pld.NotifyOp.AtomicAdd)
+    return q, o
+
+
 @pl.jit.host
 def publish_shared(source_wide: pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16],
                    target_wide: pl.InOut[pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16]],
@@ -102,14 +146,21 @@ def publish_shared(source_wide: pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16],
                    second_narrow: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
                    third_narrow: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
                    target_narrow: pl.InOut[pl.Tensor[[GROUP_ROWS, COLUMNS], pl.BF16]],
-                   narrow: pl.Scalar[pl.INT32]):
+                   query: pl.Tensor[[QUERY_ROWS, COLUMNS], pl.BF16],
+                   output: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+                   target_query: pl.InOut[pl.Tensor[[QUERY_ROWS, COLUMNS], pl.BF16]],
+                   target_output: pl.InOut[pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16]],
+                   mode: pl.Scalar[pl.INT32]):
     data = pld.alloc_window_buffer([WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
     signal = pld.alloc_window_buffer([2, 1], dtype=pl.INT32)
     sender = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
     sender_signal = pld.window(signal, [2, 1], dtype=pl.INT32)
     receiver = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
     receiver_signal = pld.window(signal, [2, 1], dtype=pl.INT32)
-    if narrow == 1:
+    if mode == 2:
+        stage_attention(query, output, sender, sender_signal, device=0)
+        install_attention(receiver, receiver_signal, target_query, target_output, device=1)
+    elif mode == 1:
         stage_narrow(first_narrow, second_narrow, third_narrow, sender, sender_signal, device=0)
         install_narrow(receiver, receiver_signal, target_narrow, device=1)
     else:
@@ -123,10 +174,12 @@ def compile_grouped_publication(config):
     wide = torch.empty((MAX_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
     narrow = torch.empty((NARROW_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
     group = torch.empty((GROUP_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
-    return publish_shared.compile(wide, wide, narrow, narrow, narrow, group, 0, config=config)
+    query = torch.empty((QUERY_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
+    return publish_shared.compile(wide, wide, narrow, narrow, narrow, group,
+                                  query, narrow, query, narrow, 0, config=config)
 
 
-def stage_grouped_publication(worker, program, regions, config):
+def stage_grouped_publication(worker, program, regions, attention_pair, config):
     from pypto.runtime.task_interface import DataType
 
     wide, narrow = [], []
@@ -152,8 +205,17 @@ def stage_grouped_publication(worker, program, regions, config):
             raise ValueError("grouped publication requires consecutive target slices")
         output = dest.buffer.tensor((GROUP_ROWS, COLUMNS), DataType.BFLOAT16, byte_offset=offset)
         groups.append((*[view for view, _, _ in group], output))
-    # The inactive arguments refer to existing views of the other shape.
+    attention = []
+    for (source, target, src_offset), rows in zip(attention_pair, (QUERY_ROWS, NARROW_ROWS), strict=True):
+        shape = (rows, COLUMNS)
+        attention.append((source.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=src_offset),
+                          target.buffer.tensor(shape, DataType.BFLOAT16)))
+    q, target_q = attention[0]
+    o, target_o = attention[1]
+    tail = (q, o, target_q, target_o)
+    # Other modes bind real weight slices without accessing them.
     for pair in wide:
-        worker.run(program, *pair, *groups[0], 0, config=config)
+        worker.run(program, *pair, *groups[0], *tail, 0, config=config)
     for group in groups:
-        worker.run(program, *wide[0], *group, 1, config=config)
+        worker.run(program, *wide[0], *group, *tail, 1, config=config)
+    worker.run(program, *wide[0], *groups[0], *tail, 2, config=config)

@@ -211,3 +211,5 @@ K8 七候选在同卡的约 4.5 受控回放中达到单／双请求 55.44／95.
 CPU 台架使用 248,320 词表、temperature=1、Top-K8 和相同种子，逐轮核对 token 与 RNG。预测下一组四个候选后再合并验证，对满四个接受的 K8 测例可把验证调用从 2 降到 1，主机耗时约 71.73→72.06 ms。首组拒绝时验证调用仍为 1，而多预测一组使主机约多用 34.68–35.08 ms。K32 满接受压力的 CPU 计时波动较大。部署保留现有随机采样分组，先降低现有路径每行的开销。[采样前瞻台架](validation/pypto-qwen38/tp2-round6-20261201/sampled-lookahead-cpu.json)
 
 延迟到拒绝或补发时才计算整条目标概率归一化，接受判断只归一化被验证的一个分量。真实词表的 CPU 台架在四行、Top-K8、Top-K64 和稠密分布上，同种子输出和最终 RNG 逐位一致。Top-K8 四行全收中位数从 0.936 降到 0.508 ms，第三个候选后拒绝为 5.170→4.932 ms。整网对照继续使用原来的四行随机验证和相同的草稿 head。[采样归一化台架](validation/pypto-qwen38/tp2-round6-20261201/sampled-lazy-normalize-cpu.json)
+
+真实 last-4 A/B 在 61 卡 2/7 完成。BF16 Qwen3.8-27B、512 上下文、K8 三候选、每 4 轮更新且每步发布，覆盖单双请求和 temperature=0/1。两组各 20 次更新和发布，逐 token、非耗时训练统计及两 rank 十组 BF16 bank 哈希一致。原分组发布和 Q/O 扩展的预热吞吐为 19.84／20.40 tok/s，平均发布时间为 58.26／44.33 ms。rank 1 Q/O 使用现有 90 MiB 窗口。AR 和冻结 head 为 20.63／28.85 tok/s，首次通信约 6.13 s，计入预热。保持分组发布为可选功能。[整网原始数据](validation/pypto-qwen38/tp2-round6-20261201/full-attention-qo-serving.json)
