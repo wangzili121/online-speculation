@@ -1,7 +1,7 @@
 """Download the same Qwen BF16 shards from the pinned ModelScope mirror."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import fcntl
 import hashlib
 import json
@@ -15,6 +15,24 @@ def sha256(path):
         for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
             result.update(chunk)
     return result.hexdigest()
+
+
+def report_progress(root, shards):
+    total = sum(spec["size"] for spec in shards.values())
+    saved, complete = 0, 0
+    for name, spec in shards.items():
+        try:
+            size = (root / name).stat().st_size
+        except FileNotFoundError:
+            try:
+                size = (root / f".{name}.modelscope.part").stat().st_size
+            except FileNotFoundError:
+                continue
+        else:
+            complete += int(size == spec["size"])
+        saved += min(size, spec["size"])
+    print(f"ModelScope: {saved / 2**30:.2f}/{total / 2**30:.2f} GiB saved "
+          f"({saved / total:.1%}), {complete}/{len(shards)} complete files", flush=True)
 
 
 def download(root, url, name, spec):
@@ -64,10 +82,15 @@ def main():
     with (args.directory / ".modelscope-download.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            pending = [pool.submit(download, args.directory, url, name, spec)
-                       for name, spec in manifest["shards"].items()]
-            for task in pending:
-                task.result()
+            shards = manifest["shards"]
+            print(f"ModelScope weights directory: {args.directory.resolve()}", flush=True)
+            pending = {pool.submit(download, args.directory, url, name, spec)
+                       for name, spec in shards.items()}
+            while pending:
+                finished, pending = wait(pending, timeout=15, return_when=FIRST_EXCEPTION)
+                for task in finished:
+                    task.result()
+                report_progress(args.directory, shards)
 
 
 if __name__ == "__main__":

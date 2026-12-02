@@ -81,9 +81,9 @@ build() {
 
 model() {
   local source="${MODEL_SOURCE:-modelscope}"
-  local -a includes=('*.json' '*.jinja' 'merges.txt')
+  local -a filters=(--include '*.json' --include '*.jinja' --include 'merges.txt')
   case "$source" in
-    huggingface) includes+=('*.safetensors');;
+    huggingface) filters+=(--include '*.safetensors');;
     modelscope) ;;
     *) echo 'MODEL_SOURCE must be huggingface or modelscope' >&2; return 2;;
   esac
@@ -94,7 +94,7 @@ model() {
     --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$(cd "$MODEL_ROOT" && pwd):/model" --entrypoint /opt/orthrus-runtime/bin/hf "$image" \
     download Qwen/Qwen3.8-27B --revision "$model_revision" --local-dir /model \
-    --include "${includes[@]}"
+    "${filters[@]}"
   if [[ "$source" == modelscope ]]; then
     python3 "$here/download_model_shards.py" "$MODEL_ROOT" "$model_revision" \
       --workers "${MODEL_DOWNLOAD_WORKERS:-4}"
