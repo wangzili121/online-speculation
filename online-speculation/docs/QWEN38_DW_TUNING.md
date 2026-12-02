@@ -189,3 +189,11 @@ K8 七候选在同卡的约 4.5 受控回放中达到单／双请求 55.44／95.
 [同进程吞吐](validation/pypto-qwen38/tp2-round6-20261201/wide-projection-rowwise-serving.json) · [逐位精度](validation/pypto-qwen38/tp2-round6-20261201/wide-projection-rowwise-parity.json)
 
 相同八行验证布局上，GDN 递推和 RMS 门控的融合候选也通过七组整网精度检查。吞吐仍需同进程对照。[GDN 融合精度](validation/pypto-qwen38/tp2-round6-20261201/wide-gdn-gate-parity.json)
+
+## 分组发布的生产配置复验
+
+61 卡 4/6，TP2 真实 27B BF16，512 上下文、K8 三候选、最后四层每 4 轮更新并每步发布。生产启动选项的两组各 20 次更新与发布，输出、非耗时更新记录和两 rank 六组 BF16 bank 逐位一致。第一个配置通过主机发布 rank 1；跨卡分组发布使平均发布时间从 151.25 降到 63.05 ms，平均反馈时间从 13.56 降到 9.77 ms，预热后吞吐从 16.86 提至 19.83 tok/s。冻结 head 与 AR 为 27.43 和 19.49 tok/s。首次 GDN 状态读取及分组发布各约 3.12 s，单独记入预热。生产默认保持原发布路径，按卡型和请求流选择开启。[生产入口实测](validation/pypto-qwen38/tp2-round6-20261201/grouped-publication-release.json)
+
+## 起草 TP 归约与 RMSNorm 融合台架
+
+111 卡 4/5，输入 16×5120，128 个互相依赖的通信 epoch。七种单／双请求有效行布局的 BF16 输出逐位一致，填充输出和信用信号全部归零。配对的六／八个有效行及满 16 行覆盖中，融合每 128 个 epoch 节省 1.27–1.33 ms。台架计时包含一次 host dispatch，整网对照和真实 draft logits 校验单独执行。[形状、精度和全部计时](validation/pypto-qwen38/tp2-round6-20261201/draft-reduction-rms.json)

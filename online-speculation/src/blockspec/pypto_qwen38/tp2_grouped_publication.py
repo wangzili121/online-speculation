@@ -1,0 +1,159 @@
+"""Publish the last-four learner's large BF16 shards through one TP2 window."""
+
+import pypto.language as pl
+import pypto.language.distributed as pld
+
+
+COLUMNS = 1024
+MAX_ROWS = 25600
+NARROW_ROWS = 15360
+GROUP_ROWS = 3 * NARROW_ROWS
+WINDOW_ROWS = GROUP_ROWS
+TILE = 32
+WORKERS = 48
+BANKS = (0, 1, 2)
+WINDOW_BYTES = WINDOW_ROWS * COLUMNS * 2
+
+
+@pl.jit.inline(auto_scope=False)
+def stage(source: pl.Tensor,
+          payload: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16],
+          credit: pld.DistributedTensor[[2, 1], pl.INT32]):
+    receiver = pl.cast(1, pl.INT32)
+    tiles = pl.tensor.dim(source, 0) // TILE
+    with pl.spmd(WORKERS, name_hint="orthrus_share_publish") as written:
+        for tile in pl.range(pl.tile.get_block_idx(), tiles, WORKERS):
+            row = tile * TILE
+            values = pl.load(source, [row, 0], [TILE, COLUMNS], target_memory=pl.MemorySpace.Vec)
+            pld.tile.remote_store(values, payload, peer=receiver, offsets=[row, 0])
+    with pl.at(level=pl.Level.CORE_GROUP, deps=[written], name_hint="orthrus_share_ready"):
+        pld.system.notify(credit, peer=receiver, offsets=[0, 0], value=1, op=pld.NotifyOp.AtomicAdd)
+
+
+@pl.jit.inline(auto_scope=False)
+def install(payload: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16],
+            credit: pld.DistributedTensor[[2, 1], pl.INT32],
+            target: pl.InOut[pl.Tensor]):
+    receiver = pl.cast(1, pl.INT32)
+    tiles = pl.tensor.dim(target, 0) // TILE
+    with pl.at(level=pl.Level.CORE_GROUP, allow_early_resolve=False,
+               name_hint="orthrus_share_wait") as ready:
+        pld.system.wait(credit, offsets=[0, 0], expected=1, cmp=pld.WaitCmp.Ge)
+    with pl.spmd(WORKERS, deps=[ready], name_hint="orthrus_share_install") as written:
+        for tile in pl.range(pl.tile.get_block_idx(), tiles, WORKERS):
+            row = tile * TILE
+            values = pld.tile.remote_load(payload, peer=receiver, offsets=[row, 0], shape=[TILE, COLUMNS])
+            pl.store(values, [row, 0], target)
+    with pl.at(level=pl.Level.CORE_GROUP, deps=[written], allow_early_resolve=False,
+               name_hint="orthrus_share_release"):
+        pld.system.notify(credit, peer=receiver, offsets=[0, 0], value=-1, op=pld.NotifyOp.AtomicAdd)
+    return target
+
+
+@pl.jit(auto_scope=False)
+def stage_wide(source: pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16],
+               data: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16],
+               signal: pld.DistributedTensor[[2, 1], pl.INT32]):
+    stage(source, data, signal)
+
+
+@pl.jit(auto_scope=False)
+def stage_narrow(first: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+                 second: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+                 third: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+                 data: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16],
+                 signal: pld.DistributedTensor[[2, 1], pl.INT32]):
+    receiver = pl.cast(1, pl.INT32)
+    with pl.spmd(WORKERS, name_hint="orthrus_share_narrow_group") as written:
+        for tile in pl.range(pl.tile.get_block_idx(), GROUP_ROWS // TILE, WORKERS):
+            row = tile * TILE
+            source_row = row % NARROW_ROWS
+            if row < NARROW_ROWS:
+                block = pl.load(first, [source_row, 0], [TILE, COLUMNS], target_memory=pl.MemorySpace.Vec)
+                pld.tile.remote_store(block, data, peer=receiver, offsets=[row, 0])
+            elif row < 2 * NARROW_ROWS:
+                block = pl.load(second, [source_row, 0], [TILE, COLUMNS], target_memory=pl.MemorySpace.Vec)
+                pld.tile.remote_store(block, data, peer=receiver, offsets=[row, 0])
+            else:
+                block = pl.load(third, [source_row, 0], [TILE, COLUMNS], target_memory=pl.MemorySpace.Vec)
+                pld.tile.remote_store(block, data, peer=receiver, offsets=[row, 0])
+    with pl.at(level=pl.Level.CORE_GROUP, deps=[written], name_hint="orthrus_share_group_ready"):
+        pld.system.notify(signal, peer=receiver, offsets=[0, 0], value=1, op=pld.NotifyOp.AtomicAdd)
+
+
+@pl.jit(auto_scope=False)
+def install_wide(data: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16],
+                 signal: pld.DistributedTensor[[2, 1], pl.INT32],
+                 target: pl.InOut[pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16]]):
+    return install(data, signal, target)
+
+
+@pl.jit(auto_scope=False)
+def install_narrow(data: pld.DistributedTensor[[WINDOW_ROWS, COLUMNS], pl.BF16],
+                   signal: pld.DistributedTensor[[2, 1], pl.INT32],
+                   target: pl.InOut[pl.Tensor[[GROUP_ROWS, COLUMNS], pl.BF16]]):
+    return install(data, signal, target)
+
+
+@pl.jit.host
+def publish_shared(source_wide: pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16],
+                   target_wide: pl.InOut[pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16]],
+                   first_narrow: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+                   second_narrow: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+                   third_narrow: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+                   target_narrow: pl.InOut[pl.Tensor[[GROUP_ROWS, COLUMNS], pl.BF16]],
+                   narrow: pl.Scalar[pl.INT32]):
+    data = pld.alloc_window_buffer([WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
+    signal = pld.alloc_window_buffer([2, 1], dtype=pl.INT32)
+    sender = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
+    sender_signal = pld.window(signal, [2, 1], dtype=pl.INT32)
+    receiver = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
+    receiver_signal = pld.window(signal, [2, 1], dtype=pl.INT32)
+    if narrow == 1:
+        stage_narrow(first_narrow, second_narrow, third_narrow, sender, sender_signal, device=0)
+        install_narrow(receiver, receiver_signal, target_narrow, device=1)
+    else:
+        stage_wide(source_wide, sender, sender_signal, device=0)
+        install_wide(receiver, receiver_signal, target_wide, device=1)
+
+
+def compile_grouped_publication(config):
+    import torch
+
+    wide = torch.empty((MAX_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
+    narrow = torch.empty((NARROW_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
+    group = torch.empty((GROUP_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
+    return publish_shared.compile(wide, wide, narrow, narrow, narrow, group, 0, config=config)
+
+
+def stage_grouped_publication(worker, program, regions, config):
+    from pypto.runtime.task_interface import DataType
+
+    wide, narrow = [], []
+    for elements, source, dest, src_offset, dst_offset in regions:
+        rows, remainder = divmod(elements, COLUMNS)
+        if remainder or rows not in (MAX_ROWS, NARROW_ROWS):
+            raise ValueError("unsupported TP2 publication slice")
+        shape = rows, COLUMNS
+        view = source.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=src_offset)
+        if rows == MAX_ROWS:
+            wide.append((view, dest.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=dst_offset)))
+        else:
+            narrow.append((view, dest, dst_offset))
+    if not wide or not narrow or len(narrow) % 3:
+        raise ValueError("grouped publication requires wide slices and triples of narrow slices")
+    groups = []
+    step_bytes = NARROW_ROWS * COLUMNS * 2
+    for start in range(0, len(narrow), 3):
+        group = narrow[start:start + 3]
+        _, dest, offset = group[0]
+        if any(target is not dest or dst_offset != offset + i * step_bytes
+               for i, (_, target, dst_offset) in enumerate(group)):
+            raise ValueError("grouped publication requires consecutive target slices")
+        output = dest.buffer.tensor((GROUP_ROWS, COLUMNS), DataType.BFLOAT16, byte_offset=offset)
+        groups.append((*[view for view, _, _ in group], output))
+    # The inactive arguments refer to existing views of the other shape.
+    for pair in wide:
+        worker.run(program, *pair, *groups[0], 0, config=config)
+    for group in groups:
+        worker.run(program, *wide[0], *group, 1, config=config)

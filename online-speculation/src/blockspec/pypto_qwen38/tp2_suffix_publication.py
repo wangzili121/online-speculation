@@ -206,8 +206,10 @@ class SuffixPublicationPrograms:
                       spec.slot * spec.local_rows * spec.source[1] * 2)
                      for spec in self.plan if spec.mode == "rows")
 
-    def readback(self, worker, layout, buffers, destinations, packed, host_buffers, *, local_banks=()):
+    def readback(self, worker, layout, buffers, destinations, packed, host_buffers, *, local_banks=(), peer_banks=()):
         for bank, (base, offset) in self.sources(layout, buffers[0], destinations).items():
+            if bank in peer_banks:
+                continue
             host = packed[bank]
             if bank in local_banks:
                 host = host[1]
@@ -216,6 +218,8 @@ class SuffixPublicationPrograms:
         # 只搬运每层 64 个 decay/bias 值；不再把整块大矩阵交给 CPU 排布。
         entries = {r.parameter.name: r for r in layout.entries}
         for spec in self.plan:
+            if spec.bank in peer_banks:
+                continue
             if spec.mode == "rows":
                 # Z 每个 rank 的切片已连续。只读回仍需经主机传输的 rank。
                 entry = entries[spec.name]
