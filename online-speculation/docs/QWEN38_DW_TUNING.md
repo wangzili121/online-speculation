@@ -524,3 +524,20 @@ a reproducible seed against the same backend; different methods can consume
 draws in different orders.
 [Summary](validation/pypto-qwen38/tp2-round6-20261201/release-ebcd12b-summary.json)
 · [Raw K32 data](validation/pypto-qwen38/tp2-round6-20261201/release-ebcd12b-k32.json)
+
+### GDN backward adjacent-state reuse
+
+The learner's original serialized VJP reads both (S_t) and (S_{t+1})
+from the saved tape at each reverse step. The candidate carries the previous
+iteration's (S_t) into the next iteration while retaining the FP32 saved
+format and the derivative operations and their order. The standalone A2
+microbenchmark used 48 value heads, 16 query heads, head dimension 128,
+16-row value tiles and BF16 activations. It first ran the native GDN forward
+to populate the tape. All VJP partials, reduced outputs and the unchanged
+FP32 tape match exactly on 11 logical/physical-width combinations, with
+eight interleaved timings per arm. The physical 16-row block at logical
+width 16 changed from 1.284 to 1.244 ms and the physical 32-row block at
+logical width 32 from 1.663 to 1.585 ms. Width 1 is neutral within this
+measurement. The full last-4 learner comparison is a separate gate for
+adopting this variant.
+[Raw timing and benchmark source](validation/pypto-qwen38/tp2-round6-20261201/gdn-vjp-state-reuse/)
