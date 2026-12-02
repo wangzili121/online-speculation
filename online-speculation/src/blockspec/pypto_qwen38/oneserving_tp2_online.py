@@ -146,10 +146,10 @@ class TP2Online:
         if type(local_publication) is not bool or local_publication and publication_backend != "device":
             raise ValueError("rank-local publication requires the device packing backend")
         if type(peer_publication) is not bool or peer_publication and (
-            not local_publication or last_layers != 4 or context != 512 or training_rows != 16
+            not local_publication or last_layers not in (1, 4) or context != 512 or training_rows != 16
             or parameter_scope != "full"
         ):
-            raise ValueError("peer publication requires co-located last-4, 512 context and M16 training")
+            raise ValueError("peer publication requires co-located last-1/last-4, 512 context and M16 training")
         self.local_publication = local_publication
         self.peer_publication = peer_publication
         self.peer_transfer = None
@@ -325,11 +325,15 @@ class TP2Online:
                 from .local_publication import compile_copy
                 self.local_copy = compile_copy(local_shapes, self.config)
             if self.peer_publication:
-                from .tp2_grouped_publication import BANKS, compile_grouped_publication
+                from .tp2_grouped_publication import (
+                    ATTENTION_BANKS, BANKS, compile_attention_publication, compile_grouped_publication,
+                )
 
-                if not set(BANKS) <= set(self.local_publication_banks):
+                required = ATTENTION_BANKS if len(self.layers) == 1 else BANKS
+                if not set(required) <= set(self.local_publication_banks):
                     raise ValueError("both rank-local and peer publication must write the large banks")
-                self.peer_transfer = compile_grouped_publication(self.config)
+                compile_transfer = compile_attention_publication if len(self.layers) == 1 else compile_grouped_publication
+                self.peer_transfer = compile_transfer(self.config)
         partial = torch.empty((self.training_rows, 8), dtype=torch.float32, device="meta")
         total = torch.empty((1, 8), dtype=torch.float32, device="meta")
         self.loss_program = make_loss_sum(self.training_rows).compile(partial, total, config=self.config)
@@ -399,7 +403,7 @@ class TP2Online:
         programs = self.compile(runner.runconfig)
         self.ordinary, self.special = self.allocate_execution_host()
         runner._host_slabs.update(orthrus_render_bf16=self.ordinary, orthrus_render_fp32=self.special)
-        if self.peer_publication:
+        if self.peer_publication and len(self.layers) == 4:
             from .tp2_grouped_publication import HISTORY_LAYERS, RECORD_SHAPE
 
             shape, dtype = runner.state_specs[1]
@@ -442,9 +446,9 @@ class TP2Online:
             from .tp2_gdn_feedback import HISTORY_LAYERS, STATE_ROWS, STATE_WIDTH
             from .tp2_grouped_publication import WINDOW_BYTES
 
-            # The publication and recurrent-feedback programs retain separate domains.
-            history_bytes = len(HISTORY_LAYERS) * STATE_ROWS * STATE_WIDTH * torch.float32.itemsize
-            native_future += WINDOW_BYTES + history_bytes + (2 << 20)
+            native_future += WINDOW_BYTES + (2 << 20)
+            if len(self.layers) == 4:
+                native_future += len(HISTORY_LAYERS) * STATE_ROWS * STATE_WIDTH * torch.float32.itemsize
         free = self.worker.device_memory_info()[0]
         view_bytes = self.training_view_bytes()
         required = require_suffix_memory(
@@ -626,6 +630,8 @@ class TP2Online:
 
     def capture_gdn_history(self, conv, recurrent, slot):
         layers = self.layers[:-1]
+        if not layers:
+            return
         shared = self.peer_transfer is not None
         if shared:
             from .tp2_grouped_publication import gather_grouped_history
@@ -1048,19 +1054,39 @@ class TP2Online:
     def peer_banks(self):
         if self.peer_transfer is None:
             return ()
-        from .tp2_grouped_publication import BANKS
+        from .tp2_grouped_publication import ATTENTION_BANKS, BANKS
 
-        return BANKS
+        return ATTENTION_BANKS if len(self.layers) == 1 else BANKS
 
     def stage_peer_publication(self, layout, ordinary, destinations):
-        from .tp2_grouped_publication import stage_grouped_publication
+        from .tp2_grouped_publication import (
+            ATTENTION_BANKS, stage_attention_publication, stage_grouped_publication,
+        )
 
         if self.runner.suffix is self.updated:
             raise RuntimeError("peer publication requires an inactive serving bank")
+        sources = self.publication.sources(layout, ordinary, destinations)
+        attention = []
+        for bank in ATTENTION_BANKS:
+            base, offset = sources[bank]
+            if base == ordinary.data_ptr:
+                source = ordinary
+            elif len(self.layers) == 1:
+                source = destinations[bank]
+            elif self.publication_reuses_execution:
+                source = self.optimizer.execution[self.optimizer.index][0]
+            else:
+                source = destinations[bank].tensor
+            if source.data_ptr != base:
+                raise RuntimeError("publication allocation changed")
+            elements = prod(SHAPES[bank][0])
+            attention.append((source, self.updated[bank].shards[1], offset + elements * 2))
+        if len(self.layers) == 1:
+            stage_attention_publication(self.worker, self.peer_transfer, attention, self.config)
+            return
         z_target = self.updated[1].shards[1]
         regions = [(prod(shape), ordinary, z_target, offset + prod(shape) * 2, target_offset)
                    for _, shape, offset, target_offset in self.local_rows]
-        sources = self.publication.sources(layout, ordinary, destinations)
         for bank in (0, 2):
             (rows, columns), dtype = SHAPES[bank]
             if rows % 3 or dtype != torch.bfloat16:
@@ -1075,19 +1101,6 @@ class TP2Online:
             target = self.updated[bank].shards[1]
             regions.extend((elements, source, target, offset + (3 + layer) * part_bytes, layer * part_bytes)
                            for layer in range(3))
-        attention = []
-        for bank in (9, 14):
-            base, offset = sources[bank]
-            if base == ordinary.data_ptr:
-                source = ordinary
-            elif self.publication_reuses_execution:
-                source = self.optimizer.execution[self.optimizer.index][0]
-            else:
-                source = destinations[bank].tensor
-            if source.data_ptr != base:
-                raise RuntimeError("publication allocation changed")
-            elements = prod(SHAPES[bank][0])
-            attention.append((source, self.updated[bank].shards[1], offset + elements * 2))
         history = (self.runner.resident[1], *(self.inputs[f"l{layer}_recurrent_history"]
                                               for layer in self.layers[:-1]))
         stage_grouped_publication(self.worker, self.peer_transfer, regions, attention, history, self.config)

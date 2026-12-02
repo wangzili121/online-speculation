@@ -137,3 +137,47 @@ def test_history_gather_uses_publication_window_in_reverse():
         (9, 1, (QUERY_ROWS, COLUMNS), 0), (14, 1, (NARROW_ROWS, COLUMNS), 0),
         *history, 3, 2, config="config",
     )
+
+
+def test_last_one_publication_writes_q_and_o_to_the_inactive_peer():
+    from blockspec.pypto_qwen38.tp2_grouped_publication import COLUMNS, NARROW_ROWS, QUERY_ROWS
+    from blockspec.pypto_qwen38.tp2_publication import PublicationPrograms, publication_plan
+
+    graph = SuffixGraph(1, SuffixShape(block=16, context=512), GDNShape(rows=16))
+    layout = FlatLayout(graph.parameters)
+    publication = object.__new__(PublicationPrograms)
+    publication.plan = publication_plan(layout, set(range(9, 15)))
+    entries = {entry.parameter.name: entry for entry in layout.entries}
+    q_offset = next(entries[name].offset * 2 for bank, name, *_ in publication.plan if bank == 9)
+
+    def view_of(pointer):
+        return SimpleNamespace(data_ptr=pointer, buffer=SimpleNamespace(
+            tensor=lambda shape, dtype, byte_offset=0: (pointer, byte_offset, shape)))
+
+    learner = object.__new__(TP2Online)
+    learner.layers = (63,)
+    learner.publication = publication
+    learner.peer_transfer = "last-one"
+    learner.worker = SimpleNamespace(run=Mock(), copy_from=Mock())
+    learner.updated = [None] * 15
+    for bank in (9, 14):
+        learner.updated[bank] = SimpleNamespace(shards=(None, view_of(100 + bank)))
+    learner.runner = SimpleNamespace(suffix=[])
+    learner.config = "config"
+    ordinary = view_of(500)
+    destinations = {bank: view_of(200 + bank) for bank in (12, 13, 14)}
+    learner.stage_peer_publication(layout, ordinary, destinations)
+    q_shape, o_shape = (QUERY_ROWS, COLUMNS), (NARROW_ROWS, COLUMNS)
+    learner.worker.run.assert_called_once_with(
+        "last-one", (500, q_offset + prod(q_shape) * 2, q_shape), (214, prod(o_shape) * 2, o_shape),
+        (109, 0, q_shape), (114, 0, o_shape), config="config",
+    )
+
+    host = [SimpleNamespace(data_ptr=lambda bank=bank: 1000 + bank, nbytes=32)
+            for bank in range(15)]
+    publication.readback(learner.worker, layout, (ordinary,), destinations,
+                         host, (), local_banks=(9, 14), peer_banks=learner.peer_banks)
+    assert [item.args[0] for item in learner.worker.copy_from.call_args_list] == [1010, 1011, 1012, 1013]
+    learner.runner.suffix = learner.updated
+    with pytest.raises(RuntimeError, match="inactive"):
+        learner.stage_peer_publication(layout, ordinary, destinations)

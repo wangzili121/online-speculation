@@ -1,4 +1,4 @@
-"""Publish the last-four learner's large BF16 shards through one TP2 window."""
+"""Transfer large Orthrus learner shards and recurrent history through a TP2 window."""
 
 import pypto.language as pl
 import pypto.language.distributed as pld
@@ -13,7 +13,8 @@ GROUP_ROWS = 3 * NARROW_ROWS
 WINDOW_ROWS = GROUP_ROWS
 TILE = 32
 WORKERS = 48
-BANKS = (0, 1, 2, 9, 14)
+ATTENTION_BANKS = (9, 14)
+BANKS = (0, 1, 2, *ATTENTION_BANKS)
 QUERY_ROWS = 2 * NARROW_ROWS
 WINDOW_BYTES = WINDOW_ROWS * COLUMNS * 2
 HISTORY_ROWS = len(HISTORY_LAYERS) * STATE_ROWS
@@ -185,6 +186,45 @@ def publish_shared(source_wide: pl.Tensor[[MAX_ROWS, COLUMNS], pl.BF16],
             install_wide(receiver, receiver_signal, target_wide, device=1)
 
 
+@pl.jit.host
+def publish_attention(query: pl.Tensor[[QUERY_ROWS, COLUMNS], pl.BF16],
+                      output: pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16],
+                      target_query: pl.InOut[pl.Tensor[[QUERY_ROWS, COLUMNS], pl.BF16]],
+                      target_output: pl.InOut[pl.Tensor[[NARROW_ROWS, COLUMNS], pl.BF16]]):
+    data = pld.alloc_window_buffer(WINDOW_BYTES)
+    signal = pld.alloc_window_buffer([2, 1], dtype=pl.INT32)
+    sender = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
+    receiver = pld.window(data, [WINDOW_ROWS, COLUMNS], dtype=pl.BF16)
+    sender_ready = pld.window(signal, [2, 1], dtype=pl.INT32)
+    receiver_ready = pld.window(signal, [2, 1], dtype=pl.INT32)
+    stage_attention(query, output, sender, sender_ready, device=0)
+    install_attention(receiver, receiver_ready, target_query, target_output, device=1)
+
+
+def compile_attention_publication(config):
+    import torch
+
+    q = torch.empty((QUERY_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
+    o = torch.empty((NARROW_ROWS, COLUMNS), dtype=torch.bfloat16, device="meta")
+    return publish_attention.compile(q, o, q, o, config=config)
+
+
+def attention_views(attention_pair):
+    from pypto.runtime.task_interface import DataType
+
+    views = []
+    for (source, target, src_offset), rows in zip(attention_pair, (QUERY_ROWS, NARROW_ROWS), strict=True):
+        shape = rows, COLUMNS
+        views.append((source.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=src_offset),
+                      target.buffer.tensor(shape, DataType.BFLOAT16)))
+    (q, target_q), (o, target_o) = views
+    return q, o, target_q, target_o
+
+
+def stage_attention_publication(worker, program, attention_pair, config):
+    worker.run(program, *attention_views(attention_pair), config=config)
+
+
 def compile_grouped_publication(config):
     import torch
 
@@ -225,14 +265,7 @@ def stage_grouped_publication(worker, program, regions, attention_pair, history,
             raise ValueError("grouped publication requires consecutive target slices")
         output = dest.buffer.tensor((GROUP_ROWS, COLUMNS), DataType.BFLOAT16, byte_offset=offset)
         groups.append((*[view for view, _, _ in group], output))
-    attention = []
-    for (source, target, src_offset), rows in zip(attention_pair, (QUERY_ROWS, NARROW_ROWS), strict=True):
-        shape = (rows, COLUMNS)
-        attention.append((source.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=src_offset),
-                          target.buffer.tensor(shape, DataType.BFLOAT16)))
-    q, target_q = attention[0]
-    o, target_o = attention[1]
-    tail = (q, o, target_q, target_o)
+    tail = attention_views(attention_pair)
     # Other modes bind real weight slices without accessing them.
     for pair in wide:
         worker.run(program, *pair, *groups[0], *tail, *history, 0, 0, config=config)
