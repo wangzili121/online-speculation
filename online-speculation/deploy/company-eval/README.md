@@ -74,10 +74,10 @@ DATASETS="bird cfbench" bash run.sh full --temperature 1
 
 `inspect-head` 会递归列出嵌套张量的路径、shape 和 dtype，并汇总各顶层分组。它只读取结构和元数据，可复用已构建的镜像，无需 NPU 或基模。转换支持包含完整 64 层、未做 TP 切分的 draft state dict，可识别常见的 `draft_state_dict` 和 `state_dict` 包装及明确标注的 draft 参数名。用 `weights_only=True` 读取，逐张量检查 shape、dtype 和有限值，再按 Qwen TP 规则切成两个分片。未知 key 布局、缺层、LoRA 或优化器才有的 checkpoint 需要训练方导出标准 state dict。已有原生 TP2 `manifest.json` 目录可直接设 `HEAD_ROOT`。
 
-如果 Hugging Face 的大文件下载较慢，可以设置 `MODEL_SOURCE=modelscope`。18 个权重分片由官方 ModelScope 仓并行下载，默认 4 路，可通过 `MODEL_DOWNLOAD_WORKERS` 调整。每个完成的分片按固定 Hugging Face 版本的 SHA256 校验，已完成的合格分片会复用。配置、分词器等小文件仍从固定的 Hugging Face 版本下载。切换下载源前先停止原下载，并保持相同的 `MODEL_ROOT`。
+基模的 18 个权重分片默认从官方 ModelScope 仓并行下载，默认 4 路，可通过 `MODEL_DOWNLOAD_WORKERS` 调整。每个完成的分片按固定 Hugging Face 版本的 SHA256 校验，已完成的合格分片会复用。配置、分词器等小文件仍从固定的 Hugging Face 版本下载。需要由 Hugging Face 下载全部权重时，设置 `MODEL_SOURCE=huggingface`。切换下载源前先停止原下载，并保持相同的 `MODEL_ROOT`。
 
 ```bash
-MODEL_SOURCE=modelscope bash ./run.sh gsm8k
+bash ./run.sh model
 ```
 
 基模需保留 `.cache/huggingface/download/config.json.metadata`，供模型代码验证 HF revision。公开数据保留固定版本及哈希。

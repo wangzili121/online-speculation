@@ -27,7 +27,7 @@ inspect-head Inspect tensor names/shapes inside HEAD_PT using the built containe
 convert      Convert HEAD_PT into the native TP2 directory
 Run: NPU_DEVICES=4,5, either HEAD_ROOT or HEAD_PT (HEAD_META if metadata is separate)
 Optional: MODEL_ROOT, DATASETS='bird cfbench gsm8k spoc', RUN_DIR, DATA_ROOT, SAVE_IMAGE, EVAL_IMAGE_TAR
-Model download: MODEL_SOURCE=huggingface|modelscope, MODEL_DOWNLOAD_WORKERS=4 (ModelScope only)
+Model download: MODEL_SOURCE=modelscope|huggingface (default: modelscope), MODEL_DOWNLOAD_WORKERS=4
 Source overrides: QWEN_URL, LEARNER_URL
 EOF
 }
@@ -80,7 +80,7 @@ build() {
 }
 
 model() {
-  local source="${MODEL_SOURCE:-huggingface}"
+  local source="${MODEL_SOURCE:-modelscope}"
   local -a includes=('*.json' '*.jinja' 'merges.txt')
   case "$source" in
     huggingface) includes+=('*.safetensors');;

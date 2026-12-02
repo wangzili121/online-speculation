@@ -30,7 +30,8 @@ def read_checkpoint(path):
 
 
 def state_dict(payload):
-    for key in ("draft_state_dict", "draft_attention_state_dict", "draft", "head", "state_dict", "model_state_dict", "model"):
+    for key in ("draft_state_dict", "draft_attention_state_dict", "draft", "head", "state_dict",
+                "model_state_dict", "model", "state"):
         if isinstance(payload.get(key), Mapping):
             return payload[key]
     return payload
@@ -64,9 +65,37 @@ def inspect_checkpoint(checkpoint):
                 walk(child, (*path, key))
 
     walk(payload)
+    trainer_fields = ("format", "artifact_role", "step", "cache_mode", "persistent_cache_owner",
+                      "state_scope", "training_parameterization", "frozen_target", "tp_rank", "tp_world_size")
+    identity_fields = (*MANIFEST_KEYS, "base_model", "base_model_id", "base_model_name_or_path",
+                       "model_name_or_path", "model_path", "target_model", "target_model_path",
+                       "base_revision", "base_model_revision", "model_revision", "revision",
+                       "base_dtype", "target_dtype", "dtype", "quantization", "quant_method",
+                       "quant_mode", "target_quantization", "gdn_policy", "block_width", "mask_id")
+    info = {key: payload[key] for key in trainer_fields if type(payload.get(key)) in (str, int, bool)}
+    for section in ("config", "source"):
+        values = payload.get(section)
+        if isinstance(values, Mapping):
+            info[f"{section}_keys"] = [str(key) for key in values]
+            info[section] = {key: values[key] for key in identity_fields
+                             if type(values.get(key)) in (str, int, bool)}
+    tp = payload.get("tp_world_size", 1)
+    params = state_dict(payload)
+    if type(tp) is int and tp in (1, 2, 4, 8) and any(
+            isinstance(name, str) and name.startswith("layers.0.attention.draft.") for name in params):
+        expected = {f"layers.{layer}.attention.draft.{name}": shape
+                    for layer in range(64) for name, shape in tensor_schema(layer, tp).items()}
+        actual = {name: value for name, value in params.items() if isinstance(value, torch.Tensor)}
+        info["native_schema"] = dict(tp=tp, expected_tensors=len(expected),
+                                     missing=sorted(expected.keys() - actual.keys()),
+                                     extra=sorted(str(key) for key in actual.keys() - expected.keys()),
+                                     shape_mismatches=[(name, list(actual[name].shape), list(expected[name]))
+                                                       for name in sorted(expected.keys() & actual.keys())
+                                                       if tuple(actual[name].shape) != expected[name]])
     return dict(checkpoint_size_bytes=checkpoint.stat().st_size,
                 embedded_contract=embedded_contract(payload), num_tensors=len(tensors),
                 dtype_counts=dict(dtypes), tensor_groups=dict(groups),
+                checkpoint_info=info,
                 top_level_keys={str(key): type(payload[key]).__name__
                                 for key in list(payload)[:32]}, tensors=tensors)
 
@@ -118,8 +147,14 @@ def shard(layer, name, weight, rank):
 
 
 def convert(checkpoint, metadata, model, destination):
-    verify_model_identity(model)
     payload = read_checkpoint(checkpoint)
+    state = state_dict(payload)
+    tp = payload.get("tp_world_size")
+    decay = state.get("layers.0.attention.draft.A_log")
+    if type(tp) is int and tp in (2, 4, 8) and isinstance(decay, torch.Tensor) and decay.shape == (48 // tp,):
+        raise ValueError(f"Checkpoint is a single TP{tp} draft shard (rank {payload.get('tp_rank')}). "
+                         "Request a merged unsharded draft checkpoint or the complete rank bundle.")
+    verify_model_identity(model)
     supplied = json.loads(metadata.read_text()) if metadata else embedded_contract(payload)
     if supplied is None:
         raise ValueError("No base/mask/hybrid contract in the checkpoint. Set HEAD_META to the trainer's JSON metadata.")
@@ -132,7 +167,7 @@ def convert(checkpoint, metadata, model, destination):
     manifest.update(format=FORMAT, tp_size=2)
     if destination.exists():
         raise FileExistsError(destination)
-    tensors = collect(state_dict(payload))
+    tensors = collect(state)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".head-") as raw:
         directory = Path(raw)
