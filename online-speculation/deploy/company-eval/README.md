@@ -6,7 +6,7 @@
 
 - 宿主机有匹配 CANN 9.1.1 的 Ascend 驱动、Docker 和注册的 Ascend Docker Runtime，并有 Bash、Git、curl、Python 3.10+。脚本需要获分配的两张卡。宿主的驱动、Docker 和其他任务由管理员维护。
 - 用 `HEAD_PT` 指定离线权重。脚本读取同目录下同名的 `.meta.json`，也支持 checkpoint 中的内嵌元数据，或用 `HEAD_META` 指定单独的文件。元数据包含实际基模 config 与索引 SHA256、训练块宽度、mask token ID 和 GDN 策略。两处都缺失时，向训练方核实后填写 `head-meta.example.json` 模板。
-- 默认目录 `work/` 下包括完整 BF16 基模、镜像构建输入和转换后的头。基模权重约 55.6 GB，完整 draft TP2 两个分片合计约 14 GiB，可另设 `MODEL_ROOT` 和 `WORK_ROOT`。开启每数据集的更新头导出时再给每份保留约 14 GiB。
+- 默认存储根目录是 `/workspace/models/wangzili`，可用 `STORAGE_ROOT` 覆盖。基模和离线 draft 分别在其下的 `Qwen3.8-27B` 和 `best_tpf_draft`。转换后的 TP2 head、构建输入、数据与 JIT 缓存写入 `orthrus-eval-work`。基模权重约 55.6 GB，完整 draft TP2 两个分片合计约 14 GiB。开启每数据集的更新头导出时再给每份保留约 14 GiB。
 - 公司节点需要访问 Quay、GitHub、PyPI、Hugging Face 和数据源，或使用公司允许的镜像。运行时 JIT 依赖所选 PyPTO 提交与 CANN 组合。
 
 ## 一键执行
@@ -16,15 +16,12 @@ git clone --single-branch -b feature/qwen38-company-eval \
   https://github.com/wangzili121/online-speculation.git qwen38-eval-code
 cd qwen38-eval-code/online-speculation/deploy/company-eval
 
-export WORK_ROOT=/path/on/data-disk/qwen38-orthrus-eval
-export HEAD_PT=/path/to/checkpoint/draft.pt
-export RUN_DIR=/path/to/results/draft-eval
 export NPU_DEVICES=4,5
 
 bash run.sh gsm8k
 ```
 
-基模、构建缓存和转换头默认写到 `WORK_ROOT`。如果 home 分区不足，把 `WORK_ROOT` 指到数据盘。每次新实验使用新的 `RUN_DIR`。
+也可单独设置 `MODEL_ROOT`、`HEAD_PT`、`WORK_ROOT` 和 `RUN_DIR`。已有完整基模和运行时镜像时，可以执行 `SKIP_MODEL_DOWNLOAD=1 SKIP_RUNTIME_BUILD=1 bash ./run.sh gsm8k`，复用两者并构建当前评测镜像。每次新实验使用新的 `RUN_DIR`。
 
 `gsm8k` 先拉官方 CANN 9.1.1 的 910B ARM64 开发镜像，固定 digest 见 `runtime.sh`。然后按固定提交下载和构建 PyPTO、Simpler、PTO-ISA，对 PTOAS 0.65 wheel 验 SHA256。构建评测镜像后，下载固定版本基模和 GSM8K，校验并转换离线头，探测两张 NPU，再执行单请求五组对照。输入、生成预算、卡号、TP、同步调度和基模一致，原生 MTP3 使用上游融合 decode。构建日志在 `$WORK_ROOT/runtime-build.log`，参与对照的镜像 ID 与源码版本写进各组结果。
 

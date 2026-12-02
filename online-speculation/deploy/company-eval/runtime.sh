@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-state="${WORK_ROOT:-$here/work}"
+storage="${STORAGE_ROOT:-/workspace/models/wangzili}"
+state="${WORK_ROOT:-$storage/orthrus-eval-work}"
 mkdir -p "$state/runtime"
 ctx="$(cd "$state/runtime" && pwd)"
 base="${CANN_IMAGE:-quay.io/ascend/cann@sha256:f77ce64755ff02014513dfacb7a51f9e6b4850400fea097c911b4ed67c96e9cd}"

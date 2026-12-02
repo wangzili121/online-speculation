@@ -3,13 +3,15 @@ set -euo pipefail
 umask 077
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state="${WORK_ROOT:-$here/work}"
+storage="${STORAGE_ROOT:-/workspace/models/wangzili}"
+state="${WORK_ROOT:-$storage/orthrus-eval-work}"
 mkdir -p "$state"
 state="$(cd -- "$state" && pwd)"
 data="${DATA_ROOT:-$state/data}"
 image="${EVAL_IMAGE:-orthrus-qwen38-company:a7b1f54-mtp}"
 export PYPTO_BASE_IMAGE="${RUNTIME_IMAGE:-orthrus-qwen38-runtime:cann911-9875278}"
-export MODEL_ROOT="${MODEL_ROOT:-$state/models/Qwen3.8-27B}"
+export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
+export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
 qwen_pin=a7b1f541470e350cefd18add5676b53761405461
 learner_pin=b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d
@@ -26,8 +28,10 @@ full         Run paired arms for each DATASETS entry and create summary.md and r
 inspect-head Inspect tensor names/shapes inside HEAD_PT using the built container
 check-head   Check all Goal Plus ranks and pinned training-base hashes without loading the base model
 convert      Convert HEAD_PT (.pt or a complete Goal Plus rank directory) into native TP2
-Run: NPU_DEVICES=4,5, either HEAD_ROOT or HEAD_PT (HEAD_META if metadata is separate)
-Optional: MODEL_ROOT, DATASETS='bird cfbench gsm8k spoc', RUN_DIR, DATA_ROOT, SAVE_IMAGE, EVAL_IMAGE_TAR
+Run: NPU_DEVICES=4,5, HEAD_PT or HEAD_ROOT can override the default draft
+Storage: STORAGE_ROOT (default: /workspace/models/wangzili), MODEL_ROOT, HEAD_PT, WORK_ROOT, RUN_DIR, DATA_ROOT
+Optional: HEAD_META, DATASETS='bird cfbench gsm8k spoc', SAVE_IMAGE, EVAL_IMAGE_TAR
+Reuse: SKIP_RUNTIME_BUILD=1 for an existing runtime image, SKIP_MODEL_DOWNLOAD=1 for a complete base directory
 Model download: MODEL_SOURCE=modelscope|huggingface (default: modelscope), MODEL_DOWNLOAD_WORKERS=4
 Source overrides: QWEN_URL, LEARNER_URL
 EOF
@@ -104,14 +108,18 @@ model() {
 
 prepare() {
   sources
-  WORK_ROOT="$state" bash "$here/runtime.sh"
+  if [[ "${SKIP_RUNTIME_BUILD:-0}" == 1 ]]; then
+    docker image inspect "$PYPTO_BASE_IMAGE" >/dev/null
+  else
+    WORK_ROOT="$state" bash "$here/runtime.sh"
+  fi
   build
   download
   if [[ "${SKIP_MODEL_DOWNLOAD:-0}" != 1 ]]; then model; fi
 }
 
 file_path() {
-  test -f "$1"
+  [[ -f "$1" ]] || { printf 'File not found: %s\n' "$1" >&2; return 1; }
   printf '%s/%s\n' "$(cd "$(dirname "$1")" && pwd)" "$(basename "$1")"
 }
 
