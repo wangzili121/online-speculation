@@ -134,6 +134,8 @@ convert() {
   load_eval_image
   : "${HEAD_PT:?Set HEAD_PT to the offline checkpoint path}"
   local checkpoint checkpoint_sha
+  local -a converter=(-v "$here/convert_head.py:/opt/orthrus/convert_head.py:ro"
+                     -v "$here/modelscope-shards.json:/opt/orthrus/modelscope-shards.json:ro")
   if [[ -d "$HEAD_PT" ]]; then
     checkpoint="$(cd "$HEAD_PT" && pwd)"
   else
@@ -144,10 +146,14 @@ convert() {
       echo 'Inspect a single rank .pt file' >&2
       return 2
     fi
+    local -a model_check=()
+    if [[ "$1" == --check && -f "$MODEL_ROOT/config.json" ]]; then
+      converter+=(-v "$(cd "$MODEL_ROOT" && pwd):/model:ro")
+      model_check=(--model /model)
+    fi
     docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp \
-      -v "$checkpoint:/checkpoint.pt:ro" -v "$here/convert_head.py:/opt/orthrus/convert_head.py:ro" \
-      -v "$here/modelscope-shards.json:/opt/orthrus/modelscope-shards.json:ro" \
-      "$image" convert /checkpoint.pt "$1"
+      -v "$checkpoint:/checkpoint.pt:ro" "${converter[@]}" \
+      "$image" convert /checkpoint.pt "$1" "${model_check[@]}"
     return
   fi
   local metadata meta_sha target
@@ -170,7 +176,7 @@ convert() {
   mkdir -p "$(dirname "$target")"
   if [[ ! -f "$target/manifest.json" ]]; then
     docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e OMP_NUM_THREADS=4 \
-      -v "$checkpoint:/checkpoint.pt:ro" "${options[@]}" \
+      -v "$checkpoint:/checkpoint.pt:ro" "${converter[@]}" "${options[@]}" \
       -v "$(cd "$MODEL_ROOT" && pwd):/model:ro" -v "$(dirname "$target"):/converted" \
       "$image" convert /checkpoint.pt "${extra[@]}" --model /model --output "/converted/$meta_sha"
   fi

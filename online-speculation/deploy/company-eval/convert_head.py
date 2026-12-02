@@ -155,6 +155,23 @@ def shard(layer, name, weight, rank):
     return value.to(dtype=dtype, copy=True, memory_format=torch.contiguous_format)
 
 
+def validate_goal_plus_layout(config, base):
+    fields = ("hidden_size", "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
+              "head_dim", "layer_types", "linear_num_key_heads", "linear_num_value_heads",
+              "linear_key_head_dim", "linear_value_head_dim", "linear_conv_kernel_dim")
+    differences = []
+    for key in fields:
+        draft_value, base_value = config.get(key), base[key]
+        if key == "layer_types" and isinstance(draft_value, (list, tuple)):
+            # Goal Plus serializes the dataclass tuple into .pt. JSON stores the same order as a list.
+            draft_value = list(draft_value)
+        if draft_value != base_value:
+            differences.append(f"{key}: draft={draft_value!r}, base={base_value!r}")
+    if differences:
+        raise ValueError("Goal Plus draft architecture differs from the pinned model config: "
+                         + "; ".join(differences))
+
+
 def load_goal_plus(payloads, *, model=None):
     """Validate rank identities and adapt Goal Plus' split Q/gate projections."""
     from blockspec.pypto_qwen38.head import merge_parameter
@@ -195,11 +212,7 @@ def load_goal_plus(payloads, *, model=None):
         raise ValueError("Goal Plus draft requires K32 and a valid mask token ID")
     if model is not None:
         base = json.loads((model / "config.json").read_text())["text_config"]
-        layout_fields = ("hidden_size", "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
-                         "head_dim", "layer_types", "linear_num_key_heads", "linear_num_value_heads",
-                         "linear_key_head_dim", "linear_value_head_dim", "linear_conv_kernel_dim")
-        if any(config.get(key) != base[key] for key in layout_fields):
-            raise ValueError("Goal Plus draft architecture differs from the pinned model config")
+        validate_goal_plus_layout(config, base)
 
     states = [payload["state"] for _, payload in sorted(zip(ranks, payloads))]
     aliases = {"q_proj.weight": "q.weight", "k_proj.weight": "k.weight",
@@ -252,12 +265,12 @@ def checkpoint_paths(checkpoint):
     return paths
 
 
-def check_goal_plus(checkpoint):
+def check_goal_plus(checkpoint, model=None):
     paths = checkpoint_paths(checkpoint)
     payloads = [read_checkpoint(path) for path in paths]
     if payloads[0].get("format") != GOAL_PLUS_FORMAT:
         raise ValueError("check-head expects a complete Goal Plus deployment checkpoint")
-    contract, _ = load_goal_plus(payloads)
+    contract, _ = load_goal_plus(payloads, model=model)
     first = payloads[0]
     return dict(status="passed", step=first["step"], tp=first["tp_world_size"],
                 ranks={path.name: payload["tp_rank"] for path, payload in zip(paths, payloads, strict=True)},
@@ -339,7 +352,7 @@ def main():
         print(json.dumps(inspect_checkpoint(args.checkpoint), indent=2))
         return
     if args.check:
-        print(json.dumps(check_goal_plus(args.checkpoint), indent=2))
+        print(json.dumps(check_goal_plus(args.checkpoint, args.model), indent=2))
         return
     if any(value is None for value in (args.model, args.output)):
         parser.error("conversion requires --model and --output")
