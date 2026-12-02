@@ -1,0 +1,175 @@
+{
+  "cards": "5,7",
+  "baselines": {
+    "ar": {
+      "1": 21.514669762688303,
+      "2": 40.03068191646169
+    },
+    "mtp3": {
+      "1": 64.9292640231248,
+      "2": 107.62602710471076
+    }
+  },
+  "specs": {
+    "revision": "3813f0e4bad9e1c9569574d4fed9c4d2dd002395",
+    "prompt_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+    "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+    "contexts": [
+      51,
+      41,
+      55,
+      87,
+      51,
+      79,
+      38,
+      52,
+      69,
+      65,
+      78,
+      124
+    ],
+    "count": 12,
+    "max_model_len": 512,
+    "max_new_tokens": 64
+  },
+  "batches": {
+    "1": {
+      "measured": [
+        {
+          "width": 4,
+          "candidates": 3,
+          "tok_s": 31.58551053879936,
+          "proposed": 746,
+          "accepted": 499,
+          "accepted_per_round": 1.9723320158102766,
+          "verify_calls_per_round": 1.0,
+          "draft_s": 11.151444750000001,
+          "verify_s": 12.590701237000001,
+          "vs_ar_pct": 46.809181303709146,
+          "vs_mtp3_pct": -51.3539680234939
+        },
+        {
+          "width": 6,
+          "candidates": 5,
+          "tok_s": 30.994467082195598,
+          "proposed": 1112,
+          "accepted": 521,
+          "accepted_per_round": 2.2554112554112553,
+          "verify_calls_per_round": 1.2034632034632036,
+          "draft_s": 10.330734451000001,
+          "verify_s": 13.781374202,
+          "vs_ar_pct": 44.06201640123513,
+          "vs_mtp3_pct": -52.26425626639353
+        },
+        {
+          "width": 8,
+          "candidates": 5,
+          "tok_s": 31.189872066653905,
+          "proposed": 1112,
+          "accepted": 521,
+          "accepted_per_round": 2.2554112554112553,
+          "verify_calls_per_round": 1.2034632034632036,
+          "draft_s": 10.341385749,
+          "verify_s": 13.674510712,
+          "vs_ar_pct": 44.97025708823459,
+          "vs_mtp3_pct": -51.963305705197094
+        },
+        {
+          "width": 8,
+          "candidates": 7,
+          "tok_s": 30.58372075819783,
+          "proposed": 1517,
+          "accepted": 523,
+          "accepted_per_round": 2.2838427947598254,
+          "verify_calls_per_round": 1.205240174672489,
+          "draft_s": 10.432387416000001,
+          "verify_s": 13.90632328,
+          "vs_ar_pct": 42.15287102030021,
+          "vs_mtp3_pct": -52.89686211858905
+        }
+      ],
+      "fastest": {
+        "width": 4,
+        "candidates": 3,
+        "tok_s": 31.58551053879936,
+        "proposed": 746,
+        "accepted": 499,
+        "accepted_per_round": 1.9723320158102766,
+        "verify_calls_per_round": 1.0,
+        "draft_s": 11.151444750000001,
+        "verify_s": 12.590701237000001,
+        "vs_ar_pct": 46.809181303709146,
+        "vs_mtp3_pct": -51.3539680234939
+      }
+    },
+    "2": {
+      "measured": [
+        {
+          "width": 4,
+          "candidates": 3,
+          "tok_s": 57.7279806919051,
+          "proposed": 734,
+          "accepted": 499,
+          "accepted_per_round": 2.004016064257028,
+          "verify_calls_per_round": 0.5180722891566265,
+          "draft_s": 5.855301682,
+          "verify_s": 7.092308416000001,
+          "vs_ar_pct": 44.20933625955998,
+          "vs_mtp3_pct": -46.36243458495331
+        },
+        {
+          "width": 6,
+          "candidates": 5,
+          "tok_s": 51.43152386323497,
+          "proposed": 1107,
+          "accepted": 518,
+          "accepted_per_round": 2.252173913043478,
+          "verify_calls_per_round": 0.6956521739130435,
+          "draft_s": 5.657048964,
+          "verify_s": 8.764942419,
+          "vs_ar_pct": 28.4802591436369,
+          "vs_mtp3_pct": -52.21274514463256
+        },
+        {
+          "width": 8,
+          "candidates": 5,
+          "tok_s": 52.005271567712036,
+          "proposed": 1112,
+          "accepted": 517,
+          "accepted_per_round": 2.238095238095238,
+          "verify_calls_per_round": 0.696969696969697,
+          "draft_s": 5.6830932160000005,
+          "verify_s": 8.654043912,
+          "vs_ar_pct": 29.91352901816562,
+          "vs_mtp3_pct": -51.67965131973566
+        },
+        {
+          "width": 8,
+          "candidates": 7,
+          "tok_s": 51.80014454337963,
+          "proposed": 1509,
+          "accepted": 520,
+          "accepted_per_round": 2.280701754385965,
+          "verify_calls_per_round": 0.706140350877193,
+          "draft_s": 5.689346876,
+          "verify_s": 8.694244603000001,
+          "vs_ar_pct": 29.40110451148228,
+          "vs_mtp3_pct": -51.87024371625035
+        }
+      ],
+      "fastest": {
+        "width": 4,
+        "candidates": 3,
+        "tok_s": 57.7279806919051,
+        "proposed": 734,
+        "accepted": 499,
+        "accepted_per_round": 2.004016064257028,
+        "verify_calls_per_round": 0.5180722891566265,
+        "draft_s": 5.855301682,
+        "verify_s": 7.092308416000001,
+        "vs_ar_pct": 44.20933625955998,
+        "vs_mtp3_pct": -46.36243458495331
+      }
+    }
+  }
+}
