@@ -557,3 +557,31 @@ def test_two_stage_async_switch_waits_for_commit_and_records_submitted_interval(
 def test_two_stage_cadence_requires_an_explicit_valid_pair(stride, steps):
     with pytest.raises(ValueError, match="two-stage cadence"):
         TP2Online(None, device=0, warm_update_stride=stride, warm_update_steps=steps)
+
+
+def test_wide_teacher_reads_second_slot_with_packed_stride(monkeypatch):
+    from blockspec.pypto_qwen38 import oneserving_tp2_online as module
+
+    monkeypatch.setattr(module, "TP_VOCAB", 4)
+    trainer = TP2Online(None, device=0, last_layers=4)
+    trainer.feedback_teacher_parts = torch.empty(2, 4, 4, dtype=torch.bfloat16)
+    trainer.feedback_teacher = torch.empty(4, 8, dtype=torch.bfloat16)
+    trainer.feedback = dict(candidates=7, valid=0, complete=False)
+    trainer.runner = SimpleNamespace(outputs={"target": (None, "logits")}, spec_stats=Counter(),
+                                    _last_layout={"output_key": "target", "logit_stride": 8})
+    logits = torch.arange(2 * 16 * 4, dtype=torch.bfloat16).reshape(2, 16, 4)
+    captured = torch.full((8, 8), -1., dtype=torch.bfloat16)
+
+    def read(rank, source, destination, offset):
+        start = offset // 8
+        destination.copy_(logits[rank, start:start + len(destination)])
+
+    def upload(key, rows, offset):
+        start = offset // 16
+        captured[start:start + len(rows)].copy_(rows)
+
+    trainer.read, trainer.upload = read, upload
+    trainer.capture_teacher(1, 0, 8, final=True)
+    assert captured[:7].equal(torch.cat(tuple(logits[:, 8:15]), dim=1))
+    assert captured[7].eq(-1).all()
+    assert trainer.feedback == dict(candidates=7, valid=7, complete=True)

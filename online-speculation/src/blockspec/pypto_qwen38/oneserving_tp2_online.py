@@ -745,35 +745,45 @@ class TP2Online:
             if offset != state["valid"] or state["complete"]:
                 raise RuntimeError("feedback teacher rows must be a fresh contiguous verified prefix")
             count = min(count, state["candidates"] - offset)
-            teacher = self.feedback_teacher[:count]
-            if self.teacher_targets == "greedy":
-                if (target_ids is None or len(target_ids) < count or not 1 <= count <= VERIFY_ROWS
-                        or any(type(t) is not int or not 0 <= t < 2 * TP_VOCAB for t in target_ids[:count])):
-                    raise ValueError("greedy feedback requires one verified vocabulary ID per fresh row")
-                # 用已提交的 AR greedy token 做硬监督；有限负值使现有 KL 核等价于交叉熵。
-                # 不读取全词表教师分片，也不修改验证 logits 或持久 cache。
-                teacher.fill_(-10000.)
-                teacher[torch.arange(count), list(target_ids[:count])] = 0.
-            else:
-                source = self.runner.outputs[self.runner._last_layout["output_key"]][1]
-                parts = [self.feedback_teacher_parts[rank, :count] for rank in range(2)]
-                for rank in range(2):
-                    self.read(rank, source, parts[rank], (4 * batch_slot + source_row) * TP_VOCAB * 2)
-                torch.cat(parts, dim=-1, out=teacher)
-                if self.teacher_temperature != 1 and not self.device_teacher_scaling:
-                    # 保留原 FP32 缩放/BF16 舍入，并放回已登记的上传缓冲。
-                    teacher.copy_(self.training_teacher(teacher))
-            self.upload("teacher", teacher, offset * 2 * TP_VOCAB * teacher.element_size())
-            if self.device_teacher_scaling:
-                from pypto.runtime.task_interface import DataType
-                # 只缩放刚上传的私有行，旧反馈和 target logits 不变。
-                # 非有限值仍由训练 loss/梯度检查在 Adam 和发布前拒绝。
-                view = self.inputs["teacher"].buffer.tensor((count, 2 * TP_VOCAB), DataType.BFLOAT16,
-                    byte_offset=offset * 2 * TP_VOCAB * teacher.element_size())
-                self.worker.run(self.teacher_scale_programs[count], view, view, view, config=self.config)
+            # Keep the registered teacher buffers at four rows, even when the
+            # verifier retained an eight-row prefix for the selected request.
+            for start in range(0, count, VERIFY_ROWS):
+                size = min(count - start, VERIFY_ROWS)
+                ids = None if target_ids is None else target_ids[start:start + size]
+                self.store_teacher_rows(batch_slot, offset + start, size, source_row + start, ids)
             state["valid"] += count
         state["complete"] = final
         self.runner.spec_stats["feedback_ns"] += time.monotonic_ns() - started
+
+    def store_teacher_rows(self, batch_slot, offset, count, source_row, target_ids):
+        teacher = self.feedback_teacher[:count]
+        if self.teacher_targets == "greedy":
+            if (target_ids is None or len(target_ids) < count or not 1 <= count <= VERIFY_ROWS
+                    or any(type(t) is not int or not 0 <= t < 2 * TP_VOCAB for t in target_ids[:count])):
+                raise ValueError("greedy feedback requires one verified vocabulary ID per fresh row")
+            # 用已提交的 AR greedy token 做硬监督；有限负值使现有 KL 核等价于交叉熵。
+            # 不读取全词表教师分片，也不修改验证 logits 或持久 cache。
+            teacher.fill_(-10000.)
+            teacher[torch.arange(count), list(target_ids[:count])] = 0.
+        else:
+            layout = self.runner._last_layout
+            source = self.runner.outputs[layout["output_key"]][1]
+            stride = layout.get("logit_stride", VERIFY_ROWS)
+            parts = [self.feedback_teacher_parts[rank, :count] for rank in range(2)]
+            for rank in range(2):
+                self.read(rank, source, parts[rank], (stride * batch_slot + source_row) * TP_VOCAB * 2)
+            torch.cat(parts, dim=-1, out=teacher)
+            if self.teacher_temperature != 1 and not self.device_teacher_scaling:
+                # 保留原 FP32 缩放/BF16 舍入，并放回已登记的上传缓冲。
+                teacher.copy_(self.training_teacher(teacher))
+        self.upload("teacher", teacher, offset * 2 * TP_VOCAB * teacher.element_size())
+        if self.device_teacher_scaling:
+            from pypto.runtime.task_interface import DataType
+            # 只缩放刚上传的私有行，旧反馈和 target logits 不变。
+            # 非有限值仍由训练 loss/梯度检查在 Adam 和发布前拒绝。
+            view = self.inputs["teacher"].buffer.tensor((count, 2 * TP_VOCAB), DataType.BFLOAT16,
+                byte_offset=offset * 2 * TP_VOCAB * teacher.element_size())
+            self.worker.run(self.teacher_scale_programs[count], view, view, view, config=self.config)
 
     def training_teacher(self, logits):
         # Only the learner's targets change. Verification continues to use the
