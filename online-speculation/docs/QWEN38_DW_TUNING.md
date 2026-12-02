@@ -123,3 +123,13 @@ K4 三候选在本轮两种并发下最快，比 AR 高 46.81%／44.21%，吞吐
 | 再加 rank 1 Z 跨卡发布 | 17.22 | 124.81 |
 
 状态直读首次调用 3.16 s，跨卡 Z 首次调用 3.13 s。表中独立列出预热后的服务吞吐，启动成本保存在原始统计。固定 head 对照为 28.59 tok/s。[分阶段数据](validation/pypto-qwen38/tp2-round6-20261201/prewarmed-publication.json)
+
+在同一对卡、同一进程加入 QKV 和输出投影直传后，三个方案重新从相同 step160 head 与 Adam 初始状态各运行 20 次更新。各方案生成 token、接受／拒绝计数、非耗时更新统计，以及两 rank 的 QKV、Z 与输出投影六组完整 bank 哈希一致。
+
+| 已预热的路径 | 吞吐 tok/s | 平均发布 ms |
+| --- | ---: | ---: |
+| rank 0 Z 本地发布 | 18.01 | 100.90 |
+| 再加 GDN 状态直读和 rank 1 Z 跨卡发布 | 18.65 | 86.91 |
+| 再加 rank 1 QKV 和输出投影跨卡发布 | 19.66 | 58.55 |
+
+同进程的 AR 为 20.02 tok/s，固定 head 为 27.93 tok/s。四个通信域各自第一次使用约 3.1 s，合计约 12.5 s，计在初始化栏。样本包含 160 个输出 token、单／双请求、greedy 与 temperature=1；不采用该短流评估长周期学习增益。[跨卡服务数据](validation/pypto-qwen38/tp2-round6-20261201/peer-matrices-online.json)
