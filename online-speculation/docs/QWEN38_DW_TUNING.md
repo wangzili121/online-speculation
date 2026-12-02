@@ -197,3 +197,11 @@ K8 七候选在同卡的约 4.5 受控回放中达到单／双请求 55.44／95.
 ## 起草 TP 归约与 RMSNorm 融合台架
 
 111 卡 4/5，输入 16×5120，128 个互相依赖的通信 epoch。七种单／双请求有效行布局的 BF16 输出逐位一致，填充输出和信用信号全部归零。配对的六／八个有效行及满 16 行覆盖中，融合每 128 个 epoch 节省 1.27–1.33 ms。台架计时包含一次 host dispatch，整网对照和真实 draft logits 校验单独执行。[形状、精度和全部计时](validation/pypto-qwen38/tp2-round6-20261201/draft-reduction-rms.json)
+
+逐行归约已合入 fork `e0e0a7f`。部署版 K32/31 候选在真实 BF16 27B、512 上下文、三条 GSM8K 上通过单／双请求验证。长前缀回放均为 8 个请求轮、180 个接受 token，分别执行 26／20 次验证，输出和旧版计数一致。temperature=1 和混合批仍走四行，固定种子输出匹配旧版。K32 回放用于验证功能，可用完整同卡吞吐对照另外复验性能。[发布回归](validation/pypto-qwen38/tp2-round6-20261201/rowwise-k32-production.json)
+
+八行 GDN 递推与 RMS 门控融合候选在 61 卡 2/7 做同进程 A/B。真实 BF16 27B、K8 七候选、512 上下文、12 条 GSM8K 各生成 64 token，全部输出和接受／拒绝计数一致。旧 head 单／双请求收益 +0.55%／−0.31%，约 4.5 回放为 +2.45%／−0.68%。当前部署保留已验证的逐行归约方案。[GDN 实测](validation/pypto-qwen38/tp2-round6-20261201/wide-gdn-gate-serving.json)
+
+## 最后一层 Attention Q/O 权重传输
+
+111 卡 4/5，BF16 rank 1 的 Q/O 分片分别为 6144×5120 和 5120×3072，共 90 MiB。两批权重、10 次预热后交错采样。独立测试把目标先填 NaN，再核对两份 BF16 分片逐位一致。主机往返中位数 21.81 ms，一次跨卡传输为 5.87 ms，降低 73.1%。独立通信窗口首次运行 3.80 s，服务候选使用 last-4 原有 90 MiB 窗口，整网复验另行记录。[传输原始数据](validation/pypto-qwen38/tp2-round6-20261201/full-attention-qo-transfer.json)
