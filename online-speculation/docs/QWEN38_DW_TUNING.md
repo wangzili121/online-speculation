@@ -655,3 +655,9 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 111 卡 7 的 M16 gate/up + SwiGLU 进一步实测 N64/128、K128/256/512、二级／三级软件流水和 64/68 个逻辑块。每候选四组权重、64 层、12 次交错。实际通过精度的最快仍是原配置 5.64 ms，最接近的变体 5.73／5.77 ms。N128/K512 的双缓冲变体编译 557,056 字节，超出 A2 的 524,288 字节矩阵缓冲限制。更大的节省取决于减少权重读取或在其他阶段复用已读数据。[tile 矩阵](validation/pypto-qwen38/tp2-round6-20261201/draft-ffn-panel-pipeline-ab.json)
 
 真实 peer 发布下，last-4 将 Adam、BF16 执行权重生成、候选检查融合后，单／双平均训练步骤 136.46→124.73／136.49→127.04 ms，整体服务吞吐 20.28→20.52／21.59→21.79 tok/s。5／11 次更新、2／5 次发布及两 rank 最终权重和生成完全一致。last-1 相同策略的双请求吞吐 24.10→23.06 tok/s，因此发布候选只给 last-4 使用。113 项 CPU 回归通过，移除中间实验模式后正在用真实 peer 发布复验。[last-4](validation/pypto-qwen38/tp2-round6-20261201/adam-render-peer-last4-ab.json) · [last-1](validation/pypto-qwen38/tp2-round6-20261201/adam-render-peer-last1-ab.json)
+
+last-4 Adam 融合的部署入口在 167 卡 0/1 双 A2 复验通过。512 上下文，K8 三候选，313-token 输入，同形状预热后单／双实跑 5／11 次训练与 2／5 次发布。输出、采样 RNG、每步损失和非计时训练统计、两个 rank 的最终 BF16 分片哈希均与先前逐位版一致。单次部署 smoke 吞吐分别为 21.19／20.82 tok/s。上段同进程原版对照用于估计改动收益。[部署回归](validation/pypto-qwen38/tp2-round6-20261201/adam-render-last4-production.json)
+
+八行 GDN 卷积＋Q/K 归一化的整网同卡结果已回收。61 卡 3/5，真实 27B、固定全层 head、512 上下文、K8 七候选，真实 head B1/B2 为 35.73→35.56／61.82→60.19 tok/s，约 4.5 接受回放 56.55→58.07／99.77→100.61 tok/s。全部输出逐 token 匹配，真实请求未见增益，保持默认路径。8K 双请求另外确认四行、八行和切回原 AR 投影及归约的四组在同一行分叉，不能通过只改投影或归约解决。[八行融合](validation/pypto-qwen38/tp2-round6-20261201/wide-verifier-conv-qk-serving-ab.json) · [8K 投影对照](validation/pypto-qwen38/tp2-round6-20261201/long-context-8k-projection-control.json)
+
+167 的 K8 五候选、约 4.5 接受回放按目标调用折算，单／双起草约 43.96／46.26 ms，验证约 49.18／57.67 ms，独立回滚约 0.54／1.03 ms。追回同场 MTP3 需要约 8.30／6.12 ms 每次验证。61 独立 trace 的双向 Attention 只有约 0.45／1.11 ms，投影、FFN 和 TP 通信才是主要起草窗口。两个节点、两组数据分别用于观测相对差值与定位设备计算。

@@ -1,0 +1,8324 @@
+{
+  "complete": true,
+  "context": 8192,
+  "input_length": 8015,
+  "prompt_sha256": [
+    "01e9f0fe2d286b69f47ea02c0c7e0c22862ee62d8579a9d24d8d5f359dff2947",
+    "26dc4dfa0186a4988afc48791b1c95aad563cacdf0eeda8e41287e45f6794f80"
+  ],
+  "index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "cards": "2,4",
+  "arms": {
+    "AR": {
+      "concurrency": 2,
+      "seconds": 18.117708075,
+      "tok_s": 5.298683453922469,
+      "outputs": [
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          310,
+          7995,
+          279,
+          2984,
+          314,
+          1754,
+          1534,
+          3799,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663
+        ],
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          2984,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663,
+          411,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          13,
+          198
+        ]
+      ],
+      "stats": {
+        "proposed": 0,
+        "accepted": 0,
+        "rejected_rounds": 0,
+        "draft_ns": 0,
+        "verify_ns": 17952352116,
+        "rounds": 0,
+        "verify_calls": 0,
+        "restore_ns": 0
+      },
+      "target_rows": []
+    },
+    "actual-q4-projection-0": {
+      "concurrency": 2,
+      "seconds": 21.083258773,
+      "tok_s": 4.553375786618962,
+      "outputs": [
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          310,
+          7995,
+          279,
+          2984,
+          314,
+          1754,
+          1534,
+          3799,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663
+        ],
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663,
+          411,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          13,
+          198
+        ]
+      ],
+      "stats": {
+        "proposed": 392,
+        "accepted": 42,
+        "rejected_rounds": 19,
+        "draft_ns": 4296640860,
+        "verify_ns": 16603170349,
+        "rounds": 20,
+        "verify_calls": 26,
+        "restore_ns": 27186759
+      },
+      "target_rows": [
+        {
+          "request": 1,
+          "output_index": 2,
+          "token": 369,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.375,
+          "top2_ar": [
+            [
+              279,
+              30.625
+            ],
+            [
+              264,
+              19.25
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              30.25
+            ],
+            [
+              264,
+              19.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 3,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.375,
+          "top2_ar": [
+            [
+              2923,
+              35.25
+            ],
+            [
+              19214,
+              20.25
+            ]
+          ],
+          "top2": [
+            [
+              2923,
+              35.0
+            ],
+            [
+              19214,
+              20.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 4,
+          "token": 2923,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              13909,
+              29.625
+            ],
+            [
+              54087,
+              18.625
+            ]
+          ],
+          "top2": [
+            [
+              13909,
+              29.375
+            ],
+            [
+              54087,
+              18.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 5,
+          "token": 13909,
+          "matching_ar_input": true,
+          "positions": [
+            8019
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.15625,
+          "top2_ar": [
+            [
+              28253,
+              26.0
+            ],
+            [
+              12,
+              16.375
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              26.125
+            ],
+            [
+              12,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 6,
+          "token": 13909,
+          "matching_ar_input": false,
+          "positions": [
+            8019
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 15.21875,
+          "top2_ar": [
+            [
+              6093,
+              26.75
+            ],
+            [
+              21261,
+              26.25
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              22.75
+            ],
+            [
+              21261,
+              22.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 13909,
+          "matching_ar_input": false,
+          "positions": [
+            8019
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 19.337890625,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              19.75
+            ],
+            [
+              13909,
+              17.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 28253,
+          "matching_ar_input": false,
+          "positions": [
+            8019
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 19.671875,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              21261,
+              19.875
+            ],
+            [
+              6093,
+              19.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 6,
+          "token": 28253,
+          "matching_ar_input": true,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              6093,
+              26.75
+            ],
+            [
+              21261,
+              26.25
+            ]
+          ],
+          "top2": [
+            [
+              6093,
+              26.5
+            ],
+            [
+              21261,
+              26.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 21261,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 9.5546875,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              310,
+              27.875
+            ],
+            [
+              25,
+              21.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 310,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 26.21875,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              7995,
+              30.25
+            ],
+            [
+              1423,
+              27.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 7995,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 26.9453125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              28.375
+            ],
+            [
+              2984,
+              16.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 6093,
+          "matching_ar_input": true,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.140625,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 310,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 22.59375,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              7995,
+              26.625
+            ],
+            [
+              279,
+              26.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 7995,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 26.4453125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              27.875
+            ],
+            [
+              1204,
+              16.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 32.71875,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              2984,
+              31.625
+            ],
+            [
+              1534,
+              23.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.09375,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 271,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.1953125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 29.58203125,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              25.5
+            ],
+            [
+              8,
+              11.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 15.59375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              20.125
+            ],
+            [
+              220,
+              16.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 332,
+          "matching_ar_input": true,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              8046,
+              30.125
+            ],
+            [
+              16,
+              25.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 17.375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              22.875
+            ],
+            [
+              28924,
+              12.8125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 13,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 28.3828125,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              60783,
+              21.375
+            ],
+            [
+              28924,
+              21.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 60783,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 17.53125,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              24.0
+            ],
+            [
+              1083,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 8046,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.1484375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 220,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.15625,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 25,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 19.625,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              28924,
+              19.75
+            ],
+            [
+              60783,
+              18.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 60783,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 23.177734375,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              23.25
+            ],
+            [
+              1083,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 16,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.21875,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              60783,
+              23.25
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 60783,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 16,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.0
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 2702,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              43089,
+              22.625
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 18,
+          "token": 43089,
+          "matching_ar_input": false,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 15.53125,
+          "top2_ar": [
+            [
+              1083,
+              26.0
+            ],
+            [
+              314,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              1083,
+              27.375
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 19,
+          "token": 1083,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 2.5625,
+          "top2_ar": [
+            [
+              220,
+              26.125
+            ],
+            [
+              279,
+              22.375
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              25.875
+            ],
+            [
+              279,
+              21.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 20,
+          "token": 220,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 1.638671875,
+          "top2_ar": [
+            [
+              19,
+              26.5
+            ],
+            [
+              16,
+              15.5
+            ]
+          ],
+          "top2": [
+            [
+              19,
+              26.375
+            ],
+            [
+              16,
+              15.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 21,
+          "token": 19,
+          "matching_ar_input": true,
+          "positions": [
+            8035
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 2.5625,
+          "top2_ar": [
+            [
+              5951,
+              29.0
+            ],
+            [
+              5306,
+              18.625
+            ]
+          ],
+          "top2": [
+            [
+              5951,
+              30.0
+            ],
+            [
+              5306,
+              18.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 22,
+          "token": 19,
+          "matching_ar_input": false,
+          "positions": [
+            8035
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 13.375,
+          "top2_ar": [
+            [
+              5306,
+              27.75
+            ],
+            [
+              3349,
+              17.375
+            ]
+          ],
+          "top2": [
+            [
+              5951,
+              20.0
+            ],
+            [
+              5306,
+              14.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 23,
+          "token": 5306,
+          "matching_ar_input": true,
+          "positions": [
+            8035
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 13.75,
+          "top2_ar": [
+            [
+              159029,
+              28.125
+            ],
+            [
+              332,
+              18.25
+            ]
+          ],
+          "top2": [
+            [
+              159029,
+              22.25
+            ],
+            [
+              332,
+              19.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 24,
+          "token": 198,
+          "matching_ar_input": false,
+          "positions": [
+            8035
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 18.53125,
+          "top2_ar": [
+            [
+              198,
+              24.375
+            ],
+            [
+              271,
+              13.9375
+            ]
+          ],
+          "top2": [
+            [
+              44,
+              18.75
+            ],
+            [
+              5170,
+              18.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 22,
+          "token": 5951,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 4.203125,
+          "top2_ar": [
+            [
+              5306,
+              27.75
+            ],
+            [
+              3349,
+              17.375
+            ]
+          ],
+          "top2": [
+            [
+              5306,
+              28.25
+            ],
+            [
+              3349,
+              17.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 23,
+          "token": 5306,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 1.53125,
+          "top2_ar": [
+            [
+              159029,
+              28.125
+            ],
+            [
+              332,
+              18.25
+            ]
+          ],
+          "top2": [
+            [
+              159029,
+              28.375
+            ],
+            [
+              332,
+              17.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 24,
+          "token": 159029,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 1.40625,
+          "top2_ar": [
+            [
+              198,
+              24.375
+            ],
+            [
+              271,
+              13.9375
+            ]
+          ],
+          "top2": [
+            [
+              198,
+              24.75
+            ],
+            [
+              271,
+              14.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 25,
+          "token": 198,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 1.96875,
+          "top2_ar": [
+            [
+              44,
+              28.0
+            ],
+            [
+              7354,
+              21.5
+            ]
+          ],
+          "top2": [
+            [
+              44,
+              27.5
+            ],
+            [
+              7354,
+              23.125
+            ]
+          ],
+          "equal": false
+        }
+      ],
+      "first_token_diff": [
+        null,
+        17
+      ]
+    },
+    "actual-q8-projection-0": {
+      "concurrency": 2,
+      "seconds": 17.796872212,
+      "tok_s": 5.3942062884100235,
+      "outputs": [
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          310,
+          7995,
+          279,
+          2984,
+          314,
+          1754,
+          1534,
+          3799,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663
+        ],
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663,
+          411,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          13,
+          198
+        ]
+      ],
+      "stats": {
+        "proposed": 392,
+        "accepted": 42,
+        "rejected_rounds": 19,
+        "draft_ns": 1184379877,
+        "verify_ns": 16439884234,
+        "rounds": 20,
+        "verify_calls": 20,
+        "restore_ns": 34111890
+      },
+      "target_rows": [
+        {
+          "request": 1,
+          "output_index": 2,
+          "token": 369,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.375,
+          "top2_ar": [
+            [
+              279,
+              30.625
+            ],
+            [
+              264,
+              19.25
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              30.25
+            ],
+            [
+              264,
+              19.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 3,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.375,
+          "top2_ar": [
+            [
+              2923,
+              35.25
+            ],
+            [
+              19214,
+              20.25
+            ]
+          ],
+          "top2": [
+            [
+              2923,
+              35.0
+            ],
+            [
+              19214,
+              20.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 4,
+          "token": 2923,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              13909,
+              29.625
+            ],
+            [
+              54087,
+              18.625
+            ]
+          ],
+          "top2": [
+            [
+              13909,
+              29.375
+            ],
+            [
+              54087,
+              18.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 5,
+          "token": 13909,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.15625,
+          "top2_ar": [
+            [
+              28253,
+              26.0
+            ],
+            [
+              12,
+              16.375
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              26.125
+            ],
+            [
+              12,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 6,
+          "token": 13909,
+          "matching_ar_input": false,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 15.21875,
+          "top2_ar": [
+            [
+              6093,
+              26.75
+            ],
+            [
+              21261,
+              26.25
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              22.75
+            ],
+            [
+              21261,
+              22.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 13909,
+          "matching_ar_input": false,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 19.337890625,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              19.75
+            ],
+            [
+              13909,
+              17.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 28253,
+          "matching_ar_input": false,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 19.671875,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              21261,
+              19.875
+            ],
+            [
+              6093,
+              19.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 6,
+          "token": 28253,
+          "matching_ar_input": true,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              6093,
+              26.75
+            ],
+            [
+              21261,
+              26.25
+            ]
+          ],
+          "top2": [
+            [
+              6093,
+              26.5
+            ],
+            [
+              21261,
+              26.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 21261,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 9.5546875,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              310,
+              27.875
+            ],
+            [
+              25,
+              21.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 310,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 26.21875,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              7995,
+              30.25
+            ],
+            [
+              1423,
+              27.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 7995,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 26.9453125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              28.375
+            ],
+            [
+              2984,
+              16.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 32.421875,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              2984,
+              31.875
+            ],
+            [
+              1534,
+              24.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 19.34375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              2984,
+              21.625
+            ],
+            [
+              1534,
+              17.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 2984,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 20.46875,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              314,
+              21.25
+            ],
+            [
+              1754,
+              12.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 16,
+          "matching_ar_input": true,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.4375,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              314,
+              18.5
+            ],
+            [
+              13,
+              17.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 6093,
+          "matching_ar_input": true,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.140625,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 310,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 22.59375,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              7995,
+              26.625
+            ],
+            [
+              279,
+              26.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 7995,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 26.4453125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              27.875
+            ],
+            [
+              1204,
+              16.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 32.71875,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              2984,
+              31.625
+            ],
+            [
+              1534,
+              23.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 2984,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 17.0625,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              314,
+              25.125
+            ],
+            [
+              1754,
+              13.4375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 314,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 28.8125,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              1754,
+              28.0
+            ],
+            [
+              279,
+              22.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 314,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 16.5625,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              1754,
+              22.0
+            ],
+            [
+              279,
+              19.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 18.0625,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              271,
+              20.0
+            ],
+            [
+              1754,
+              17.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.09375,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 271,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.1953125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 29.58203125,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              25.5
+            ],
+            [
+              8,
+              11.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 15.59375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              20.125
+            ],
+            [
+              220,
+              16.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 18.625,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              19.875
+            ],
+            [
+              16,
+              17.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 16,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.234375,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              18.875
+            ],
+            [
+              13,
+              18.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 22.296875,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              20.25
+            ],
+            [
+              13,
+              17.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 16.4375,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              20.0
+            ],
+            [
+              13,
+              17.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 332,
+          "matching_ar_input": true,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              8046,
+              30.125
+            ],
+            [
+              16,
+              25.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 17.375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              22.875
+            ],
+            [
+              28924,
+              12.8125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 13,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 28.3828125,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              60783,
+              21.375
+            ],
+            [
+              28924,
+              21.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 60783,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 17.53125,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              24.0
+            ],
+            [
+              1083,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 25.0234375,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              21.5
+            ],
+            [
+              43089,
+              20.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 220,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 20.4375,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              24.0
+            ],
+            [
+              19,
+              19.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 16,
+          "token": 15,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 20.875,
+          "top2_ar": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.0
+            ]
+          ],
+          "top2": [
+            [
+              15,
+              19.0
+            ],
+            [
+              2795,
+              16.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 15,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 14.875,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              9666,
+              19.625
+            ],
+            [
+              2795,
+              18.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 8046,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.1484375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 220,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.15625,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 25,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 19.625,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              28924,
+              19.75
+            ],
+            [
+              60783,
+              18.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 60783,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 23.177734375,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              23.25
+            ],
+            [
+              1083,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 16.4375,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              21.875
+            ],
+            [
+              43089,
+              20.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 16,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 7.9296875,
+          "top2_ar": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.0
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              19.0
+            ],
+            [
+              43089,
+              16.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 1083,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 15.140625,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              19.875
+            ],
+            [
+              279,
+              17.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 18,
+          "token": 220,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 18.375,
+          "top2_ar": [
+            [
+              1083,
+              26.0
+            ],
+            [
+              314,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              19,
+              19.0
+            ],
+            [
+              5951,
+              14.3125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 16,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.21875,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              60783,
+              23.25
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 60783,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 16,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.0
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.34375,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              20.875
+            ],
+            [
+              43089,
+              18.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 18,
+          "token": 2984,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 8.3203125,
+          "top2_ar": [
+            [
+              1083,
+              26.0
+            ],
+            [
+              314,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              314,
+              22.5
+            ],
+            [
+              1083,
+              20.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 19,
+          "token": 314,
+          "matching_ar_input": false,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 12.5625,
+          "top2_ar": [
+            [
+              220,
+              26.125
+            ],
+            [
+              279,
+              22.375
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              19.5
+            ],
+            [
+              43089,
+              16.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 20,
+          "token": 198,
+          "matching_ar_input": false,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 14.673828125,
+          "top2_ar": [
+            [
+              19,
+              26.5
+            ],
+            [
+              16,
+              15.5
+            ]
+          ],
+          "top2": [
+            [
+              1719,
+              15.6875
+            ],
+            [
+              279,
+              15.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 2702,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              43089,
+              22.625
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 18,
+          "token": 43089,
+          "matching_ar_input": false,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 15.53125,
+          "top2_ar": [
+            [
+              1083,
+              26.0
+            ],
+            [
+              314,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              1083,
+              27.375
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 19,
+          "token": 1083,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 2.5625,
+          "top2_ar": [
+            [
+              220,
+              26.125
+            ],
+            [
+              279,
+              22.375
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              25.875
+            ],
+            [
+              279,
+              21.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 20,
+          "token": 220,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 1.638671875,
+          "top2_ar": [
+            [
+              19,
+              26.5
+            ],
+            [
+              16,
+              15.5
+            ]
+          ],
+          "top2": [
+            [
+              19,
+              26.375
+            ],
+            [
+              16,
+              15.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 21,
+          "token": 19,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 2.5625,
+          "top2_ar": [
+            [
+              5951,
+              29.0
+            ],
+            [
+              5306,
+              18.625
+            ]
+          ],
+          "top2": [
+            [
+              5951,
+              30.0
+            ],
+            [
+              5306,
+              18.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 22,
+          "token": 19,
+          "matching_ar_input": false,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.375,
+          "top2_ar": [
+            [
+              5306,
+              27.75
+            ],
+            [
+              3349,
+              17.375
+            ]
+          ],
+          "top2": [
+            [
+              5951,
+              20.0
+            ],
+            [
+              5306,
+              14.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 23,
+          "token": 5306,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.75,
+          "top2_ar": [
+            [
+              159029,
+              28.125
+            ],
+            [
+              332,
+              18.25
+            ]
+          ],
+          "top2": [
+            [
+              159029,
+              22.25
+            ],
+            [
+              332,
+              19.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 24,
+          "token": 198,
+          "matching_ar_input": false,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 18.53125,
+          "top2_ar": [
+            [
+              198,
+              24.375
+            ],
+            [
+              271,
+              13.9375
+            ]
+          ],
+          "top2": [
+            [
+              44,
+              18.75
+            ],
+            [
+              5170,
+              18.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 22,
+          "token": 5951,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 4.203125,
+          "top2_ar": [
+            [
+              5306,
+              27.75
+            ],
+            [
+              3349,
+              17.375
+            ]
+          ],
+          "top2": [
+            [
+              5306,
+              28.25
+            ],
+            [
+              3349,
+              17.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 23,
+          "token": 5306,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 1.53125,
+          "top2_ar": [
+            [
+              159029,
+              28.125
+            ],
+            [
+              332,
+              18.25
+            ]
+          ],
+          "top2": [
+            [
+              159029,
+              28.375
+            ],
+            [
+              332,
+              17.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 24,
+          "token": 159029,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 1.40625,
+          "top2_ar": [
+            [
+              198,
+              24.375
+            ],
+            [
+              271,
+              13.9375
+            ]
+          ],
+          "top2": [
+            [
+              198,
+              24.75
+            ],
+            [
+              271,
+              14.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 25,
+          "token": 198,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 1.96875,
+          "top2_ar": [
+            [
+              44,
+              28.0
+            ],
+            [
+              7354,
+              21.5
+            ]
+          ],
+          "top2": [
+            [
+              44,
+              27.5
+            ],
+            [
+              7354,
+              23.125
+            ]
+          ],
+          "equal": false
+        }
+      ],
+      "first_token_diff": [
+        null,
+        17
+      ]
+    },
+    "actual-q4-projection-6": {
+      "concurrency": 2,
+      "seconds": 17.861649307,
+      "tok_s": 5.374643648522284,
+      "outputs": [
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          310,
+          7995,
+          279,
+          2984,
+          314,
+          1754,
+          1534,
+          3799,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663
+        ],
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663,
+          411,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          13,
+          198
+        ]
+      ],
+      "stats": {
+        "proposed": 392,
+        "accepted": 42,
+        "rejected_rounds": 19,
+        "draft_ns": 1181933409,
+        "verify_ns": 16498915232,
+        "rounds": 20,
+        "verify_calls": 26,
+        "restore_ns": 27317280
+      },
+      "target_rows": [
+        {
+          "request": 1,
+          "output_index": 2,
+          "token": 369,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.375,
+          "top2_ar": [
+            [
+              279,
+              30.625
+            ],
+            [
+              264,
+              19.25
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              30.25
+            ],
+            [
+              264,
+              19.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 3,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.375,
+          "top2_ar": [
+            [
+              2923,
+              35.25
+            ],
+            [
+              19214,
+              20.25
+            ]
+          ],
+          "top2": [
+            [
+              2923,
+              35.0
+            ],
+            [
+              19214,
+              20.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 4,
+          "token": 2923,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              13909,
+              29.625
+            ],
+            [
+              54087,
+              18.625
+            ]
+          ],
+          "top2": [
+            [
+              13909,
+              29.375
+            ],
+            [
+              54087,
+              18.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 5,
+          "token": 13909,
+          "matching_ar_input": true,
+          "positions": [
+            8019
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.15625,
+          "top2_ar": [
+            [
+              28253,
+              26.0
+            ],
+            [
+              12,
+              16.375
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              26.125
+            ],
+            [
+              12,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 6,
+          "token": 13909,
+          "matching_ar_input": false,
+          "positions": [
+            8019
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 15.21875,
+          "top2_ar": [
+            [
+              6093,
+              26.75
+            ],
+            [
+              21261,
+              26.25
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              22.75
+            ],
+            [
+              21261,
+              22.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 13909,
+          "matching_ar_input": false,
+          "positions": [
+            8019
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 19.337890625,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              19.75
+            ],
+            [
+              13909,
+              17.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 28253,
+          "matching_ar_input": false,
+          "positions": [
+            8019
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 19.671875,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              21261,
+              19.875
+            ],
+            [
+              6093,
+              19.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 6,
+          "token": 28253,
+          "matching_ar_input": true,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              6093,
+              26.75
+            ],
+            [
+              21261,
+              26.25
+            ]
+          ],
+          "top2": [
+            [
+              6093,
+              26.5
+            ],
+            [
+              21261,
+              26.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 21261,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 9.5546875,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              310,
+              27.875
+            ],
+            [
+              25,
+              21.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 310,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 26.21875,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              7995,
+              30.25
+            ],
+            [
+              1423,
+              27.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 7995,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 26.9453125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              28.375
+            ],
+            [
+              2984,
+              16.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 6093,
+          "matching_ar_input": true,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.140625,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 310,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 22.59375,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              7995,
+              26.625
+            ],
+            [
+              279,
+              26.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 7995,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 26.4453125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              27.875
+            ],
+            [
+              1204,
+              16.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 32.71875,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              2984,
+              31.625
+            ],
+            [
+              1534,
+              23.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.09375,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 271,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.1953125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 29.58203125,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              25.5
+            ],
+            [
+              8,
+              11.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 15.59375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              20.125
+            ],
+            [
+              220,
+              16.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 332,
+          "matching_ar_input": true,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              8046,
+              30.125
+            ],
+            [
+              16,
+              25.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 17.375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              22.875
+            ],
+            [
+              28924,
+              12.8125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 13,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 28.3828125,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              60783,
+              21.375
+            ],
+            [
+              28924,
+              21.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 60783,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 17.53125,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              24.0
+            ],
+            [
+              1083,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 8046,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.1484375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 220,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.15625,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 25,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 19.625,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              28924,
+              19.75
+            ],
+            [
+              60783,
+              18.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 60783,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 23.177734375,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              23.25
+            ],
+            [
+              1083,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 16,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.21875,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              60783,
+              23.25
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 60783,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 16,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.0
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 2702,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              43089,
+              22.625
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 18,
+          "token": 43089,
+          "matching_ar_input": false,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 15.53125,
+          "top2_ar": [
+            [
+              1083,
+              26.0
+            ],
+            [
+              314,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              1083,
+              27.375
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 19,
+          "token": 1083,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 2.5625,
+          "top2_ar": [
+            [
+              220,
+              26.125
+            ],
+            [
+              279,
+              22.375
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              25.875
+            ],
+            [
+              279,
+              21.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 20,
+          "token": 220,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 1.638671875,
+          "top2_ar": [
+            [
+              19,
+              26.5
+            ],
+            [
+              16,
+              15.5
+            ]
+          ],
+          "top2": [
+            [
+              19,
+              26.375
+            ],
+            [
+              16,
+              15.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 21,
+          "token": 19,
+          "matching_ar_input": true,
+          "positions": [
+            8035
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 2.5625,
+          "top2_ar": [
+            [
+              5951,
+              29.0
+            ],
+            [
+              5306,
+              18.625
+            ]
+          ],
+          "top2": [
+            [
+              5951,
+              30.0
+            ],
+            [
+              5306,
+              18.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 22,
+          "token": 19,
+          "matching_ar_input": false,
+          "positions": [
+            8035
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 13.375,
+          "top2_ar": [
+            [
+              5306,
+              27.75
+            ],
+            [
+              3349,
+              17.375
+            ]
+          ],
+          "top2": [
+            [
+              5951,
+              20.0
+            ],
+            [
+              5306,
+              14.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 23,
+          "token": 5306,
+          "matching_ar_input": true,
+          "positions": [
+            8035
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 13.75,
+          "top2_ar": [
+            [
+              159029,
+              28.125
+            ],
+            [
+              332,
+              18.25
+            ]
+          ],
+          "top2": [
+            [
+              159029,
+              22.25
+            ],
+            [
+              332,
+              19.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 24,
+          "token": 198,
+          "matching_ar_input": false,
+          "positions": [
+            8035
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 18.53125,
+          "top2_ar": [
+            [
+              198,
+              24.375
+            ],
+            [
+              271,
+              13.9375
+            ]
+          ],
+          "top2": [
+            [
+              44,
+              18.75
+            ],
+            [
+              5170,
+              18.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 22,
+          "token": 5951,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 4.203125,
+          "top2_ar": [
+            [
+              5306,
+              27.75
+            ],
+            [
+              3349,
+              17.375
+            ]
+          ],
+          "top2": [
+            [
+              5306,
+              28.25
+            ],
+            [
+              3349,
+              17.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 23,
+          "token": 5306,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 1.53125,
+          "top2_ar": [
+            [
+              159029,
+              28.125
+            ],
+            [
+              332,
+              18.25
+            ]
+          ],
+          "top2": [
+            [
+              159029,
+              28.375
+            ],
+            [
+              332,
+              17.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 24,
+          "token": 159029,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 1.40625,
+          "top2_ar": [
+            [
+              198,
+              24.375
+            ],
+            [
+              271,
+              13.9375
+            ]
+          ],
+          "top2": [
+            [
+              198,
+              24.75
+            ],
+            [
+              271,
+              14.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 25,
+          "token": 198,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            4
+          ],
+          "snapshot_mode": 1,
+          "max_abs": 1.96875,
+          "top2_ar": [
+            [
+              44,
+              28.0
+            ],
+            [
+              7354,
+              21.5
+            ]
+          ],
+          "top2": [
+            [
+              44,
+              27.5
+            ],
+            [
+              7354,
+              23.125
+            ]
+          ],
+          "equal": false
+        }
+      ],
+      "first_token_diff": [
+        null,
+        17
+      ]
+    },
+    "actual-q8-projection-6": {
+      "concurrency": 2,
+      "seconds": 17.723068514,
+      "tok_s": 5.416669236716352,
+      "outputs": [
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          310,
+          7995,
+          279,
+          2984,
+          314,
+          1754,
+          1534,
+          3799,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663
+        ],
+        [
+          8160,
+          369,
+          279,
+          2923,
+          13909,
+          28253,
+          6093,
+          25,
+          271,
+          332,
+          8046,
+          220,
+          16,
+          25,
+          60783,
+          279,
+          2702,
+          43089,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          159029,
+          198,
+          44,
+          6509,
+          8211,
+          440,
+          220,
+          16,
+          15,
+          15,
+          2795,
+          52413,
+          314,
+          43089,
+          13,
+          1216,
+          14663,
+          411,
+          1083,
+          220,
+          19,
+          5951,
+          5306,
+          13,
+          198
+        ]
+      ],
+      "stats": {
+        "proposed": 392,
+        "accepted": 42,
+        "rejected_rounds": 19,
+        "draft_ns": 1175460766,
+        "verify_ns": 16369475498,
+        "rounds": 20,
+        "verify_calls": 20,
+        "restore_ns": 29850666
+      },
+      "target_rows": [
+        {
+          "request": 1,
+          "output_index": 2,
+          "token": 369,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.375,
+          "top2_ar": [
+            [
+              279,
+              30.625
+            ],
+            [
+              264,
+              19.25
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              30.25
+            ],
+            [
+              264,
+              19.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 3,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.375,
+          "top2_ar": [
+            [
+              2923,
+              35.25
+            ],
+            [
+              19214,
+              20.25
+            ]
+          ],
+          "top2": [
+            [
+              2923,
+              35.0
+            ],
+            [
+              19214,
+              20.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 4,
+          "token": 2923,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              13909,
+              29.625
+            ],
+            [
+              54087,
+              18.625
+            ]
+          ],
+          "top2": [
+            [
+              13909,
+              29.375
+            ],
+            [
+              54087,
+              18.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 5,
+          "token": 13909,
+          "matching_ar_input": true,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.15625,
+          "top2_ar": [
+            [
+              28253,
+              26.0
+            ],
+            [
+              12,
+              16.375
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              26.125
+            ],
+            [
+              12,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 6,
+          "token": 13909,
+          "matching_ar_input": false,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 15.21875,
+          "top2_ar": [
+            [
+              6093,
+              26.75
+            ],
+            [
+              21261,
+              26.25
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              22.75
+            ],
+            [
+              21261,
+              22.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 13909,
+          "matching_ar_input": false,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 19.337890625,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              28253,
+              19.75
+            ],
+            [
+              13909,
+              17.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 28253,
+          "matching_ar_input": false,
+          "positions": [
+            8015
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 19.671875,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              21261,
+              19.875
+            ],
+            [
+              6093,
+              19.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 6,
+          "token": 28253,
+          "matching_ar_input": true,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              6093,
+              26.75
+            ],
+            [
+              21261,
+              26.25
+            ]
+          ],
+          "top2": [
+            [
+              6093,
+              26.5
+            ],
+            [
+              21261,
+              26.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 21261,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 9.5546875,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              310,
+              27.875
+            ],
+            [
+              25,
+              21.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 310,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 26.21875,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              7995,
+              30.25
+            ],
+            [
+              1423,
+              27.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 7995,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 26.9453125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              28.375
+            ],
+            [
+              2984,
+              16.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 32.421875,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              2984,
+              31.875
+            ],
+            [
+              1534,
+              24.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 19.34375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              2984,
+              21.625
+            ],
+            [
+              1534,
+              17.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 2984,
+          "matching_ar_input": false,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 20.46875,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              314,
+              21.25
+            ],
+            [
+              1754,
+              12.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 16,
+          "matching_ar_input": true,
+          "positions": [
+            8020
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.4375,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              314,
+              18.5
+            ],
+            [
+              13,
+              17.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 7,
+          "token": 6093,
+          "matching_ar_input": true,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.140625,
+          "top2_ar": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              25,
+              25.375
+            ],
+            [
+              310,
+              25.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 310,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 22.59375,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              7995,
+              26.625
+            ],
+            [
+              279,
+              26.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 7995,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 26.4453125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              27.875
+            ],
+            [
+              1204,
+              16.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 32.71875,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              2984,
+              31.625
+            ],
+            [
+              1534,
+              23.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 2984,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 17.0625,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              314,
+              25.125
+            ],
+            [
+              1754,
+              13.4375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 314,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 28.8125,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              1754,
+              28.0
+            ],
+            [
+              279,
+              22.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 314,
+          "matching_ar_input": false,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 16.5625,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              1754,
+              22.0
+            ],
+            [
+              279,
+              19.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8021
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 18.0625,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              271,
+              20.0
+            ],
+            [
+              1754,
+              17.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 8,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.09375,
+          "top2_ar": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "top2": [
+            [
+              271,
+              24.375
+            ],
+            [
+              198,
+              10.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 9,
+          "token": 271,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.1953125,
+          "top2_ar": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "top2": [
+            [
+              332,
+              25.875
+            ],
+            [
+              16,
+              24.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 29.58203125,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              25.5
+            ],
+            [
+              8,
+              11.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 15.59375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              20.125
+            ],
+            [
+              220,
+              16.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 18.625,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              19.875
+            ],
+            [
+              16,
+              17.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 16,
+          "matching_ar_input": true,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.234375,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              18.875
+            ],
+            [
+              13,
+              18.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 22.296875,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              20.25
+            ],
+            [
+              13,
+              17.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8022
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 16.4375,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              20.0
+            ],
+            [
+              13,
+              17.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 10,
+          "token": 332,
+          "matching_ar_input": true,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.25,
+          "top2_ar": [
+            [
+              8046,
+              30.25
+            ],
+            [
+              16,
+              26.0
+            ]
+          ],
+          "top2": [
+            [
+              8046,
+              30.125
+            ],
+            [
+              16,
+              25.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 16,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 17.375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              13,
+              22.875
+            ],
+            [
+              28924,
+              12.8125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 13,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 28.3828125,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              60783,
+              21.375
+            ],
+            [
+              28924,
+              21.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 60783,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 17.53125,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              24.0
+            ],
+            [
+              1083,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 25.0234375,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              21.5
+            ],
+            [
+              43089,
+              20.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 220,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 20.4375,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              24.0
+            ],
+            [
+              19,
+              19.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 16,
+          "token": 15,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 20.875,
+          "top2_ar": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.0
+            ]
+          ],
+          "top2": [
+            [
+              15,
+              19.0
+            ],
+            [
+              2795,
+              16.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 15,
+          "matching_ar_input": false,
+          "positions": [
+            8024
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 14.875,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              9666,
+              19.625
+            ],
+            [
+              2795,
+              18.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 11,
+          "token": 8046,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.1484375,
+          "top2_ar": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.5625
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              25.125
+            ],
+            [
+              357,
+              10.625
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 12,
+          "token": 220,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.15625,
+          "top2_ar": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "top2": [
+            [
+              16,
+              27.375
+            ],
+            [
+              17,
+              13.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 25,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 19.625,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              28924,
+              19.75
+            ],
+            [
+              60783,
+              18.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 60783,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 23.177734375,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              23.25
+            ],
+            [
+              1083,
+              16.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 16.4375,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              21.875
+            ],
+            [
+              43089,
+              20.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 16,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 7.9296875,
+          "top2_ar": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.0
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              19.0
+            ],
+            [
+              43089,
+              16.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 1083,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 15.140625,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              19.875
+            ],
+            [
+              279,
+              17.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 18,
+          "token": 220,
+          "matching_ar_input": false,
+          "positions": [
+            8025
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 18.375,
+          "top2_ar": [
+            [
+              1083,
+              26.0
+            ],
+            [
+              314,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              19,
+              19.0
+            ],
+            [
+              5951,
+              14.3125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 13,
+          "token": 16,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "top2": [
+            [
+              25,
+              25.5
+            ],
+            [
+              64700,
+              19.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 14,
+          "token": 25,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.21875,
+          "top2_ar": [
+            [
+              60783,
+              23.125
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "top2": [
+            [
+              60783,
+              23.25
+            ],
+            [
+              28924,
+              22.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 15,
+          "token": 60783,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              24.875
+            ],
+            [
+              220,
+              15.3125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 16,
+          "token": 279,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.0
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              22.5
+            ],
+            [
+              43089,
+              21.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 279,
+          "matching_ar_input": false,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.34375,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              2702,
+              20.875
+            ],
+            [
+              43089,
+              18.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 18,
+          "token": 2984,
+          "matching_ar_input": true,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 8.3203125,
+          "top2_ar": [
+            [
+              1083,
+              26.0
+            ],
+            [
+              314,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              314,
+              22.5
+            ],
+            [
+              1083,
+              20.0
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 19,
+          "token": 314,
+          "matching_ar_input": false,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 12.5625,
+          "top2_ar": [
+            [
+              220,
+              26.125
+            ],
+            [
+              279,
+              22.375
+            ]
+          ],
+          "top2": [
+            [
+              279,
+              19.5
+            ],
+            [
+              43089,
+              16.25
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 20,
+          "token": 198,
+          "matching_ar_input": false,
+          "positions": [
+            8027
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 14.673828125,
+          "top2_ar": [
+            [
+              19,
+              26.5
+            ],
+            [
+              16,
+              15.5
+            ]
+          ],
+          "top2": [
+            [
+              1719,
+              15.6875
+            ],
+            [
+              279,
+              15.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 17,
+          "token": 2702,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 0.125,
+          "top2_ar": [
+            [
+              43089,
+              22.5
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "top2": [
+            [
+              43089,
+              22.625
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 18,
+          "token": 43089,
+          "matching_ar_input": false,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 15.53125,
+          "top2_ar": [
+            [
+              1083,
+              26.0
+            ],
+            [
+              314,
+              25.0
+            ]
+          ],
+          "top2": [
+            [
+              1083,
+              27.375
+            ],
+            [
+              2984,
+              22.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 19,
+          "token": 1083,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 2.5625,
+          "top2_ar": [
+            [
+              220,
+              26.125
+            ],
+            [
+              279,
+              22.375
+            ]
+          ],
+          "top2": [
+            [
+              220,
+              25.875
+            ],
+            [
+              279,
+              21.75
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 20,
+          "token": 220,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 1.638671875,
+          "top2_ar": [
+            [
+              19,
+              26.5
+            ],
+            [
+              16,
+              15.5
+            ]
+          ],
+          "top2": [
+            [
+              19,
+              26.375
+            ],
+            [
+              16,
+              15.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 21,
+          "token": 19,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 2.5625,
+          "top2_ar": [
+            [
+              5951,
+              29.0
+            ],
+            [
+              5306,
+              18.625
+            ]
+          ],
+          "top2": [
+            [
+              5951,
+              30.0
+            ],
+            [
+              5306,
+              18.125
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 22,
+          "token": 19,
+          "matching_ar_input": false,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.375,
+          "top2_ar": [
+            [
+              5306,
+              27.75
+            ],
+            [
+              3349,
+              17.375
+            ]
+          ],
+          "top2": [
+            [
+              5951,
+              20.0
+            ],
+            [
+              5306,
+              14.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 23,
+          "token": 5306,
+          "matching_ar_input": true,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 13.75,
+          "top2_ar": [
+            [
+              159029,
+              28.125
+            ],
+            [
+              332,
+              18.25
+            ]
+          ],
+          "top2": [
+            [
+              159029,
+              22.25
+            ],
+            [
+              332,
+              19.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 24,
+          "token": 198,
+          "matching_ar_input": false,
+          "positions": [
+            8031
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 18.53125,
+          "top2_ar": [
+            [
+              198,
+              24.375
+            ],
+            [
+              271,
+              13.9375
+            ]
+          ],
+          "top2": [
+            [
+              44,
+              18.75
+            ],
+            [
+              5170,
+              18.375
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 22,
+          "token": 5951,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 4.203125,
+          "top2_ar": [
+            [
+              5306,
+              27.75
+            ],
+            [
+              3349,
+              17.375
+            ]
+          ],
+          "top2": [
+            [
+              5306,
+              28.25
+            ],
+            [
+              3349,
+              17.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 23,
+          "token": 5306,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 1.53125,
+          "top2_ar": [
+            [
+              159029,
+              28.125
+            ],
+            [
+              332,
+              18.25
+            ]
+          ],
+          "top2": [
+            [
+              159029,
+              28.375
+            ],
+            [
+              332,
+              17.875
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 24,
+          "token": 159029,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 1.40625,
+          "top2_ar": [
+            [
+              198,
+              24.375
+            ],
+            [
+              271,
+              13.9375
+            ]
+          ],
+          "top2": [
+            [
+              198,
+              24.75
+            ],
+            [
+              271,
+              14.5
+            ]
+          ],
+          "equal": false
+        },
+        {
+          "request": 1,
+          "output_index": 25,
+          "token": 198,
+          "matching_ar_input": true,
+          "positions": [
+            8036
+          ],
+          "counts": [
+            8
+          ],
+          "snapshot_mode": 2,
+          "max_abs": 1.96875,
+          "top2_ar": [
+            [
+              44,
+              28.0
+            ],
+            [
+              7354,
+              21.5
+            ]
+          ],
+          "top2": [
+            [
+              44,
+              27.5
+            ],
+            [
+              7354,
+              23.125
+            ]
+          ],
+          "equal": false
+        }
+      ],
+      "first_token_diff": [
+        null,
+        17
+      ]
+    }
+  },
+  "shutdown": true
+}
