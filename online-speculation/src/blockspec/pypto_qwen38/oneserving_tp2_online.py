@@ -127,6 +127,8 @@ def master_from_shards(layout, directory):
 
 
 class TP2Online:
+    teacher_verification_rows = 8
+
     def __init__(self, checkpoint, *, device, last_layers=4, learning_rate=1e-5, background=False,
                  replay_blocks=1, publish_every=1, gather_feedback=False, objective="tv", max_updates=None,
                  focus_weight=1, audit_replay=False, teacher_temperature=1.0, warmup_updates=0,
