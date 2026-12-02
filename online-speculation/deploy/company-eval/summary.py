@@ -54,6 +54,7 @@ def summarize(folder, domains, require_mtp=False):
                              updates=m["counters"].get("updates", len(report["updates"])) if key == "online_stream" else 0,
                              greedy_mismatches=len(p[key]["greedy_mismatches"]) if "greedy_mismatches" in p[key]
                              else (0 if key == "ar_stream" and not report["config"]["temperature"] else None),
+                             baseline_reused=key.removesuffix("_stream") in report.get("reused_baseline", {}).get("arms", ()),
                              head_version=p[key]["end_version"]))
         a, f, o = [p[key]["total"] for key in ("ar_holdout", "fixed_holdout", "frozen_holdout")]
         mtp_holdout = p["mtp_holdout"] if mtp else None

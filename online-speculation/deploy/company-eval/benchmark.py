@@ -28,6 +28,7 @@ def arguments():
     parser.add_argument("--output", type=Path, default=Path("/output"))
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--mtp", action="store_true", help="Include native greedy MTP3")
+    parser.add_argument("--baseline-report", type=Path, help="Reuse compatible native AR/MTP results")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
     parser.add_argument("--business", type=Path)
@@ -81,7 +82,8 @@ def init_report(args, tokenizer, head_mode, mask):
         image_id=os.environ.get("ORTHRUS_EVAL_IMAGE_ID"),
         source_pins=dict(qwen="de3a3358c6781cfeb79b748cfa03cae7188c673c",
                          learner="51774d35e4b408c50bc54acaf1bc5b1a9983a3d8"),
-        physical_devices=os.environ.get("ORTHRUS_EVAL_PHYSICAL_DEVICES"), phases={})
+        physical_devices=os.environ.get("ORTHRUS_EVAL_PHYSICAL_DEVICES"),
+        host=os.environ.get("ORTHRUS_EVAL_HOST"), phases={})
     for name in ("business", "exclude"):
         path = getattr(args, name)
         if path is not None:
@@ -92,6 +94,41 @@ def init_report(args, tokenizer, head_mode, mask):
     atomic_json(args.output / "workload.json", workload)
     atomic_json(args.output / "report.json", report)
     return report, workload
+
+
+def reuse_baselines(path, report, workload, names):
+    source = json.loads(path.read_text())
+    for key in ("tp", "model_hashes", "dataset_hashes", "physical_devices", "packages"):
+        if source[key] != report[key]:
+            raise ValueError(f"Baseline identity differs: {key}")
+    if source.get("host") and source["host"] != report["host"]:
+        raise ValueError("Baseline was measured on a different host")
+    if source["source_pins"]["qwen"] != report["source_pins"]["qwen"]:
+        raise ValueError("Baseline Qwen serving revision differs")
+    for key in ("domain", "context", "max_tokens", "concurrency", "temperature", "top_k"):
+        if source["config"][key] != report["config"][key]:
+            raise ValueError(f"Baseline generation setting differs: {key}")
+    if json.loads(path.with_name("workload.json").read_text()) != workload:
+        raise ValueError("Baseline tokenized requests or order differ")
+    phases = {}
+    for name in names:
+        if source["arm_settings"].get(name) != report["arm_settings"][name]:
+            raise ValueError(f"Baseline settings differ: {name}")
+        if source["shutdown"].get(name) is not True:
+            raise ValueError(f"Baseline did not finish: {name}")
+        for split in ("stream", "holdout"):
+            phase = source["phases"][f"{name}_{split}"]
+            ids = [[req["id"] for req in batch["requests"]] for batch in phase["batches"]]
+            expected = [[req["id"] for req in batch] for batch in workload[split]]
+            if ids != expected or phase["total"]["output_tok_s"] <= 0:
+                raise ValueError(f"Baseline observations do not cover the workload: {name}_{split}")
+            phases[f"{name}_{split}"] = phase
+    if "mtp" in names and not phases["mtp_stream"]["total"]["counters"]["proposed"]:
+        raise ValueError("Baseline MTP3 did not propose any candidates")
+    report["phases"].update(phases)
+    report["shutdown"].update(dict.fromkeys(names, True))
+    report["reused_baseline"] = dict(arms=list(names), report_sha256=digest(path),
+                                     image_id=source.get("image_id"), host=source.get("host"))
 
 
 def metrics(batches):
@@ -335,6 +372,12 @@ def main():
                                         candidates=config.speculative_tokens)
                               for name, config in arms}
     report["shutdown"] = {}
+    if args.baseline_report:
+        native = [name for name, _ in arms if name != "fixed"]
+        reuse_baselines(args.baseline_report, report, workload, native)
+        arms = [(name, config) for name, config in arms if name == "fixed"]
+        save()
+        print("Reusing paired native baselines:", ", ".join(native), flush=True)
     for name, config in arms:
         engine = InferenceEngine(config)
         try:

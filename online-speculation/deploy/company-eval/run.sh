@@ -20,7 +20,7 @@ usage() {
   cat <<'EOF'
 Usage: run.sh {gsm8k|overnight|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
-overnight    Compare five GSM8K draft widths/candidate caps sequentially on the same TP2 pair
+overnight    Compare K8/7, K4/3 and K6/5 on the same TP2 pair with shared native baselines
 all          Prepare from public sources, run smoke, then all datasets
 prepare      Pull the public CANN image, build pinned PyPTO and evaluation images, download data and BF16 model
 sources      Fetch and verify the two GitHub source revisions used in the image
@@ -31,7 +31,7 @@ check-head   Check all Goal Plus ranks and pinned training-base hashes without l
 convert      Convert HEAD_PT (.pt or a complete Goal Plus rank directory) into native TP2
 Run: NPU_DEVICES=4,5, HEAD_PT or HEAD_ROOT can override the default draft
 Storage: STORAGE_ROOT (default: /workspace/models/wangzili), MODEL_ROOT, HEAD_PT, WORK_ROOT, RUN_DIR, DATA_ROOT
-Optional: HEAD_META, DATASETS='bird cfbench gsm8k spoc', SAVE_IMAGE, EVAL_IMAGE_TAR
+Optional: BASELINE_REPORT, HEAD_META, DATASETS='bird cfbench gsm8k spoc', SAVE_IMAGE, EVAL_IMAGE_TAR
 Reuse: SKIP_RUNTIME_BUILD=1 for an existing runtime image, SKIP_MODEL_DOWNLOAD=1 for a complete base directory
 Model download: MODEL_SOURCE=modelscope|huggingface (default: modelscope), MODEL_DOWNLOAD_WORKERS=4
 Source overrides: QWEN_URL, LEARNER_URL
@@ -205,6 +205,7 @@ run() {
   local -a opt extra
   opt=(--rm --pull=never "--network=${DOCKER_NETWORK:-host}" --shm-size=32g
        -e "ORTHRUS_EVAL_PHYSICAL_DEVICES=$NPU_DEVICES" -e "ORTHRUS_EVAL_IMAGE_ID=$image_id"
+       -e "ORTHRUS_EVAL_HOST=$(hostname)"
        -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}"
        -e ASCEND_PROCESS_LOG_PATH=/output/ascend-log
        -e ASCEND_RT_VISIBLE_DEVICES=0,1 -e PYPTO_CACHE=1 -e PYPTO_CACHE_DIR=/jit
@@ -213,6 +214,13 @@ run() {
        -v "$(cd "$data" && pwd):/data:ro" -v "$(cd "$out" && pwd):/output"
        -v "$state/jit:/jit")
   extra=()
+  if [[ -n "${BASELINE_REPORT:-}" ]]; then
+    local baseline_file baseline_workload
+    baseline_file="$(file_path "$BASELINE_REPORT")"
+    baseline_workload="$(file_path "$(dirname "$baseline_file")/workload.json")"
+    opt+=(-v "$baseline_file:/baseline/report.json:ro" -v "$baseline_workload:/baseline/workload.json:ro")
+    extra+=(--baseline-report /baseline/report.json)
+  fi
   if [[ -n "${BUSINESS_JSONL:-}" ]]; then
     [[ -f "$BUSINESS_JSONL" ]] || return 2
     opt+=(-v "$(cd "$(dirname "$BUSINESS_JSONL")" && pwd)/$(basename "$BUSINESS_JSONL"):/business.jsonl:ro")
@@ -274,7 +282,8 @@ PY
 
 overnight() {
   : "${NPU_DEVICES:?Set NPU_DEVICES to two assigned physical card IDs, e.g. 4,5}"
-  local base case width candidates result code failures=0
+  local base case width candidates result code baseline="${BASELINE_REPORT:-}" failures=0
+  if [[ -n "$baseline" ]]; then baseline="$(file_path "$baseline")"; fi
   base="${RUN_DIR:-$state/results/gsm8k-overnight-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   mkdir -p "$base"
   base="$(cd "$base" && pwd)"
@@ -285,14 +294,29 @@ overnight() {
   export DATASETS=gsm8k
   prepare
   ensure_head
-  for case in 4:3 8:7 8:5 6:5 16:7; do
+  for case in 8:7 4:3 6:5; do
     IFS=: read -r width candidates <<< "$case"
     printf '\n=== GSM8K K%s / %s candidates ===\n' "$width" "$candidates"
     result="$base/k${width}-c${candidates}"
     code=0
-    RUN_DIR="$result" bash "$here/run.sh" full "$@" --width "$width" --candidates "$candidates" \
+    BASELINE_REPORT="$baseline" RUN_DIR="$result" bash "$here/run.sh" full "$@" --width "$width" --candidates "$candidates" \
       --concurrency 1 --temperature 0 --mtp --device-probe || code=$?
     printf '%s\t%s\t%s\n' "$width" "$candidates" "$code" >> "$base/status.tsv"
+    local report="$result/gsm8k/report.json"
+    if [[ -z "$baseline" && -f "$report" ]] && python3 - "$report" <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1]) as stream:
+    report = json.load(stream)
+raise SystemExit(not all(report.get("shutdown", {}).get(arm) is True
+                         and all(f"{arm}_{split}" in report["phases"] for split in ("stream", "holdout"))
+                         for arm in ("ar", "mtp")))
+PYTHON
+    then
+      baseline="$report"
+      printf 'Shared native baselines: %s\n' "$baseline"
+    fi
     if (( code != 0 )); then
       failures=$((failures + 1))
       printf 'K%s / %s candidates failed (exit %s). See %s/gsm8k/run.log\n' \
