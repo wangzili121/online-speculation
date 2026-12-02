@@ -1,0 +1,423 @@
+{
+  "card": "7",
+  "complete": true,
+  "shapes": [
+    {
+      "shape": {
+        "block_size": 16,
+        "q_heads": 12,
+        "kv_heads": 2,
+        "head_dim": 256,
+        "context": 2048,
+        "page_size": 128,
+        "query_tile": 16
+      },
+      "cases": [
+        {
+          "past": 0,
+          "width": 1,
+          "layer": 0,
+          "resident_dispatch_us": 1028.152,
+          "timing_samples_us": [
+            1034.682,
+            1034.031,
+            1040.392,
+            1009.372,
+            1018.622,
+            1008.081,
+            1028.152
+          ],
+          "native_max_abs": 0.0,
+          "sdpa_max_abs": 0.0078125,
+          "read_only": true
+        },
+        {
+          "past": 127,
+          "width": 7,
+          "layer": 1,
+          "resident_dispatch_us": 1009.412,
+          "timing_samples_us": [
+            1007.982,
+            1028.702,
+            1009.412,
+            1007.881,
+            1015.422,
+            1039.822,
+            1000.731
+          ],
+          "native_max_abs": 0.000244140625,
+          "sdpa_max_abs": 0.0009765625,
+          "read_only": true
+        },
+        {
+          "past": 512,
+          "width": 8,
+          "layer": 0,
+          "resident_dispatch_us": 1006.392,
+          "timing_samples_us": [
+            1023.632,
+            1005.571,
+            1009.892,
+            1046.722,
+            1006.151,
+            1006.142,
+            1006.392
+          ],
+          "native_max_abs": 1.52587890625e-05,
+          "sdpa_max_abs": 0.00048828125,
+          "read_only": true
+        },
+        {
+          "past": 1023,
+          "width": 7,
+          "layer": 1,
+          "resident_dispatch_us": 1017.312,
+          "timing_samples_us": [
+            1021.892,
+            1017.312,
+            1020.901,
+            1014.022,
+            1032.652,
+            1006.142,
+            1002.751
+          ],
+          "native_max_abs": 0.0001220703125,
+          "sdpa_max_abs": 0.000244140625,
+          "read_only": true
+        },
+        {
+          "past": 1024,
+          "width": 16,
+          "layer": 0,
+          "resident_dispatch_us": 1011.142,
+          "timing_samples_us": [
+            1026.672,
+            1011.142,
+            1013.581,
+            1013.502,
+            1002.232,
+            997.691,
+            1001.542
+          ],
+          "native_max_abs": 6.103515625e-05,
+          "sdpa_max_abs": 0.000244140625,
+          "read_only": true
+        },
+        {
+          "past": 2032,
+          "width": 16,
+          "layer": 1,
+          "resident_dispatch_us": 1042.422,
+          "timing_samples_us": [
+            1058.382,
+            1044.971,
+            1035.582,
+            1042.422,
+            1031.042,
+            1047.861,
+            1040.402
+          ],
+          "native_max_abs": 3.0517578125e-05,
+          "sdpa_max_abs": 0.0001220703125,
+          "read_only": true
+        },
+        {
+          "past": 2047,
+          "width": 1,
+          "layer": 0,
+          "resident_dispatch_us": 1031.632,
+          "timing_samples_us": [
+            1086.871,
+            1046.152,
+            1031.632,
+            1025.032,
+            1057.301,
+            1013.502,
+            1017.532
+          ],
+          "native_max_abs": 0.0001220703125,
+          "sdpa_max_abs": 0.000244140625,
+          "read_only": true
+        }
+      ]
+    },
+    {
+      "shape": {
+        "block_size": 16,
+        "q_heads": 12,
+        "kv_heads": 2,
+        "head_dim": 256,
+        "context": 4096,
+        "page_size": 128,
+        "query_tile": 16
+      },
+      "cases": [
+        {
+          "past": 0,
+          "width": 1,
+          "layer": 0,
+          "resident_dispatch_us": 1012.732,
+          "timing_samples_us": [
+            1017.772,
+            1021.801,
+            1012.732,
+            1022.002,
+            1007.832,
+            997.691,
+            1003.362
+          ],
+          "native_max_abs": 0.0,
+          "sdpa_max_abs": 0.0078125,
+          "read_only": true
+        },
+        {
+          "past": 127,
+          "width": 7,
+          "layer": 1,
+          "resident_dispatch_us": 998.382,
+          "timing_samples_us": [
+            1016.802,
+            995.422,
+            995.181,
+            1005.802,
+            998.382,
+            1011.871,
+            984.852
+          ],
+          "native_max_abs": 1.52587890625e-05,
+          "sdpa_max_abs": 0.0009765625,
+          "read_only": true
+        },
+        {
+          "past": 512,
+          "width": 8,
+          "layer": 0,
+          "resident_dispatch_us": 1021.461,
+          "timing_samples_us": [
+            1028.411,
+            1006.962,
+            1009.062,
+            1057.492,
+            1021.461,
+            1007.542,
+            1030.752
+          ],
+          "native_max_abs": 0.000244140625,
+          "sdpa_max_abs": 0.000244140625,
+          "read_only": true
+        },
+        {
+          "past": 1023,
+          "width": 7,
+          "layer": 1,
+          "resident_dispatch_us": 1024.632,
+          "timing_samples_us": [
+            1032.002,
+            1024.632,
+            1036.491,
+            1017.782,
+            1025.982,
+            1002.091,
+            1014.952
+          ],
+          "native_max_abs": 0.0001220703125,
+          "sdpa_max_abs": 0.000244140625,
+          "read_only": true
+        },
+        {
+          "past": 1024,
+          "width": 16,
+          "layer": 0,
+          "resident_dispatch_us": 1022.101,
+          "timing_samples_us": [
+            1068.402,
+            1022.882,
+            1024.542,
+            1022.101,
+            1002.342,
+            1014.132,
+            1008.502
+          ],
+          "native_max_abs": 6.103515625e-05,
+          "sdpa_max_abs": 0.000244140625,
+          "read_only": true
+        },
+        {
+          "past": 4080,
+          "width": 16,
+          "layer": 1,
+          "resident_dispatch_us": 1084.601,
+          "timing_samples_us": [
+            1088.832,
+            1117.292,
+            1083.362,
+            1078.822,
+            1084.601,
+            1130.532,
+            1082.752
+          ],
+          "native_max_abs": 6.103515625e-05,
+          "sdpa_max_abs": 0.0001220703125,
+          "read_only": true
+        },
+        {
+          "past": 4095,
+          "width": 1,
+          "layer": 0,
+          "resident_dispatch_us": 1092.392,
+          "timing_samples_us": [
+            1127.222,
+            1092.392,
+            1088.411,
+            1085.512,
+            1093.632,
+            1102.132,
+            1086.982
+          ],
+          "native_max_abs": 6.103515625e-05,
+          "sdpa_max_abs": 0.0001220703125,
+          "read_only": true
+        }
+      ]
+    },
+    {
+      "shape": {
+        "block_size": 32,
+        "q_heads": 12,
+        "kv_heads": 2,
+        "head_dim": 256,
+        "context": 4096,
+        "page_size": 128,
+        "query_tile": 16
+      },
+      "cases": [
+        {
+          "past": 0,
+          "width": 1,
+          "layer": 0,
+          "resident_dispatch_us": 1004.642,
+          "timing_samples_us": [
+            1009.122,
+            1007.171,
+            1009.382,
+            1004.642,
+            984.571,
+            991.032,
+            987.802
+          ],
+          "native_max_abs": 0.0,
+          "sdpa_max_abs": 0.0078125,
+          "read_only": true
+        },
+        {
+          "past": 127,
+          "width": 7,
+          "layer": 1,
+          "resident_dispatch_us": 1010.231,
+          "timing_samples_us": [
+            1021.422,
+            1034.112,
+            1010.231,
+            1001.682,
+            1008.182,
+            1022.391,
+            995.692
+          ],
+          "native_max_abs": 3.814697265625e-06,
+          "sdpa_max_abs": 0.00048828125,
+          "read_only": true
+        },
+        {
+          "past": 512,
+          "width": 8,
+          "layer": 0,
+          "resident_dispatch_us": 1020.752,
+          "timing_samples_us": [
+            1032.721,
+            1013.922,
+            1020.752,
+            1039.792,
+            1031.931,
+            1013.922,
+            1011.152
+          ],
+          "native_max_abs": 0.0001220703125,
+          "sdpa_max_abs": 0.00048828125,
+          "read_only": true
+        },
+        {
+          "past": 1023,
+          "width": 7,
+          "layer": 1,
+          "resident_dispatch_us": 1039.551,
+          "timing_samples_us": [
+            1043.012,
+            1037.142,
+            1052.932,
+            1039.551,
+            1036.862,
+            1034.052,
+            1043.402
+          ],
+          "native_max_abs": 0.0001220703125,
+          "sdpa_max_abs": 0.000244140625,
+          "read_only": true
+        },
+        {
+          "past": 1024,
+          "width": 32,
+          "layer": 0,
+          "resident_dispatch_us": 1046.562,
+          "timing_samples_us": [
+            1046.562,
+            1050.782,
+            1027.901,
+            1064.292,
+            1044.222,
+            1026.172,
+            1055.192
+          ],
+          "native_max_abs": 0.0001220703125,
+          "sdpa_max_abs": 0.000244140625,
+          "read_only": true
+        },
+        {
+          "past": 4064,
+          "width": 32,
+          "layer": 1,
+          "resident_dispatch_us": 1358.372,
+          "timing_samples_us": [
+            1361.602,
+            1337.563,
+            1371.872,
+            1358.372,
+            1325.283,
+            1372.582,
+            1357.542
+          ],
+          "native_max_abs": 0.0001220703125,
+          "sdpa_max_abs": 0.0001220703125,
+          "read_only": true
+        },
+        {
+          "past": 4095,
+          "width": 1,
+          "layer": 0,
+          "resident_dispatch_us": 1364.372,
+          "timing_samples_us": [
+            1364.372,
+            1362.792,
+            1373.793,
+            1410.062,
+            1348.422,
+            1362.113,
+            1392.042
+          ],
+          "native_max_abs": 6.103515625e-05,
+          "sdpa_max_abs": 0.0001220703125,
+          "read_only": true
+        }
+      ]
+    }
+  ]
+}
