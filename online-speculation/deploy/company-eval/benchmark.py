@@ -79,7 +79,7 @@ def init_report(args, tokenizer, head_mode, mask):
         tp=2, objective="tv" if args.layers else None,
         packages={name: importlib.metadata.version(name) for name in ("pypto", "simpler", "torch", "transformers")},
         image_id=os.environ.get("ORTHRUS_EVAL_IMAGE_ID"),
-        source_pins=dict(qwen="8387850aabb2bf644c608d36bbcbc85feab2fd5d",
+        source_pins=dict(qwen="de3a3358c6781cfeb79b748cfa03cae7188c673c",
                          learner="51774d35e4b408c50bc54acaf1bc5b1a9983a3d8"),
         physical_devices=os.environ.get("ORTHRUS_EVAL_PHYSICAL_DEVICES"), phases={})
     for name in ("business", "exclude"):

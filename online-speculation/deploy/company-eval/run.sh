@@ -8,12 +8,12 @@ state="${WORK_ROOT:-$storage/orthrus-eval-work}"
 mkdir -p "$state"
 state="$(cd -- "$state" && pwd)"
 data="${DATA_ROOT:-$state/data}"
-image="${EVAL_IMAGE:-orthrus-qwen38-company:8387850-mtp}"
+image="${EVAL_IMAGE:-orthrus-qwen38-company:de3a335-mtp}"
 export PYPTO_BASE_IMAGE="${RUNTIME_IMAGE:-orthrus-qwen38-runtime:cann911-9875278}"
 export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
-qwen_pin=8387850aabb2bf644c608d36bbcbc85feab2fd5d
+qwen_pin=de3a3358c6781cfeb79b748cfa03cae7188c673c
 learner_pin=51774d35e4b408c50bc54acaf1bc5b1a9983a3d8
 
 usage() {

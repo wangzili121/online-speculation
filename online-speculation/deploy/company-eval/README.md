@@ -33,7 +33,20 @@ gh auth setup-git --hostname github.com
 bash run.sh sources
 ```
 
-Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `8387850aabb2bf644c608d36bbcbc85feab2fd5d`。在线学习器使用本仓固定提交 `51774d35e4b408c50bc54acaf1bc5b1a9983a3d8`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向 HTTPS 镜像仓。Serving 合入上游 `ed00137` 的 TP2 长上下文 prefill 和 decode 优化。Orthrus 的 verifier 复用原生 decode 的元数据打包，固定 head 专用服务的 draft 归约会跳过填充行，在线学习沿用已验证的归约路径。在线学习器复用单反馈块的梯度缓冲，并在 rank 0 设备上更新对应的 GDN Z 权重分片。PyPTO 工具链与上游的 `pypto.pin` 一致。
+Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `de3a3358c6781cfeb79b748cfa03cae7188c673c`。在线学习器使用本仓固定提交 `51774d35e4b408c50bc54acaf1bc5b1a9983a3d8`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向 HTTPS 镜像仓。Serving 合入上游 `ed00137` 的 TP2 长上下文 prefill 和 decode 优化。Orthrus 的 verifier 复用原生 decode 的元数据打包和 M16 短块投影，固定 head 专用服务的 draft 归约会跳过填充行，在线学习沿用已验证的归约路径。在线学习器复用单反馈块的梯度缓冲，并在 rank 0 设备上更新对应的 GDN Z 权重分片。PyPTO 工具链与上游的 `pypto.pin` 一致。
+
+### 对比 K4 和 K8
+
+完成一次 `bash run.sh prepare` 后，在相同两张卡上分别运行。两组都会比较 AR、原生 MTP3、固定离线头、全程在线和更新后冻结，使用相同请求和生成参数。
+
+```bash
+DATASETS=gsm8k RUN_DIR=/workspace/models/wangzili/orthrus-eval-work/results/gsm8k-k4 \
+  bash run.sh full --mtp --concurrency 1 --temperature 0 --width 4 --candidates 3
+DATASETS=gsm8k RUN_DIR=/workspace/models/wangzili/orthrus-eval-work/results/gsm8k-k8 \
+  bash run.sh full --mtp --concurrency 1 --temperature 0 --width 8 --candidates 7
+```
+
+K 含一个 anchor，候选上限单独记录。当前发布版的 K8 仍可拆成两次目标验证。聚合报告记录每轮验证调用数，用于和一次验完的宽块版本对照。
 
 ### 单独构建镜像
 
@@ -43,7 +56,7 @@ Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `8387850aabb2bf644c60
 docker pull quay.io/ascend/cann@sha256:f77ce64755ff02014513dfacb7a51f9e6b4850400fea097c911b4ed67c96e9cd
 bash runtime.sh
 bash run.sh build
-docker image inspect orthrus-qwen38-company:8387850-mtp --format '{{.Id}}'
+docker image inspect orthrus-qwen38-company:de3a335-mtp --format '{{.Id}}'
 ```
 
 `runtime.sh` 下载和编译固定的 PyPTO 工具链，生成 `orthrus-qwen38-runtime:cann911-9875278`。`run.sh build` 在这个镜像上加进 serving、learner 和评测代码。接着用 `bash run.sh model` 下载基模，用 `bash run.sh download` 下载数据。执行 `run.sh prepare` 等价于把这些准备步骤一起跑。
@@ -116,3 +129,4 @@ bash ./run.sh model
 - 前一版 serving 使用已有四层头完成 GSM8K 短测及留出，实际更新并发布 22 次。镜像与源码版本随报告记录。
 - GSM8K 五组流程已通过评测镜像预检、模拟请求和汇总检查。交付的离线头由脚本在正式计时前校验并转换。
 - 在线学习器 `51774d3` 在真实 TP2 上完成了 20 次连续 last-4 更新与发布，新旧路径的 token、接受和拒绝计数、抽查权重均一致。
+- 短块 verifier 的 M16 投影在真实 TP2 下通过了 33 行全词表 logits 和 9 组提交或回滚状态的逐位对照。
