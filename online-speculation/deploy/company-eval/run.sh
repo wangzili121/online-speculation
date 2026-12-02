@@ -7,12 +7,12 @@ state="${WORK_ROOT:-$here/work}"
 mkdir -p "$state"
 state="$(cd -- "$state" && pwd)"
 data="${DATA_ROOT:-$state/data}"
-image="${EVAL_IMAGE:-orthrus-qwen38-company:0ac0c7d}"
+image="${EVAL_IMAGE:-orthrus-qwen38-company:a7b1f54}"
 export PYPTO_BASE_IMAGE="${RUNTIME_IMAGE:-orthrus-qwen38-runtime:cann911-9875278}"
 export MODEL_ROOT="${MODEL_ROOT:-$state/models/Qwen3.8-27B}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
-qwen_pin=0ac0c7d9bbdeddf9d8ec1092ea2baf317d9d8ba2
-learner_pin=de259034fbdfe379b89f9f0c57cade862f140a87
+qwen_pin=a7b1f541470e350cefd18add5676b53761405461
+learner_pin=b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d
 
 usage() {
   cat <<'EOF'

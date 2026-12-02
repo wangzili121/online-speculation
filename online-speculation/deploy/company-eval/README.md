@@ -28,7 +28,7 @@ bash run.sh all
 
 `all` 先拉官方 CANN 9.1.1 的 910B ARM64 开发镜像，固定 digest 见 `runtime.sh`。然后按固定提交下载和构建 PyPTO、Simpler、PTO-ISA，对 PTOAS 0.65 wheel 验 SHA256。构建评测镜像后，下载固定版本基模和四套数据，转换离线头，跑短流，通过后启动完整评测。构建日志在 `$WORK_ROOT/runtime-build.log`，参与对照的镜像 ID 与源码版本写进各组结果。
 
-公司机器要能通过 GitHub 账号凭据读取 Qwen fork。`bash run.sh sources` 可先验证源码获取。Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `0ac0c7d9bbdeddf9d8ec1092ea2baf317d9d8ba2`。在线学习器使用本仓固定提交 `de259034fbdfe379b89f9f0c57cade862f140a87`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向镜像仓。两份源码都按实际通过双卡试跑的提交固定。较新的固定头 PR 分支只做推理，四组实验需要完整在线分支。
+公司机器要能通过 GitHub 账号凭据读取 Qwen fork。`bash run.sh sources` 可先验证源码获取。Serving 从 Qwen fork 的 `a2-orthrus-company-tp2` 取固定提交 `a7b1f541470e350cefd18add5676b53761405461`。在线学习器使用本仓固定提交 `b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向镜像仓。Serving 合入上游 `9dd3aaf` 的 TP2 decode 优化，保留 Orthrus 在线更新与发布路径，并纳入固定头分支的 K8 双请求和 BF16 候选选择优化。在线学习器包含 16 行权重梯度的调度优化，主要作用于 last-4。PyPTO 工具链与上游的 `pypto.pin` 一致。
 
 ### 单独构建镜像
 
@@ -38,7 +38,7 @@ bash run.sh all
 docker pull quay.io/ascend/cann@sha256:f77ce64755ff02014513dfacb7a51f9e6b4850400fea097c911b4ed67c96e9cd
 bash runtime.sh
 bash run.sh build
-docker image inspect orthrus-qwen38-company:0ac0c7d --format '{{.Id}}'
+docker image inspect orthrus-qwen38-company:a7b1f54 --format '{{.Id}}'
 ```
 
 `runtime.sh` 下载和编译固定的 PyPTO 工具链，生成 `orthrus-qwen38-runtime:cann911-9875278`。`run.sh build` 在这个镜像上加进 serving、learner 和评测代码。接着用 `bash run.sh model` 下载基模，用 `bash run.sh download` 下载数据。执行 `run.sh prepare` 等价于把这些准备步骤一起跑。遇到 GitHub HTTPS 路由问题时，也可设 `LEARNER_URL=git@github.com:wangzili121/online-speculation.git`。
@@ -83,7 +83,8 @@ DATASETS="bird cfbench" bash run.sh full --temperature 1
 
 ## 验证范围
 
-- 从 Quay 拉取 CANN 9.1.1，按固定版本构建 PyPTO 和评测镜像。容器预检覆盖官方基模、完整 64 层头和四套数据，每套可选出 128 条流请求和 32 条留出。官方基模下载计划覆盖全部 18 个分片，并实际下载核对了配置和索引。
+- 用固定 CANN 9.1.1 和 PyPTO 工具链构建评测镜像。新版镜像预检已覆盖官方基模、完整 64 层头和四套数据，每套可选出 128 条流请求和 32 条留出。
 - 用已有完整 64 层头还原为 `.pt` 再走容器转换，TP2 两份分片逐张量核对通过。
-- 两张 A2 用固定的同一 serving 和 learner 源码、宿主 CANN 9.1.1、已有四层头，完成四组 GSM8K 小流及留出，实际更新并发布 22 次。Greedy 各组与 AR 逐 token 一致，更新头导出和汇总表均成功。小流只用于验流程。
-- 使用实际交付的离线头时，先验证模型和 checkpoint 的兼容性。先跑 `smoke`，通过后执行 `full`。
+- 新版的 serving 和 learner 回归测试通过（31 项及 59 个子用例）。两次双卡短测均完成 PyPTO 编译，启动时因同节点其他任务占用显存中止，尚需在稳定的空闲双卡上跑完。
+- 前一版 serving 使用已有四层头完成 GSM8K 短测及留出，实际更新并发布 22 次。镜像与源码版本随报告记录。
+- 交付的离线头先运行 `smoke` 验证其与基模和运行时的兼容性，通过后执行 `full`。
