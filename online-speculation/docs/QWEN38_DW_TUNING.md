@@ -661,3 +661,5 @@ last-4 Adam 融合的部署入口在 167 卡 0/1 双 A2 复验通过。512 上�
 八行 GDN 卷积＋Q/K 归一化的整网同卡结果已回收。61 卡 3/5，真实 27B、固定全层 head、512 上下文、K8 七候选，真实 head B1/B2 为 35.73→35.56／61.82→60.19 tok/s，约 4.5 接受回放 56.55→58.07／99.77→100.61 tok/s。全部输出逐 token 匹配，真实请求未见增益，保持默认路径。8K 双请求另外确认四行、八行和切回原 AR 投影及归约的四组在同一行分叉，不能通过只改投影或归约解决。[八行融合](validation/pypto-qwen38/tp2-round6-20261201/wide-verifier-conv-qk-serving-ab.json) · [8K 投影对照](validation/pypto-qwen38/tp2-round6-20261201/long-context-8k-projection-control.json)
 
 167 的 K8 五候选、约 4.5 接受回放按目标调用折算，单／双起草约 43.96／46.26 ms，验证约 49.18／57.67 ms，独立回滚约 0.54／1.03 ms。追回同场 MTP3 需要约 8.30／6.12 ms 每次验证。61 独立 trace 的双向 Attention 只有约 0.45／1.11 ms，投影、FFN 和 TP 通信才是主要起草窗口。两个节点、两组数据分别用于观测相对差值与定位设备计算。
+
+四候选采样 bonus 的部署版在 61 同一对 A2 上通过实际服务复验，fork 2f245a7 已启用。512 级配置，K8 温度 1 Top-K8，12 条 GSM8K 各生成 64 token。单／双／混合双请求分别 18.74→18.86、23.41→24.46、33.42→34.49 tok/s。验证次数 288→246、162→127、143→126。所有输出、RNG 消费、提议与接受计数一致。4K 配置的跨页和 top-p 精度回归已排队。[部署实机报告](validation/pypto-qwen38/tp2-round6-20261201/temperature-one-sampled-bonus4-production.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/2f245a7)
