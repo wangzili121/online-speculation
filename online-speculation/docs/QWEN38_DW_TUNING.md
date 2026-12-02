@@ -475,3 +475,21 @@ A2 TP2 on cards 2/4, BF16 27B, 512 context, K32/31 candidates, same head and 12 
 
 Widening the first verification costs more if the useful prefix normally fits in eight rows. At ~14.7 acceptance, it halves target passes and yields +31.26% / +21.78% on B1/B2. These observations support testing a per-request width selection policy before changing runtime defaults. The sixteen-row candidate is not part of the deployed release.
 [Serving output and counters](validation/pypto-qwen38/tp2-round6-20261201/sixteen-row-verifier-serving.json)
+
+### K16 at the released verifier width
+
+On the same cards and release as the earlier K4/K8 runs, the trained head proposed up to 15 candidates from K16. B1/B2 reached 35.21/59.14 tok/s, accepting 2.298/2.310 tokens per request-round and making 228/121 target verifier calls. Outputs exactly equal the native AR and MTP3 baselines. K8 with five candidates remains faster on this 12-request GSM8K stream. The deployed verifier retains eight physical rows per greedy request in this test.
+[Raw K16 data](validation/pypto-qwen38/tp2-round6-20261201/release-ebcd12b-k16.json)
+
+### Exact rollback with GDN update operands
+
+The wide verifier candidate stores the first full recurrent snapshot and the subsequent FP32 decay, key and delta operands. A rejection reconstructs the reached prefix with the original arithmetic and leaves the convolution and paged KV contracts unchanged. Nine actual dual-card 27B layouts cover 8- and 16-row calls, transitions across 128-token pages and one through fifteen accepted positions. All 155 full-vocabulary BF16 logits rows, 13 retained KV/GDN state groups and 13 continuation logits rows match token-by-token target AR. The numerical result precedes an independent same-card timing comparison of verify plus rollback.
+[Raw parity data](validation/pypto-qwen38/tp2-round6-20261201/gdn-replay-verifier-parity.json)
+
+### Last-4 scheduling and prefix isolation
+
+A2 TP2, context 512, K8/three candidates, two 313-token prompts sharing a 255-token prefix. With prefix reuse disabled, synchronous and asynchronous scheduling had the same token sequences, sampling RNG states, all non-timing training records and final TP head shards. Each arm performed 10 updates and five publications. Prefix reuse alone was sufficient to change two of the four sampled sequences with the head frozen. The two conditions had identical frozen head shards. This explains why the combined prefix and online result needs a separate target-prefill control.
+[Isolated arms](validation/pypto-qwen38/tp2-round6-20261201/last4-scheduler-isolation.json)
+
+The device-trace fixture uses one stateful dispatch with dependency and timing capture enabled together. The normal two-pass L3 profiler runs the graph and timing passes against the same mutable target state. Using one dispatch also allows a separate clean output check. Collected device spans are diagnostic and are kept outside matched throughput timing.
+[Trace fixture](validation/pypto-qwen38/tp2-round6-20261201/matched-device-trace.py)

@@ -7,11 +7,20 @@ from pathlib import Path
 from shutil import copy2
 import sys
 from time import monotonic_ns
+from unittest.mock import patch
 
 from compare_native import run, sha256, write_json
+from pypto.runtime import distributed_runner
 from serving.distributed import ServingConfig
 from serving.engine import InferenceEngine
 from summarize_decode_trace import summarize
+
+
+def single_trace_pass(distributed_config, config, dfx_base, run_pass):
+    """Collect graph and timing in one dispatch to preserve target and draft state."""
+    call = distributed_runner._make_call_config(distributed_config, config, dfx_base=dfx_base,
+                                                co_enable_swimlane_dep_gen=True)
+    run_pass(call)
 
 
 def capture(engine, prompts, batch, phase, root):
@@ -67,12 +76,14 @@ def capture(engine, prompts, batch, phase, root):
 
     # Warm every path before tracing and keep the profiling overhead out of the
     # throughput benchmark. Both B2 slots use the same prefix.
-    run(engine, prompts, batch, 24)
+    clean = run(engine, prompts, batch, 24)
     runner._execute_model, runner._worker_call = execute, worker_call
     try:
-        sample = run(engine, prompts, batch, 24)
+        with patch.object(distributed_runner, "_run_l3_swimlane_two_pass", single_trace_pass):
+            sample = run(engine, prompts, batch, 24)
     finally:
         runner._execute_model, runner._worker_call = native_execute, native_call
+    assert sample["outputs"] == clean["outputs"], (phase, batch, "profile changed generated tokens")
     expected = {"ar": {"ar-target"}, "mtp3": {"mtp3-fused-target"}, "orth8": {"orth8-draft", "orth8-target"}}
     if set(captured) != expected[phase]:
         raise AssertionError((phase, batch, sorted(captured)))
@@ -93,6 +104,8 @@ def main():
     report = dict(phase=phase, release=Path("code-sha").read_text().strip(), input_len=len(prompt), tp=2,
                   host=os.environ["BENCHMARK_NODE"], cards=os.environ["ASCEND_RT_VISIBLE_DEVICES"],
                   context=config.max_model_len, dataset_sha256=sha256(dataset),
+                  trace_protocol="single-dispatch-with-dependency-trace",
+                  profile_dispatch_exact=True,
                   model_index_sha256=sha256(config.model_root / "model.safetensors.index.json"),
                   head_manifest_sha256=sha256(config.orthrus_head / "manifest.json") if phase == "orth8" else None,
                   batches={})
