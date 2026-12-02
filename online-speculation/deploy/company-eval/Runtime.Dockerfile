@@ -17,8 +17,13 @@ COPY ptoas-*.whl /tmp/ptoas/
 COPY runtime-env.sh /opt/runtime-env.sh
 COPY runtime-requirements.txt /opt/runtime-requirements.txt
 ARG BUILD_JOBS=6
+ARG BUILD_PIP_INDEX_URL
+ARG BUILD_PIP_TIMEOUT=30
+ARG BUILD_PIP_RETRIES=2
 RUN source /opt/runtime-env.sh && \
     export CMAKE_BUILD_PARALLEL_LEVEL="$BUILD_JOBS" && \
+    export PIP_TIMEOUT="$BUILD_PIP_TIMEOUT" PIP_RETRIES="$BUILD_PIP_RETRIES" && \
+    if [[ -n "$BUILD_PIP_INDEX_URL" ]]; then export PIP_INDEX_URL="$BUILD_PIP_INDEX_URL"; fi && \
     git config --global --add safe.directory '*' && \
     python -m pip install -c /opt/pypto-src/build-constraints.txt \
         -r /opt/runtime-requirements.txt cmake ninja nanobind scikit-build-core && \

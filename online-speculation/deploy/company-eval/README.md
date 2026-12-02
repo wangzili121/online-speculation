@@ -51,6 +51,15 @@ docker image inspect orthrus-qwen38-company:a7b1f54-mtp --format '{{.Id}}'
 
 `runtime.sh` 下载和编译固定的 PyPTO 工具链，生成 `orthrus-qwen38-runtime:cann911-9875278`。`run.sh build` 在这个镜像上加进 serving、learner 和评测代码。接着用 `bash run.sh model` 下载基模，用 `bash run.sh download` 下载数据。执行 `run.sh prepare` 等价于把这些准备步骤一起跑。
 
+镜像构建默认使用宿主机网络，并将宿主机已导出的代理变量传给构建容器。可以用 `DOCKER_BUILD_NETWORK` 指定构建网络。若基础镜像预设的 PyPI 镜像无法访问，在宿主机确认可用的源后，再通过 `PIP_INDEX_URL` 指定它。默认每次连接等待 30 秒，最多重试两次，可用 `PIP_TIMEOUT` 和 `PIP_RETRIES` 调整。
+
+例如，公司的网络允许访问 PyPI 官方源时，可以执行：
+
+```bash
+curl -fsS --connect-timeout 8 --max-time 15 -o /dev/null https://pypi.org/simple/cmake/
+PIP_INDEX_URL=https://pypi.org/simple bash ./run.sh gsm8k
+```
+
 ```bash
 # 也可以逐阶段执行
 bash run.sh prepare

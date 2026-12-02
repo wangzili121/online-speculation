@@ -36,5 +36,13 @@ if [[ ! -f "$ctx/$ptoas" ]]; then
 fi
 printf 'aea205361edd3d4e916b2c1353112fbcf2d1588c62cdf905c9f30856d4ecb744  %s\n' "$ctx/$ptoas" | sha256sum -c -
 cp "$here"/{Runtime.Dockerfile,runtime-env.sh,runtime-requirements.txt} "$ctx/"
-docker build -f "$ctx/Runtime.Dockerfile" --build-arg "CANN_IMAGE=$base" \
-    --build-arg "BUILD_JOBS=${BUILD_JOBS:-6}" -t "$image" "$ctx" 2>&1 | tee "$state/runtime-build.log"
+build_args=(
+    --network="${DOCKER_BUILD_NETWORK:-host}" -f "$ctx/Runtime.Dockerfile"
+    --build-arg "CANN_IMAGE=$base" --build-arg "BUILD_JOBS=${BUILD_JOBS:-6}"
+    --build-arg "BUILD_PIP_INDEX_URL=${PIP_INDEX_URL:-}"
+    --build-arg "BUILD_PIP_TIMEOUT=${PIP_TIMEOUT:-30}" --build-arg "BUILD_PIP_RETRIES=${PIP_RETRIES:-2}"
+)
+for name in HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY http_proxy https_proxy no_proxy all_proxy; do
+    if [[ -n "${!name:-}" ]]; then build_args+=(--build-arg "$name"); fi
+done
+docker build "${build_args[@]}" -t "$image" "$ctx" 2>&1 | tee "$state/runtime-build.log"

@@ -81,7 +81,8 @@ build() {
 model() {
   mkdir -p "$MODEL_ROOT"
   docker run --rm --pull=never --network=host \
-    -e HF_ENDPOINT -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY \
+    -e HF_ENDPOINT -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY \
+    -e https_proxy -e http_proxy -e no_proxy -e all_proxy \
     --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$(cd "$MODEL_ROOT" && pwd):/model" --entrypoint /opt/orthrus-runtime/bin/hf "$image" \
     download Qwen/Qwen3.8-27B --revision "$model_revision" --local-dir /model \
