@@ -663,3 +663,7 @@ last-4 Adam 融合的部署入口在 167 卡 0/1 双 A2 复验通过。512 上�
 167 的 K8 五候选、约 4.5 接受回放按目标调用折算，单／双起草约 43.96／46.26 ms，验证约 49.18／57.67 ms，独立回滚约 0.54／1.03 ms。追回同场 MTP3 需要约 8.30／6.12 ms 每次验证。61 独立 trace 的双向 Attention 只有约 0.45／1.11 ms，投影、FFN 和 TP 通信才是主要起草窗口。两个节点、两组数据分别用于观测相对差值与定位设备计算。
 
 四候选采样 bonus 的部署版在 61 同一对 A2 上通过实际服务复验，fork 2f245a7 已启用。512 级配置，K8 温度 1 Top-K8，12 条 GSM8K 各生成 64 token。单／双／混合双请求分别 18.74→18.86、23.41→24.46、33.42→34.49 tok/s。验证次数 288→246、162→127、143→126。所有输出、RNG 消费、提议与接受计数一致。4K 配置的跨页和 top-p 精度回归已排队。[部署实机报告](validation/pypto-qwen38/tp2-round6-20261201/temperature-one-sampled-bonus4-production.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/2f245a7)
+
+61 卡 3/5 在 0705a2a 上对照起草卷积＋Q/K 融合和设备内 greedy 接受及回滚的叠加收益。真实 27B BF16、512、K8 七候选、12 条 GSM8K 各 64 token，真实 head B1/B2 为 35.19→36.30／60.99→62.52 tok/s，约 4.5 接受回放为 58.13→58.88／99.59→100.59。逐 token 匹配同并发 AR，候选和接受计数、42 行抽查的完整 BF16 draft logits 逐位相同。接受前缀内遇到结束 token 时，正确执行更早状态恢复并结束。新版发布候选保留温度 1 bonus 改动，并将设备内决策归并缩至实际该批可用的 verifier 行数，继续跑同卡回归。[组合 A/B](validation/pypto-qwen38/tp2-round6-20261201/k8-draft-and-rollback-integrated-ab.json)
+
+61 卡 3/5 实测两 rank 的逐行归约，改为发送方把 FP32 分片直接推入接收方窗口，保留原 FP32 加法顺序、BF16 舍入点及双向 credit。16×5120、128 epochs、8 套独立 payload、九组实际单／双请求 padding，所有 BF16 输出逐位且 credit 归零。单请求 8 行 4.323→4.388 ms，满双请求 8+8 行 5.555→5.622 ms。只有 1 个有效行时略快，其余多数形状变慢，保持原有读取路径。[归约台架](validation/pypto-qwen38/tp2-round6-20261201/draft-tp-push-credit-ab.json)
