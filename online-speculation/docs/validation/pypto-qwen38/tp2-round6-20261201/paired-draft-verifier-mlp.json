@@ -1,0 +1,64 @@
+{
+  "complete": true,
+  "card": "7",
+  "shapes": [
+    [
+      2048,
+      5120
+    ],
+    [
+      4,
+      17408,
+      5120
+    ],
+    [
+      20480,
+      8704
+    ],
+    [
+      2048,
+      5120
+    ]
+  ],
+  "layers": 64,
+  "weight_banks": 4,
+  "active_rows_per_path": 8,
+  "physical_rows_per_path": 16,
+  "scope": "single-rank MLP upper-bound experiment",
+  "numeric": {
+    "fp32_exact": true,
+    "bf16_exact": true,
+    "bf16_different": 0,
+    "elements": 5242880,
+    "fp32_max_abs": 0.0,
+    "bf16_max_abs": 0.0
+  },
+  "timing": {
+    "two_m16": {
+      "median_ms": 16.168968,
+      "samples_ms": [
+        17.56646,
+        16.030507999999998,
+        15.916227,
+        16.134097999999998,
+        16.103937,
+        16.203837999999998,
+        16.279557999999998,
+        16.227138
+      ]
+    },
+    "one_m32": {
+      "median_ms": 9.432126,
+      "samples_ms": [
+        9.691866,
+        9.227946,
+        9.369285999999999,
+        9.527666,
+        9.494966,
+        9.275255999999999,
+        9.754646,
+        9.234846
+      ]
+    }
+  }
+}
