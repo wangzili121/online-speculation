@@ -131,7 +131,8 @@ def test_compact_suffix_optimizer_rotates_scratch_outside_committed_state():
         return value
     layout = SimpleNamespace(shape=(1,64), special_shape=(1,64), table=[[0]*8],
                              gradients=lambda value: {'weight': value})
-    programs = SimpleNamespace(layout=layout, counts=[1], config=None, zero=object(), adam=object())
+    programs = SimpleNamespace(layout=layout, counts=[1], config=None, zero=object(), adam=object(),
+                               adam_render_check=None)
     worker = SimpleNamespace(alloc_tensor=allocate, run=lambda *a, **kw: None,
                              free_tensor=lambda value: None)
     opt = SuffixOptimizer(programs, worker, compact=True)
