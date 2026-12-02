@@ -6,7 +6,7 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `64817fbd9236b5c416b362675fcd7f2630e26a6d` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `9ad08a27e514a824aca4989fd7e09a4cd858e828` |
 | [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `45540d6677e916c066092b4a636b1c1d66c5c473` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
@@ -17,6 +17,20 @@ Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_RO
 ## 公司机单仓构建
 
 从实验仓根目录运行 `bash online-speculation/runtime/pypto_dsv41_a3/company/build.sh`。Lib 和 Serving 的运行源码随实验仓交付，构建时读取仓内快照。云道镜像从同目录的 `toolchain.env` 读取通过在线整图预检的 PyPTO、Simpler 和 PTOAS 版本。部署使用镜像内的 `/opt/orthrus/run-cloud.sh`。更新 Lib 或 Serving 后运行同目录的 `sync-sources.sh` 并提交快照和来源提交。参见 [单仓构建与同步](../runtime/pypto_dsv41_a3/company/README.md)。
+
+## 云道 0.0.2 的 FFN 输入回归
+
+K16 last-1 在线短测的第 39 层反向缓存中，FFN 输入第 2、4、5 行出现非有限值。同轮保存的 FP32 残差和 mHC 混合系数可重算出有限结果。修订让选中的 DP 组在训练后缀用现有 `hc_head` 直接写入持久 BF16 槽位。MoE 从该槽位读取，反向复用同一地址。其他路由、归一化、反向及 Adam 的输入布局保持兼容。
+
+| 环境 | K / 范围 | 配置与结果 |
+| --- | --- | --- |
+| 910B3 单卡，0.0.2 镜像 | K16 last-1 | 真实第 39 层 mHC/RMSNorm 权重，40 个层级作用域，lane 2 执行 32 轮。槽位内的 FFN 输入和 FP32 参考转 BF16 逐位一致，归一化通过参考检查。 |
+| Simpler CPU 模拟，0.0.2 工具链 | K16 last-1 / last-2 | TP4；原生 Attention 输出归并、mHC、MoE owner 取行、保存写入。每 rank 分别检查 16/4 轮，BF16 槽位逐位一致。 |
+| Simpler CPU 模拟，0.0.2 工具链 | K16 第 39 层 | DP4/TP4/EP16；运行原生 MoE 路由、专家计算、回传。fixture 每个 rank 的专家槽使用该 rank 的同一组真实 W8A8 参数。对同一输入，前后两版的缓存、mHC 后处理、路由 ID 和路由权重逐位一致。缓存复用连续 4 轮依次覆盖 DP2、DP0、DP3、DP2。 |
+| Simpler CPU 模拟，0.0.2 工具链 | K16，第 39 层反向，7 个教师位置 | 使用上一条前向保存的槽位和路由，给定专家输入梯度，FP32 FFN 输入反向相对 L2 为 0.222%。 |
+| 0.0.2 编译器和运行时 | K16 last-1 / last-2、K8 冻结 | 当前 Lib 的 EP16 整图编译与 Draft manifest 校验均通过。云道原版 Lib 的最小修订也通过 K16 last-1 整图编译。 |
+
+`validate_dsv41_a3_ffn_boundary.py` 可用 `--last-layers 1/2` 复查 TP4 固定槽位。测试替换 Attention 投影和 MoE 输出，保留相关调度和写入路径。16 卡云道验收需使用原失败用例，检查 FFN 输入及归一化缓存、各 rank 梯度、更新版本递增和 greedy 对照。单卡和 CPU 模拟覆盖叶子和通信逻辑，真实云道运行仍待验收。
 
 ## 准备
 
