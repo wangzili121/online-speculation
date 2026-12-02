@@ -17,3 +17,9 @@
 独立算子调用的耗时降低约 11%–13%；完整前反向仅约 0.1%–0.6%，不足以宣称端到端服务有显著提速。16 项 CPU 回归覆盖实际 last-4 图、显式覆盖和未调优形状。单算子旧数据与完整图新数据是各自独立的同条件比较，不能直接相加。
 
 证据：[完整图样本及全部梯度差异](validation/pypto-qwen38/tp2-round6-20261201/training-schedules-clean.json)、[单算子原始样本](validation/pypto-qwen38/tp2-round6-20261201/vjp-matrix.json)、[环境](validation/pypto-qwen38/tp2-round6-20261201/clean-environment.json)。
+
+## TP2 在线服务复验
+
+Qwen3.8-27B serving `3813f0e` 搭配学习器 `b15ecf4`，同一对 910B3、BF16、step160 四层后缀 head、512 总上下文、物理 16 行训练、逻辑 K8 和三候选。7 个请求各生成 32 个 token，覆盖 64/256-token 输入、单请求和双请求，并含 temperature=1、Top-K 8。在线每 4 个验证轮次更新一次，全部 20 步均发布。Greedy 输出匹配同 worker AR，六个 rank-0 发布分片逐字节匹配打包结果。
+
+AR、固定 head 和持续更新分别为 19.65、27.27、18.11 tok/s，均计入请求调度与预填充，在线组另计入反馈、训练与发布。这里使用高频更新验证连续发布，单算子收益以上述独立对照为准。全层 head 与 last-4 同时加载超出该双卡显存预算，后缀 head 通过启动和运行验收。
