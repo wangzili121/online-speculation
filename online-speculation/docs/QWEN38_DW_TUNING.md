@@ -667,3 +667,9 @@ last-4 Adam 融合的部署入口在 167 卡 0/1 双 A2 复验通过。512 上�
 61 卡 3/5 在 0705a2a 上对照起草卷积＋Q/K 融合和设备内 greedy 接受及回滚的叠加收益。真实 27B BF16、512、K8 七候选、12 条 GSM8K 各 64 token，真实 head B1/B2 为 35.19→36.30／60.99→62.52 tok/s，约 4.5 接受回放为 58.13→58.88／99.59→100.59。逐 token 匹配同并发 AR，候选和接受计数、42 行抽查的完整 BF16 draft logits 逐位相同。接受前缀内遇到结束 token 时，正确执行更早状态恢复并结束。新版发布候选保留温度 1 bonus 改动，并将设备内决策归并缩至实际该批可用的 verifier 行数，继续跑同卡回归。[组合 A/B](validation/pypto-qwen38/tp2-round6-20261201/k8-draft-and-rollback-integrated-ab.json)
 
 61 卡 3/5 实测两 rank 的逐行归约，改为发送方把 FP32 分片直接推入接收方窗口，保留原 FP32 加法顺序、BF16 舍入点及双向 credit。16×5120、128 epochs、8 套独立 payload、九组实际单／双请求 padding，所有 BF16 输出逐位且 credit 归零。单请求 8 行 4.323→4.388 ms，满双请求 8+8 行 5.555→5.622 ms。只有 1 个有效行时略快，其余多数形状变慢，保持原有读取路径。[归约台架](validation/pypto-qwen38/tp2-round6-20261201/draft-tp-push-credit-ab.json)
+
+K8 设备内归并贪心 token 并随 verifier packet 一起返回的单项 A/B 在 61 卡 0/1 通过。512 上下文、七候选、12×64 的固定 head 单／双为 36.07→36.70／61.40→61.93 tok/s，约 4.5 接受回放 59.62→59.94／101.88→102.40。验证次数、输出、接受和回滚计数相同，块内提前停止也用更早的状态恢复。实机 verifier 时间变化在 −0.29 至 +0.09 ms/调用内，墙钟改善幅度小，仍需验证与生产合并后的效果。[设备回传 A/B](validation/pypto-qwen38/tp2-round6-20261201/k8-inline-packed-readback-ab.json)
+
+167 卡 0/1 的 4K 温度 1 采样回归覆盖 128–4,063-token 提示、Top-P 0.95、K8 四候选、32 个输出 token，以及 greedy/采样混合双请求。输出、RNG 和接受统计全部一致。共享 bonus 行前后验证次数都为 90／45／45。单／双／混合吞吐 5.84→5.81／6.92→6.53／9.53→9.51 tok/s。正在测试仅在近期完整接受或同批已选择宽校验时计算额外行。[4K 采样](validation/pypto-qwen38/tp2-round6-20261201/k8-sampled-bonus-4k-top-p.json)
+
+111 卡 7 的 BF16 纯向量搬运实测，设备内 resident 输入和输出各 512 MiB，每次调用已含主机启动，以 48／64 个逻辑核、32／64／128 行 tile 扫描，耗时 1.493–1.611 ms，对应总读加写 667–719 GB/s。它是向量复制参照。FFN 的 Cube 路径仍以实际 HBM 读计数为准，不能把向量复制的观测上限代入 FFN 模型。[复制数据](validation/pypto-qwen38/tp2-round6-20261201/a2-bf16-vector-copy.json)
