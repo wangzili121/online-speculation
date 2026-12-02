@@ -135,10 +135,17 @@ class TP2Online:
                  lr_schedule="constant", parameter_scope="full", warm_update_stride=None,
                  warm_update_steps=0, publication_backend="auto", inner_steps=1, overlap_sampling=False,
                  position_weighting="uniform", teacher_scaling="host", teacher_targets="distribution",
-                 training_rows=32, context=512, local_publication=False, peer_publication=False):
+                 training_rows=32, context=512, local_publication=False, peer_publication=False, device_feedback=False):
         if type(context) is not int or context not in (512, 1024):
             raise ValueError("learner context must be 512 or 1024")
         self.context = context
+        if type(device_feedback) is not bool or device_feedback and (
+            not gather_feedback or last_layers != 1 or background
+            or teacher_targets != "distribution" or teacher_temperature != 1
+        ):
+            raise ValueError("device feedback requires synchronous last-1 with unscaled teacher distributions")
+        self.device_feedback = device_feedback
+        self.teacher_transfer = None
         if (type(training_rows) is not int or training_rows not in (16, 32)
                 or training_rows == 16 and checkpoint is not None):
             raise ValueError("16-row training requires fresh Adam")
@@ -249,6 +256,8 @@ class TP2Online:
 
     def bind_devices(self, devices):
         self.colocated = self.device in devices
+        if self.device_feedback and (not self.colocated or len(devices) != 2):
+            raise ValueError("device feedback requires a colocated TP2 learner")
         if self.overlap_sampling and not self.colocated:
             raise ValueError("sampling overlap requires a colocated learner")
         if self.colocated and self.device != devices[0]:
@@ -281,17 +290,28 @@ class TP2Online:
         if self.gather_feedback:
             page_size = runner.state_specs[2][0][-2]
             self.history_table = torch.empty((2, self.context // page_size), dtype=torch.int32).share_memory_()
-            self.history_host = [torch.empty((4, self.context, 256), dtype=torch.bfloat16).share_memory_()
-                                 for _ in range(2)]
-            runner._host_slabs.update(orthrus_history_table=self.history_table,
-                                      orthrus_history_key=self.history_host[0], orthrus_history_value=self.history_host[1])
+            runner._host_slabs["orthrus_history_table"] = self.history_table
+            if not self.device_feedback:
+                self.history_host = [torch.empty((4, self.context, 256), dtype=torch.bfloat16).share_memory_()
+                                     for _ in range(2)]
+                runner._host_slabs.update(orthrus_history_key=self.history_host[0],
+                                          orthrus_history_value=self.history_host[1])
 
     def compile_history(self, runner):
         _, _, (shape, dtype), _ = runner.state_specs[:4]
         kv = torch.empty((2, *shape), dtype=dtype, device="meta")
-        out = torch.empty((2, 2, self.context, 256), dtype=dtype, device="meta")
-        layers, _, pages, page_size, _ = shape
-        self.history_program = make_tp2_history(layers, pages, page_size, self.context).compile(
+        layers, heads, pages, page_size, dim = shape
+        if self.device_feedback:
+            from .tp2_device_feedback import make_peer_history
+
+            if heads != 2 or dim != 256 or page_size % 16 or self.context % page_size:
+                raise ValueError("unsupported paged KV layout for TP2 device feedback")
+            out = torch.empty((4 * self.context, dim), dtype=dtype, device="meta")
+            gather = make_peer_history
+        else:
+            out = torch.empty((2, 2, self.context, 256), dtype=dtype, device="meta")
+            gather = make_tp2_history
+        self.history_program = gather(layers, pages, page_size, self.context).compile(
             kv, kv, self.history_table, out, out, 1, config=runner.runconfig)
         return self.history_program
 
@@ -403,6 +423,14 @@ class TP2Online:
         programs = self.compile(runner.runconfig)
         self.ordinary, self.special = self.allocate_execution_host()
         runner._host_slabs.update(orthrus_render_bf16=self.ordinary, orthrus_render_fp32=self.special)
+        if self.device_feedback:
+            from .tp2_device_feedback import TARGET_ROWS, transfer
+
+            source = torch.empty((TARGET_ROWS, TP_VOCAB), dtype=torch.bfloat16, device="meta")
+            destination = torch.empty((self.training_rows, 2 * TP_VOCAB), dtype=torch.bfloat16, device="meta")
+            self.teacher_transfer = transfer.compile(source, source, destination, 0, 0, VERIFY_ROWS,
+                                                     config=self.config)
+            programs.append(self.teacher_transfer)
         if self.peer_publication and len(self.layers) == 4:
             from .tp2_grouped_publication import HISTORY_LAYERS, RECORD_SHAPE
 
@@ -417,7 +445,7 @@ class TP2Online:
         from serving.weight import TextWeights
 
         self.runner = runner
-        if self.gather_feedback:
+        if self.gather_feedback and not self.device_feedback:
             self.history_output = [runner._allocate((2, self.context, 256), torch.bfloat16) for _ in range(2)]
         if self.checkpoint is not None:
             manifest = json.loads((self.checkpoint / "manifest.json").read_text())
@@ -682,7 +710,12 @@ class TP2Online:
         used_pages = table[:(position + page_size - 1) // page_size].tolist()
         if any(not 0 <= page < pages for page in used_pages):
             raise RuntimeError("the feedback history contains an invalid target page")
-        if self.gather_feedback:
+        if self.device_feedback:
+            self.history_table.copy_(table)
+            self.runner._worker_call("run", self.history_program, key, value, self.history_table,
+                                     self.inputs["l63_history_key"], self.inputs["l63_history_value"],
+                                     position, config=self.runner.runconfig)
+        elif self.gather_feedback:
             self.history_table.copy_(table)
             self.runner._worker_call("run", self.history_program, key, value, self.history_table,
                                      *self.history_output, position, config=self.runner.runconfig)
@@ -777,9 +810,17 @@ class TP2Online:
             layout = self.runner._last_layout
             source = self.runner.outputs[layout["output_key"]][1]
             stride = layout.get("logit_stride", VERIFY_ROWS)
+            first = stride * batch_slot + source_row
+            if self.teacher_transfer is not None and count >= 2:
+                if (count > VERIFY_ROWS or not 0 <= first <= source.shape[-2] - count
+                        or not 0 <= offset <= self.training_rows - count):
+                    raise ValueError("teacher rows exceed the verifier or learner buffer")
+                self.runner._worker_call("run", self.teacher_transfer, *source.shards, self.inputs["teacher"],
+                                         first, offset, count, config=self.config)
+                return
             parts = [self.feedback_teacher_parts[rank, :count] for rank in range(2)]
             for rank in range(2):
-                self.read(rank, source, parts[rank], (stride * batch_slot + source_row) * TP_VOCAB * 2)
+                self.read(rank, source, parts[rank], first * TP_VOCAB * 2)
             torch.cat(parts, dim=-1, out=teacher)
             if self.teacher_temperature != 1 and not self.device_teacher_scaling:
                 # 保留原 FP32 缩放/BF16 舍入，并放回已登记的上传缓冲。

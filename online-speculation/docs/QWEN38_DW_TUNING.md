@@ -438,3 +438,27 @@ Orthrus 接受 499／499 个草稿 token，原生 MTP3 接受 532／531 个。�
 ## 16 行验证的数值回归
 
 167 卡 2/3，真实 BF16 27B、TP2、512 总上下文，物理 K32 的候选配置。用相同的输入逐 token 执行 target，再与实际一次验证最多 16 行的调用对照。七组形状覆盖单请求、双请求混宽、历史 31–498 token、跨 KV 页、完整提交和保留 1–15 行后的拒绝。134 行全词表 BF16 logits、10 组提交或回滚后的 KV/GDN 状态、10 行续写 logits 全部逐位一致。当前验证器仅把纯 greedy 的每请求上限放宽到 16，采样请求的每次上限仍为四行。固定 head 的 8／16 行端到端对照另测实际接受轨迹和长前缀回放。[形状与逐行数值](validation/pypto-qwen38/tp2-round6-20261201/sixteen-row-verifier-parity.json)
+
+### K8 real head and controlled acceptance
+
+BF16 27B on the same A2 pair (TP2), release `ebcd12b`, context 512, 12 GSM8K requests with 64 output tokens each. Greedy outputs exactly match both native baselines in every row. Controlled acceptance invokes the actual draft and replaces its candidate IDs before verification. Its rate measures runtime capacity at the indicated acceptance, rather than the learned head's accuracy.
+
+| K8 candidates | Source | B1 tok/s | B2 tok/s | B1/B2 accepted per request round |
+| --- | --- | ---: | ---: | ---: |
+| 3 | Trained head | 32.68 | 58.73 | 1.972/2.004 |
+| 5 | Trained head | 36.32 | 62.58 | 2.255/2.238 |
+| 7 | Trained head | 36.11 | 62.25 | 2.284/2.281 |
+| 5 | Controlled | 59.50 | 100.81 | 4.478/4.449 |
+
+AR is 22.19/41.92 tok/s and MTP3 is 66.97/111.18 tok/s. Controlled B1/B2 execute 138/72 verifier calls. Their draft/verify/restore totals per verifier are 42.86/48.71/0.39 and 45.49/57.43/0.80 ms. At those call counts and with the measured prefill and serving overhead, reaching MTP3 would require saving 10.44/9.87 ms per verifier. Device profiling uses a separate untimed run.
+[Raw K8 data](validation/pypto-qwen38/tp2-round6-20261201/release-ebcd12b-k8.json)
+
+### Deployment entry for device feedback
+
+The actual serving option combines paged history gathering and reached teacher rows on learner rank 0. A2 TP2 with 1024 context, K8/three candidates, last-1, and inputs of 553–833 tokens tested both B1 and B2. The released entry matches the preceding device reference's generated tokens, all non-timing update records, and the final 12 head shards. There were 21/20 updates and 10 publications per batch size. This regression is an integrity check. The matched in-process host/device effects are recorded separately above.
+[Serving integration data](validation/pypto-qwen38/tp2-round6-20261201/1024-device-feedback-serving.json)
+
+### Prefix diagnostics with last-4
+
+On A2 TP2 (context 512, K8/three candidates, 313-token inputs sharing a 255-token prefix), enabling prefix reuse produced seven hits. Of eight output sequences one sampled sequence changed at generated index 21, even though the RNG states matched. The first two losses differed (0.315029 vs 0.316262 at step 1); 10 vs 11 updates completed and final shards differed. This is why prefix reuse remains disabled in the deployment configuration pending isolation from training. The counters here compare prefix reuse on and off with asynchronous scheduling disabled.
+[Diagnostic data](validation/pypto-qwen38/tp2-round6-20261201/last4-prefix-diagnostic.json)
