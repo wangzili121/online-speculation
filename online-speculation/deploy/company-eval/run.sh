@@ -24,7 +24,7 @@ sources      Fetch and verify the two GitHub source revisions used in the image
 smoke        Run a paired GSM8K sanity check on two assigned NPUs
 full         Run paired arms for each DATASETS entry and create summary.md and results.csv
 inspect-head Inspect tensor names/shapes inside HEAD_PT using the built container
-convert      Convert HEAD_PT into the native TP2 directory
+convert      Convert HEAD_PT (.pt or a complete Goal Plus rank directory) into native TP2
 Run: NPU_DEVICES=4,5, either HEAD_ROOT or HEAD_PT (HEAD_META if metadata is separate)
 Optional: MODEL_ROOT, DATASETS='bird cfbench gsm8k spoc', RUN_DIR, DATA_ROOT, SAVE_IMAGE, EVAL_IMAGE_TAR
 Model download: MODEL_SOURCE=modelscope|huggingface (default: modelscope), MODEL_DOWNLOAD_WORKERS=4
@@ -73,7 +73,7 @@ build() {
   if [[ -n "${BASE_IMAGE_TAR:-}" ]]; then docker load -i "$BASE_IMAGE_TAR"; fi
   local ctx
   ctx="$(mktemp -d "$state/docker-context.XXXXXXXX")"
-  cp "$here"/{Dockerfile,benchmark.py,prepare_data.py,convert_head.py,device_probe.py,container-start.sh} "$ctx/"
+  cp "$here"/{Dockerfile,benchmark.py,prepare_data.py,convert_head.py,device_probe.py,container-start.sh,modelscope-shards.json} "$ctx/"
   sources "$ctx"
   docker build --build-arg "PYPTO_BASE_IMAGE=$PYPTO_BASE_IMAGE" -t "$image" "$ctx"
   if [[ -n "${SAVE_IMAGE:-}" ]]; then docker save -o "$SAVE_IMAGE" "$image"; fi
@@ -123,15 +123,21 @@ load_eval_image() {
 convert() {
   load_eval_image
   : "${HEAD_PT:?Set HEAD_PT to the offline checkpoint path}"
-  local checkpoint
-  checkpoint="$(file_path "$HEAD_PT")"
+  local checkpoint checkpoint_sha
+  if [[ -d "$HEAD_PT" ]]; then
+    checkpoint="$(cd "$HEAD_PT" && pwd)"
+  else
+    checkpoint="$(file_path "$HEAD_PT")"
+  fi
   if [[ "${1:-}" == --inspect ]]; then
+    [[ -f "$checkpoint" ]] || { echo 'Inspect a single rank .pt file' >&2; return 2; }
     docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp \
       -v "$checkpoint:/checkpoint.pt:ro" -v "$here/convert_head.py:/opt/orthrus/convert_head.py:ro" \
+      -v "$here/modelscope-shards.json:/opt/orthrus/modelscope-shards.json:ro" \
       "$image" convert /checkpoint.pt --inspect
     return
   fi
-  local metadata checkpoint_sha meta_sha target
+  local metadata meta_sha target
   local -a options extra
   options=()
   extra=()
@@ -142,7 +148,11 @@ convert() {
     options=(-v "$metadata:/checkpoint.json:ro")
     extra=(--metadata /checkpoint.json)
   fi
-  checkpoint_sha="$(sha256sum "$checkpoint" | cut -d ' ' -f1)"
+  if [[ -d "$checkpoint" ]]; then
+    checkpoint_sha="$(cd "$checkpoint" && sha256sum -- *.pt | sha256sum | cut -d ' ' -f1)"
+  else
+    checkpoint_sha="$(sha256sum "$checkpoint" | cut -d ' ' -f1)"
+  fi
   target="$state/heads/$checkpoint_sha/$meta_sha"
   mkdir -p "$(dirname "$target")"
   if [[ ! -f "$target/manifest.json" ]]; then

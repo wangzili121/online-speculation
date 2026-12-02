@@ -74,6 +74,8 @@ DATASETS="bird cfbench" bash run.sh full --temperature 1
 
 `inspect-head` 会递归列出嵌套张量的路径、shape 和 dtype，并汇总各顶层分组。它只读取结构和元数据，可复用已构建的镜像，无需 NPU 或基模。转换支持包含完整 64 层、未做 TP 切分的 draft state dict，可识别常见的 `draft_state_dict` 和 `state_dict` 包装及明确标注的 draft 参数名。用 `weights_only=True` 读取，逐张量检查 shape、dtype 和有限值，再按 Qwen TP 规则切成两个分片。未知 key 布局、缺层、LoRA 或优化器才有的 checkpoint 需要训练方导出标准 state dict。已有原生 TP2 `manifest.json` 目录可直接设 `HEAD_ROOT`。
 
+Goal Plus 的 `goal-plus-orthrus-draft-deployment-v1` 交付格式也可以直接转换。将同一 step 的全部 rank 文件放在一个目录，并把 `HEAD_PT` 指向该目录。转换会核对所有 rank 和训练基模哈希，在 CPU 上把分开的 Q 和 gate 按 head 交错打包，再按张量布局重分成 TP2。该格式自带训练元数据，训练源匹配时即可使用。可先用单个 rank 运行 `inspect-head`，查看 `checkpoint_info.base_weights_match_pinned_bf16`。
+
 基模的 18 个权重分片默认从官方 ModelScope 仓并行下载，默认 4 路，可通过 `MODEL_DOWNLOAD_WORKERS` 调整。每个完成的分片按固定 Hugging Face 版本的 SHA256 校验，已完成的合格分片会复用。配置、分词器等小文件仍从固定的 Hugging Face 版本下载。需要由 Hugging Face 下载全部权重时，设置 `MODEL_SOURCE=huggingface`。切换下载源前先停止原下载，并保持相同的 `MODEL_ROOT`。
 
 ```bash

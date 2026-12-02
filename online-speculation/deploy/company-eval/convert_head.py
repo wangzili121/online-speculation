@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from collections.abc import Mapping
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -14,6 +15,7 @@ from serving.orthrus.checkpoint import BLOCK, FORMAT, POLICY, VOCABULARY, digest
 from serving.weight import verify_model_identity
 
 MANIFEST_KEYS = ("base_config_sha256", "base_index_sha256", "block_size", "mask_token_id", "hybrid_policy")
+GOAL_PLUS_FORMAT = "goal-plus-orthrus-draft-deployment-v1"
 
 
 def read_checkpoint(path):
@@ -67,7 +69,8 @@ def inspect_checkpoint(checkpoint):
     walk(payload)
     trainer_fields = ("format", "artifact_role", "step", "cache_mode", "persistent_cache_owner",
                       "state_scope", "training_parameterization", "frozen_target", "tp_rank", "tp_world_size")
-    identity_fields = (*MANIFEST_KEYS, "base_model", "base_model_id", "base_model_name_or_path",
+    identity_fields = (*MANIFEST_KEYS, "config_sha256", "execution_dtype", "attn_output_gate",
+                       "zero_centered_rms", "base_model", "base_model_id", "base_model_name_or_path",
                        "model_name_or_path", "model_path", "target_model", "target_model_path",
                        "base_revision", "base_model_revision", "model_revision", "revision",
                        "base_dtype", "target_dtype", "dtype", "quantization", "quant_method",
@@ -79,6 +82,12 @@ def inspect_checkpoint(checkpoint):
             info[f"{section}_keys"] = [str(key) for key in values]
             info[section] = {key: values[key] for key in identity_fields
                              if type(values.get(key)) in (str, int, bool)}
+    weight_hashes = payload.get("source", {}).get("weight_sha256") if isinstance(payload.get("source"), Mapping) else None
+    if isinstance(weight_hashes, Mapping):
+        pinned = json.loads(Path(__file__).with_name("modelscope-shards.json").read_text())["shards"]
+        info["base_weight_shards"] = len(weight_hashes)
+        info["base_weights_match_pinned_bf16"] = weight_hashes == {
+            name: spec["sha256"] for name, spec in pinned.items()}
     tp = payload.get("tp_world_size", 1)
     params = state_dict(payload)
     if type(tp) is int and tp in (1, 2, 4, 8) and any(
@@ -146,16 +155,107 @@ def shard(layer, name, weight, rank):
     return value.to(dtype=dtype, copy=True, memory_format=torch.contiguous_format)
 
 
+def load_goal_plus(model, payloads):
+    """Validate rank identities and adapt Goal Plus' split Q/gate projections."""
+    from blockspec.pypto_qwen38.head import merge_parameter
+
+    first = payloads[0]
+    tp = first.get("tp_world_size")
+    if type(tp) is not int or tp not in (1, 2, 4):
+        raise ValueError("Goal Plus draft must have TP1, TP2, or TP4")
+    ranks = [payload.get("tp_rank") for payload in payloads]
+    if any(type(rank) is not int for rank in ranks) or sorted(ranks) != list(range(tp)):
+        raise ValueError(f"Need all {tp} Goal Plus shards at the same step; supplied ranks: {ranks}")
+    required = dict(format=GOAL_PLUS_FORMAT, artifact_role="deployment",
+                    cache_mode="shared_ar_history_kv", persistent_cache_owner="ar",
+                    state_scope="draft_attention_only", frozen_target=True)
+    identity = ("step", "config", "source", "tp_world_size", "training_parameterization")
+    for payload in payloads:
+        if (any(payload.get(key) != value for key, value in required.items())
+                or any(payload.get(key) != first.get(key) for key in identity)
+                or not isinstance(payload.get("state"), Mapping)):
+            raise ValueError("Goal Plus ranks differ in step, base, config, or draft format")
+    if type(first.get("step")) is not int:
+        raise ValueError("Goal Plus deployment must record a training step")
+    config, source = first["config"], first["source"]
+    if not isinstance(config, Mapping) or not isinstance(source, Mapping):
+        raise ValueError("Goal Plus draft requires model configuration and source hashes")
+    pinned = json.loads(Path(__file__).with_name("modelscope-shards.json").read_text())["shards"]
+    if (source.get("config_sha256") != digest(model / "config.json")
+            or source.get("weight_sha256") != {name: spec["sha256"] for name, spec in pinned.items()}
+            or source.get("tokenizer_sha256", {}).get("tokenizer.json") != digest(model / "tokenizer.json")):
+        raise ValueError("Goal Plus training base hashes differ from the pinned BF16 Qwen3.8 model")
+    base = json.loads((model / "config.json").read_text())["text_config"]
+    layout_fields = ("hidden_size", "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
+                     "head_dim", "layer_types", "linear_num_key_heads", "linear_num_value_heads",
+                     "linear_key_head_dim", "linear_value_head_dim", "linear_conv_kernel_dim")
+    if (any(config.get(key) != base[key] for key in layout_fields)
+            or config.get("attn_output_gate") is not True or config.get("zero_centered_rms") is not True
+            or config.get("attention_bias") is not False):
+        raise ValueError("Goal Plus draft architecture differs from the PyPTO gated-attention layout")
+
+    states = [payload["state"] for _, payload in sorted(zip(ranks, payloads))]
+    aliases = {"q_proj.weight": "q.weight", "k_proj.weight": "k.weight",
+               "v_proj.weight": "v.weight", "o_proj.weight": "o.weight"}
+    expected = {}
+    for layer in range(64):
+        head = f"layers.{layer}.attention.draft."
+        for name, shape in tensor_schema(layer, tp).items():
+            if name == "q_proj.weight":
+                shape = (shape[0] // 2, shape[1])
+                expected[head + "gate.weight"] = shape
+            expected[head + aliases.get(name, name)] = shape
+    for rank, state in enumerate(states):
+        if set(state) != set(expected):
+            raise ValueError(f"Goal Plus rank {rank} does not contain the complete draft tensor schema")
+        for name, shape in expected.items():
+            value = state[name]
+            if not isinstance(value, torch.Tensor) or tuple(value.shape) != shape:
+                raise ValueError(f"Goal Plus rank {rank}: expected {name} with shape {shape}")
+
+    def read(layer, name):
+        head = f"layers.{layer}.attention.draft."
+        values = [state[head + aliases.get(name, name)] for state in states]
+        if name == "q_proj.weight":
+            values = [interleave_q_gate(q, state[head + "gate.weight"], base["head_dim"])
+                      for q, state in zip(values, states, strict=True)]
+        return merge_parameter(layer, name, values)
+
+    supplied = dict(base_config_sha256=source["config_sha256"],
+                    base_index_sha256=digest(model / "model.safetensors.index.json"),
+                    block_size=config.get("block_size"), mask_token_id=config.get("mask_token_id"),
+                    hybrid_policy=POLICY)
+    return supplied, read
+
+
+def interleave_q_gate(q, gate, head_dim):
+    if q.dtype != gate.dtype:
+        raise ValueError("Q and output gate must have the same dtype")
+    width = q.shape[-1]
+    return torch.stack((q.reshape(-1, head_dim, width), gate.reshape(-1, head_dim, width)),
+                       dim=1).reshape(-1, width)
+
+
 def convert(checkpoint, metadata, model, destination):
-    payload = read_checkpoint(checkpoint)
-    state = state_dict(payload)
-    tp = payload.get("tp_world_size")
-    decay = state.get("layers.0.attention.draft.A_log")
-    if type(tp) is int and tp in (2, 4, 8) and isinstance(decay, torch.Tensor) and decay.shape == (48 // tp,):
-        raise ValueError(f"Checkpoint is a single TP{tp} draft shard (rank {payload.get('tp_rank')}). "
-                         "Request a merged unsharded draft checkpoint or the complete rank bundle.")
+    paths = sorted(checkpoint.glob("*.pt")) if checkpoint.is_dir() else [checkpoint]
+    if not paths or len(paths) > 4:
+        raise ValueError("Expected a .pt file or a directory with the complete Goal Plus rank bundle")
+    payloads = [read_checkpoint(path) for path in paths]
+    payload = payloads[0]
+    goal_plus = payload.get("format") == GOAL_PLUS_FORMAT
+    if goal_plus and payload.get("tp_world_size") != len(payloads):
+        raise ValueError(f"Goal Plus checkpoint is TP{payload.get('tp_world_size')}; supply the complete rank bundle")
+    if not goal_plus and checkpoint.is_dir():
+        raise ValueError("A directory input requires Goal Plus deployment checkpoints")
     verify_model_identity(model)
-    supplied = json.loads(metadata.read_text()) if metadata else embedded_contract(payload)
+    if goal_plus:
+        supplied, read = load_goal_plus(model, payloads)
+        if metadata:
+            override = json.loads(metadata.read_text())
+            if any(supplied[key] != override.get(key) for key in MANIFEST_KEYS):
+                raise ValueError("HEAD_META disagrees with the Goal Plus training metadata")
+    else:
+        supplied = json.loads(metadata.read_text()) if metadata else embedded_contract(payload)
     if supplied is None:
         raise ValueError("No base/mask/hybrid contract in the checkpoint. Set HEAD_META to the trainer's JSON metadata.")
     manifest = {key: supplied.get(key) for key in MANIFEST_KEYS}
@@ -167,23 +267,33 @@ def convert(checkpoint, metadata, model, destination):
     manifest.update(format=FORMAT, tp_size=2)
     if destination.exists():
         raise FileExistsError(destination)
-    tensors = collect(state)
+    if not goal_plus:
+        tensors = collect(state_dict(payload))
+
+        def read(layer, name):
+            return tensors[layer, name]
+
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".head-") as raw:
         directory = Path(raw)
         files = {}
         for rank in range(2):
-            weights = {f"layers.{layer}.attention.draft.{name}": shard(layer, name, weight, rank)
-                       for (layer, name), weight in tensors.items()}
+            weights = {f"layers.{layer}.attention.draft.{name}": shard(layer, name, read(layer, name), rank)
+                       for layer in range(64) for name in tensor_schema(layer)}
             file = f"rank{rank}.safetensors"
             save_file(weights, str(directory / file))
             del weights
             files[file] = digest(directory / file)
         (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        (directory / "conversion.json").write_text(json.dumps(
-            dict(checkpoint_sha256=digest(checkpoint), metadata_sha256=digest(metadata) if metadata else None,
-                 rank_sha256=files),
-            indent=2) + "\n")
+        inputs = {path.name: digest(path) for path in paths}
+        checkpoint_hash = (hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+                           if checkpoint.is_dir() else inputs[checkpoint.name])
+        provenance = dict(checkpoint_sha256=checkpoint_hash, metadata_sha256=digest(metadata) if metadata else None,
+                          rank_sha256=files)
+        if goal_plus:
+            provenance.update(input_rank_sha256=inputs, training_step=payload["step"],
+                              input_tp=payload["tp_world_size"], training_source=payload["source"])
+        (directory / "conversion.json").write_text(json.dumps(provenance, indent=2) + "\n")
         load_manifest(directory, model)
         directory.rename(destination)
 
