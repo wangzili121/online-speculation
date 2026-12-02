@@ -1,0 +1,59 @@
+{
+  "complete": true,
+  "physical_cards": "0,1",
+  "context": 512,
+  "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "input_lengths": [
+    313,
+    313
+  ],
+  "full": [
+    128,
+    128,
+    57
+  ],
+  "aligned": [
+    128,
+    127,
+    58
+  ],
+  "batches": {
+    "1": {
+      "cached_boundary_equals_seed": [
+        true
+      ],
+      "cow_preserves_boundary": true,
+      "aligned_boundary_equals_seed": [
+        true
+      ],
+      "aligned_state_exact": [
+        true
+      ],
+      "canonical_state_exact": [
+        false
+      ],
+      "prefix_capacity": 4
+    },
+    "2": {
+      "cached_boundary_equals_seed": [
+        true,
+        true
+      ],
+      "cow_preserves_boundary": true,
+      "aligned_boundary_equals_seed": [
+        true,
+        true
+      ],
+      "aligned_state_exact": [
+        true,
+        true
+      ],
+      "canonical_state_exact": [
+        false,
+        false
+      ],
+      "prefix_capacity": 4
+    }
+  },
+  "scope": "KV and GDN state comparisons"
+}

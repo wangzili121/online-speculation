@@ -541,3 +541,16 @@ logical width 32 from 1.663 to 1.585 ms. Width 1 is neutral within this
 measurement. The full last-4 learner comparison is a separate gate for
 adopting this variant.
 [Raw timing and benchmark source](validation/pypto-qwen38/tp2-round6-20261201/gdn-vjp-state-reuse/)
+
+### Target prefill segmentation and prefix reuse
+
+A state-only native AR probe on the same BF16 TP2 model used 313-token prompts
+with a 255-token prefix. In both batch shapes, the restored state matched the
+saved prefix, and copying the partially filled physical KV page preserved
+the restored state. At the end of prefill, the cached route and an uncached
+route forced to split 128/127/58 had the same KV/GDN state fingerprints.
+The normal uncached 128/128/57 partition ended with a different fingerprint
+for each request. This narrows the reproducible difference to target prefill
+partitioning. The state-only result does not establish a final logit delta.
+A separate run uses the compact-tail layout to read the final logits.
+[State data](validation/pypto-qwen38/tp2-round6-20261201/prefix-prefill-state-parity.json)
