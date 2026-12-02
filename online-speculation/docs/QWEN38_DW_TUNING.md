@@ -591,3 +591,5 @@ deployment.
 将 Adam 更新和 BF16 执行视图生成合在一次参数读取中。真实 last-4 使用 step160、111 卡 7、512 上下文、物理 16 行，五个有效更新和一个无效输入的判定、梯度统计及最终 6.37 GB 状态逐位一致。排除首个冷步骤和无效更新后，四步优化器中位数从 109.25 降到 106.06 ms，整步从 184.12 降到 180.65 ms。当前数据使用本地发布探针。TP2 跨卡发布和整条请求用时另测。[四层实测原始数据](validation/pypto-qwen38/tp2-round6-20261201/adam-render-fusion-last4-ab.json)
 
 GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、512 上下文的同一组 12 条 GSM8K 完成。单／双请求 92 行抽查 draft 全词表 logits 逐位一致，序列与同卡 AR 一致。原版与融合吞吐分别为 36.01→35.98 和 62.44→61.69 tok/s。原台架的投影耗时优势在实际整网中未保留，因此继续采用原来的投影调度。[实机结果](validation/pypto-qwen38/tp2-round6-20261201/draft-gdn-qz-nz-serving-ab.json)
+
+167 卡 0/1 的真实 27B 双卡验了紧凑 GDN 回滚分配。512 上下文、K32／31 候选，覆盖 4／8／16 行的 11 组单／双请求布局。166 行全词表 logits、16 份接受后 KV/GDN 状态和 16 行恢复后续写 logits 与逐 token 参考完全一致。16 行配置每 rank 只分配 2,478,833,664 字节快照，由 9.23 GiB 降到 2.31 GiB。台架仅加载原生目标权重用于隔离 verifier，未用来报告完整 Orthrus 服务的 HBM 或吞吐。[原始精度及显存数据](validation/pypto-qwen38/tp2-round6-20261201/compact-verifier-allocation-parity.json)
