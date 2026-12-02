@@ -222,19 +222,22 @@ CPU 台架使用 248,320 词表、temperature=1、Top-K8 和相同种子，逐�
 | --- | ---: | ---: |
 | AR | 22.19 | 42.11 |
 | 原生 MTP3 | 66.89 | 109.20 |
+| K4 / 三候选，独立编译 | 32.96 | 59.53 |
 | K4 / 三候选，通过 K8 已编译图 | 32.92 | 59.61 |
 | K8 / 五候选，旧 head | 36.37 | 62.37 |
 | K8 / 七候选，旧 head | 36.20 | 62.42 |
 | K8 / 五候选，约 4.5 接受数回放 | 59.54 | 101.56 |
 | K8 / 七候选，约 4.5 接受数回放 | 58.26 | 100.66 |
 
-K8 五候选的受控回放与 MTP3 相差约 11.0%／7.0%。K16、K32 和独立编译的 K4 三候选继续测量。独立 K4 将包括双请求跳过填充归约的编译路径。[AR](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-mtp3.json) · [K8](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth8.json)
+K8 五候选的受控回放与 MTP3 相差约 11.0%／7.0%。相同候选预算的独立 K4 三候选比 MTP3 慢 50.73%／45.49%。[K4](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-standalone-k4.json)[AR](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-mtp3.json) · [K8](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth8.json)
+
+K16/15 和 K32/31 在同一对卡、相同 checkpoint、512 上下文及 12 条留出请求上通过逐 token 精度复验。旧 head 单／双请求的 K16 为 35.46／59.51 tok/s（平均接受 2.30／2.31），K32 为 32.75／52.86 tok/s。约 4.5 受控回放的 K16/K32 分别达到 56.97／95.73 和 52.98／85.15 tok/s。在已测宽度中，旧 head 单请求最佳为 K8 五候选 36.37 tok/s，双请求最佳为 K8 七候选 62.42 tok/s，五候选双请求为 62.37 tok/s。[完整宽度指标](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-standalone-summary.json) · [K16](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth16.json) · [K32](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth32.json)
 
 ## 混合请求验证
 
 61 卡 4/6、K32/31 候选、12 条 GSM8K、512 上下文。逐请求的输出、采样 RNG 以及候选和接受计数一致。真实混合批的验证调用由 159 降到 141，强制 greedy 长前缀的两种行顺序分别由 185→138 和 182→137。两个采样请求保持各四行和 155 次验证，同样路径仍有 12.5% 墙钟波动。保留此轮精度与调用数，关闭运行时跟踪后二次交错测量，作为部署决策依据。[K32 混合批原始数据](validation/pypto-qwen38/tp2-round6-20261201/k32-mixed-verification.json)
 
-K16/15 和 K32/31 在同一对卡、相同 checkpoint、512 上下文及 12 条留出请求上通过逐 token 精度复验。旧 head 单／双请求的 K16 为 35.46／59.51 tok/s（平均接受 2.30／2.31），K32 为 32.75／52.86 tok/s。约 4.5 受控回放的 K16/K32 分别达到 56.97／95.73 和 52.98／85.15 tok/s。在已测宽度中，旧 head 单请求最佳为 K8 五候选 36.37 tok/s，双请求最佳为 K8 七候选 62.42 tok/s，五候选双请求为 62.37 tok/s。独立编译三候选的 K4 对照和更高接受长度回放已安排在同一对卡上。[完整宽度指标](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-summary.json) · [K16](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth16.json) · [K32](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth32.json)
+61 卡 0/1 关闭跟踪后，对 K8 七候选、512 上下文和八条 GSM8K（各 64 token）交错复测。真实混合批的验证调用由 112 降至 100，吞吐从 30.80 升至 31.56 tok/s。受控长前缀回放由 124 降至 92 次验证，吞吐从 28.83 升至 33.56 tok/s。纯采样保持 108 次验证，吞吐为 22.68／22.46 tok/s。三种用例的输出、接受统计和最终 RNG 一致。[K8 交错对照](validation/pypto-qwen38/tp2-round6-20261201/k8-mixed-verification-abba.json)
 
 ## 本轮整网取舍
 
