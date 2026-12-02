@@ -381,3 +381,7 @@ K16/15 和 K32/31 在同一对卡、相同 checkpoint、512 上下文及 12 条�
 4K 起草 Attention 的分段 kernel 尝试在同一 tile 中让两个 query head 复用一次分页 K/V 加载，仍分别维持原来的 softmax 统计和加权累加。111 卡 7，两个物理块宽 16／32、每 rank 12 query heads／2 KV heads、256 head dim，14 个跨页和近 4K 用例与部署版逐位一致。最长两个 case 在 16 行时约慢 1.2%–3.6%，32 行时相差不到 1%，部署保留原版。另用 4K/K32 生成了四个 A2 binary；本组 32 行 Attention 仅算子级验收。[分页 KV 复用对照](validation/pypto-qwen38/tp2-round6-20261201/gqa-long-history-pair.json)
 
 last-1 的 Q/O 发布走两个非活跃 rank 分片。用现有卡内复制写 rank 0，再经既有通信算子写 rank 1，其余较小参数仍走主机路径。167 卡 2/3 从同一个 step160 后缀重置 Adam，以真实 27B BF16、512 上下文、K8 三候选、8 条请求各 64 token 做同 worker 对照。每 8 轮训练一次、每两步发布。Greedy 输出与 AR 逐 token 一致，22／21 次更新、11／10 次发布的非计时统计及终态 12 个分片哈希完全一致。单／双请求平均发布从 54.93／53.20 ms 降到 13.32／13.28 ms，持续在线吞吐 27.48→28.10／47.21→48.92 tok/s。独立初次通信预热 3.13 s，未加入稳态吞吐。60 项学习器与 18 项 standalone Orthrus 测试通过。[输出、权重与逐步计时](validation/pypto-qwen38/tp2-round6-20261201/last1-peer-publication.json)
+
+GDN 门控融合完成 61 卡 6/7 的真实 BF16 27B 对照。512 总上下文、全层 head、K8 七候选、12 条 GSM8K 各生成 64 token。单／双请求的起草累计时间从 9.763／5.495 s 降到 9.729／5.482 s。完整吞吐为 36.448→36.543／62.526→62.654 tok/s。六次起草共 63 行完整 BF16 词表 logits 的摘要一致，输出逐 token 匹配同并发 AR，接受、拒绝和调用统计不变。收益不足 0.3%，当前保留原部署路径。[整网对照](validation/pypto-qwen38/tp2-round6-20261201/draft-gdn-ab-serving.json)
+
+last-1 跨卡发布通过后，fork `ebcd12b` 接入原有 `--orthrus-peer-publication 1` 开关，并固定包含同版学习器的提交。两仓的回归保持 K4/K8 的默认路径、last-4 和固定 head 的 4K 配置。[部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/ebcd12b)
