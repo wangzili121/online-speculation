@@ -1,0 +1,190 @@
+{
+  "complete": true,
+  "arms": {
+    "AR/B1": {
+      "concurrency": 1,
+      "seconds": 35.375537887,
+      "tok_s": 21.70991724431783,
+      "stats": {
+        "proposed": 0,
+        "accepted": 0,
+        "rejected_rounds": 0,
+        "draft_ns": 0,
+        "verify_ns": 34411824372,
+        "rounds": 0,
+        "verify_calls": 0,
+        "restore_ns": 0,
+        "skipped_draft_requests": 0
+      }
+    },
+    "Orthrus/B1/threshold-0": {
+      "concurrency": 1,
+      "seconds": 21.398730082,
+      "tok_s": 35.88998024915598,
+      "stats": {
+        "proposed": 1112,
+        "accepted": 521,
+        "rejected_rounds": 208,
+        "draft_ns": 9999430840,
+        "verify_ns": 10697269509,
+        "rounds": 231,
+        "verify_calls": 231,
+        "restore_ns": 342126789,
+        "skipped_draft_requests": 0
+      }
+    },
+    "Orthrus/B1/threshold-2": {
+      "concurrency": 1,
+      "seconds": 21.074947738000002,
+      "tok_s": 36.44137150647486,
+      "stats": {
+        "proposed": 1107,
+        "accepted": 520,
+        "rejected_rounds": 206,
+        "draft_ns": 9834909262,
+        "verify_ns": 10640736932,
+        "rounds": 230,
+        "verify_calls": 230,
+        "restore_ns": 300240545,
+        "skipped_draft_requests": 2
+      }
+    },
+    "Orthrus/B1/threshold-1": {
+      "concurrency": 1,
+      "seconds": 21.651406663000003,
+      "tok_s": 35.47113644641075,
+      "stats": {
+        "proposed": 1089,
+        "accepted": 510,
+        "rejected_rounds": 205,
+        "draft_ns": 9714751359,
+        "verify_ns": 11212130264,
+        "rounds": 225,
+        "verify_calls": 225,
+        "restore_ns": 329277971,
+        "skipped_draft_requests": 15
+      }
+    },
+    "Orthrus/B1/threshold-3": {
+      "concurrency": 1,
+      "seconds": 21.096105376,
+      "tok_s": 36.40482384363304,
+      "stats": {
+        "proposed": 1112,
+        "accepted": 521,
+        "rejected_rounds": 208,
+        "draft_ns": 9880725844,
+        "verify_ns": 10612671915,
+        "rounds": 231,
+        "verify_calls": 231,
+        "restore_ns": 311423005,
+        "skipped_draft_requests": 0
+      }
+    },
+    "AR/B2": {
+      "concurrency": 2,
+      "seconds": 18.270155505,
+      "tok_s": 42.03576700755618,
+      "stats": {
+        "proposed": 0,
+        "accepted": 0,
+        "rejected_rounds": 0,
+        "draft_ns": 0,
+        "verify_ns": 17883901020,
+        "rounds": 0,
+        "verify_calls": 0,
+        "restore_ns": 0,
+        "skipped_draft_requests": 0
+      }
+    },
+    "Orthrus/B2/threshold-3": {
+      "concurrency": 2,
+      "seconds": 12.208052838,
+      "tok_s": 62.90929521614182,
+      "stats": {
+        "proposed": 1112,
+        "accepted": 517,
+        "rejected_rounds": 207,
+        "draft_ns": 5487852799,
+        "verify_ns": 6361762897,
+        "rounds": 231,
+        "verify_calls": 122,
+        "restore_ns": 180611680,
+        "skipped_draft_requests": 0
+      }
+    },
+    "Orthrus/B2/threshold-1": {
+      "concurrency": 2,
+      "seconds": 12.725464455000001,
+      "tok_s": 60.35143178591354,
+      "stats": {
+        "proposed": 1086,
+        "accepted": 505,
+        "rejected_rounds": 204,
+        "draft_ns": 5631334288,
+        "verify_ns": 6721201970,
+        "rounds": 224,
+        "verify_calls": 126,
+        "restore_ns": 184676299,
+        "skipped_draft_requests": 16
+      }
+    },
+    "Orthrus/B2/threshold-2": {
+      "concurrency": 2,
+      "seconds": 12.215662336000001,
+      "tok_s": 62.87010715224798,
+      "stats": {
+        "proposed": 1107,
+        "accepted": 516,
+        "rejected_rounds": 205,
+        "draft_ns": 5495601958,
+        "verify_ns": 6361506313,
+        "rounds": 230,
+        "verify_calls": 122,
+        "restore_ns": 181596371,
+        "skipped_draft_requests": 2
+      }
+    },
+    "Orthrus/B2/threshold-0": {
+      "concurrency": 2,
+      "seconds": 12.249366863,
+      "tok_s": 62.697118029813716,
+      "stats": {
+        "proposed": 1112,
+        "accepted": 517,
+        "rejected_rounds": 207,
+        "draft_ns": 5503961137,
+        "verify_ns": 6380596640,
+        "rounds": 231,
+        "verify_calls": 122,
+        "restore_ns": 181978347,
+        "skipped_draft_requests": 0
+      }
+    }
+  },
+  "context": 512,
+  "tp": 2,
+  "cards": "0,1",
+  "width": 8,
+  "candidates": 5,
+  "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "head_manifest_sha256": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "input_lengths": [
+    51,
+    41,
+    55,
+    87,
+    51,
+    79,
+    38,
+    52,
+    69,
+    65,
+    78,
+    124
+  ],
+  "tokens_per_request": 64,
+  "shutdown": true,
+  "exact": true
+}

@@ -609,3 +609,9 @@ GDN 输入投影融合 NZ 权重的整网对照在 61 卡 3/5、K8 七候选、5
 61 卡 0/1 的 last-4 对照为每个性能臂预热相同的单／双请求形状并重置训练状态。K8 三候选、313-token 输入，完整在线用时的单／双吞吐从 20.11／21.08 提到 20.88／21.41 tok/s，验证累计时间减少 5.4%／3.4%，输出、RNG、更新和发布后的权重再次全等。四行逐行归约随部署提交 `00ef383` 启用。精度覆盖固定 head、温度 1、跨页回滚及 last-1/last-4，发布包 19 项 CPU 测试通过。[预热后在线结果](validation/pypto-qwen38/tp2-round6-20261201/short-rowwise-last4-warmed.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/00ef3830da3d9ad690a4392f94592d2137016be5)
 
 167 同卡 last-1 异步回归也通过，64／66 次 lookahead，固定种子轨迹、各步更新统计及两 rank 发布权重全等。单请求同热度下持平，双请求异步臂的首次起草多 3.54 秒。异步仍需对每个 B2 性能臂预热后复测。[异步 last-1 细节](validation/pypto-qwen38/tp2-round6-20261201/orth-async-last1-ab.json)
+
+61 卡 2/4 的独立设备追踪使用同一发布版、同样 51-token 前缀、相同模型和请求数。每次只执行一次真实 dispatch，采集后与独立正常执行逐 token 对齐。用实际编译的 kernel metadata 解释匿名函数编号，对每 rank 合并同时运行任务的时间段。最长的 Orthrus K8 起草调度在单／双请求分别约 39.8／42.2 ms，投影及 FFN 活跃约 27 ms，双向 Attention 约 0.45／1.11 ms。八行 verifier 主调度约 37.8／41.7 ms，原生 MTP3 四行主调度约 35.1／37.8 ms。MTP 的额外入口及所有方案的端到端吞吐另计。各类别可能重叠，profile 的主机墙钟包含采集开销，设备任务区间也不等于硬件带宽计数器。[设备区间数据](validation/pypto-qwen38/tp2-round6-20261201/matched-device-attribution.json)
+
+167 卡 2/3 比较给 K8 起草的 64 层 FFN down 单独加载 NZ 权重。512 上下文、七候选、12 条 GSM8K 各输出 64 token，单／双抽查 112 行全词表 draft logits 逐位一致。单请求 23.05→23.37，双请求 41.90→42.11 tok/s，同时每 rank 多分配 5.31 GiB。保持共同 ND 权重。该节点的两个性能臂使用同一 head 文件，抽样校验显示该文件与 61 的历史 head 权重不同，两者的 manifest 文本相同，吞吐不跨节点合并。[实机及显存数据](validation/pypto-qwen38/tp2-round6-20261201/draft-nz-down-ab.json)
+
+连续零接受后跳过一轮起草，在 61 卡 0/1、K8 五候选、512 上下文下完成。同一真实 head，关闭／单次／连续两次零接受的单／双吞吐分别为 35.89／62.70、35.47／60.35 和 36.44／62.87 tok/s。双次阈值各只触发两次，三次阈值未触发。全部 greedy 输出与 AR 逐 token 匹配，默认调度保留。[流量及分段详情](validation/pypto-qwen38/tp2-round6-20261201/zero-acceptance-fallback-ab.json)

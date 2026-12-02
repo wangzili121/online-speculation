@@ -1,0 +1,101 @@
+{
+  "complete": true,
+  "cards": "2,3",
+  "context": 512,
+  "width": 8,
+  "candidates": 7,
+  "physical_draft_rows": {
+    "1": 16,
+    "2": 8
+  },
+  "prompts": [
+    51,
+    41,
+    55,
+    87,
+    51,
+    79,
+    38,
+    52,
+    69,
+    65,
+    78,
+    124
+  ],
+  "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "head_manifest_sha256": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "memory_after_startup": [
+    {
+      "rank": 0,
+      "committed_bytes": 42787742613,
+      "hbm_used_bytes": 43224494080,
+      "hbm_total_bytes": 65452113920
+    },
+    {
+      "rank": 1,
+      "committed_bytes": 42787742613,
+      "hbm_used_bytes": 43222310912,
+      "hbm_total_bytes": 65452113920
+    }
+  ],
+  "shutdown": true,
+  "exact": true,
+  "cases": {
+    "1": {
+      "tok_s": [
+        23.050755685218867,
+        23.369804347270435
+      ],
+      "draft_ns": [
+        15597783461,
+        15512246592
+      ],
+      "rounds": 357,
+      "logits_rows": 38
+    },
+    "2": {
+      "tok_s": [
+        41.90286560658345,
+        42.11436321056428
+      ],
+      "draft_ns": [
+        8332332360,
+        8359994412
+      ],
+      "rounds": 354,
+      "logits_rows": 74
+    }
+  },
+  "hbm_after_startup": {
+    "baseline": [
+      {
+        "rank": 0,
+        "committed_bytes": 42787742613,
+        "hbm_used_bytes": 43224494080,
+        "hbm_total_bytes": 65452113920
+      },
+      {
+        "rank": 1,
+        "committed_bytes": 42787742613,
+        "hbm_used_bytes": 43222310912,
+        "hbm_total_bytes": 65452113920
+      }
+    ],
+    "packed": [
+      {
+        "rank": 0,
+        "committed_bytes": 48491956949,
+        "hbm_used_bytes": 48928755712,
+        "hbm_total_bytes": 65452113920
+      },
+      {
+        "rank": 1,
+        "committed_bytes": 48491956949,
+        "hbm_used_bytes": 48928182272,
+        "hbm_total_bytes": 65452113920
+      }
+    ]
+  }
+}
