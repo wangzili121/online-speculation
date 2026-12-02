@@ -8,19 +8,31 @@ state="${WORK_ROOT:-$storage/orthrus-eval-work}"
 mkdir -p "$state"
 state="$(cd -- "$state" && pwd)"
 data="${DATA_ROOT:-$state/data}"
-image="${EVAL_IMAGE:-orthrus-qwen38-company:de3a335-mtp}"
 export PYPTO_BASE_IMAGE="${RUNTIME_IMAGE:-orthrus-qwen38-runtime:cann911-9875278}"
 export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
-qwen_pin=de3a3358c6781cfeb79b748cfa03cae7188c673c
-learner_pin=51774d35e4b408c50bc54acaf1bc5b1a9983a3d8
+case "${ORTHRUS_EVAL_PROFILE:-baseline}" in
+  baseline)
+    qwen_pin=de3a3358c6781cfeb79b748cfa03cae7188c673c
+    learner_pin=51774d35e4b408c50bc54acaf1bc5b1a9983a3d8
+    default_image=orthrus-qwen38-company:de3a335-mtp
+    verifier_rows=4;;
+  forward)
+    qwen_pin=0ae5958b66059a6e687f96e810cdac5e437c8d00
+    learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
+    default_image=orthrus-qwen38-company:0ae5958-forward
+    verifier_rows=8;;
+  *) echo 'ORTHRUS_EVAL_PROFILE must be baseline or forward' >&2; exit 2;;
+esac
+image="${EVAL_IMAGE:-$default_image}"
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {gsm8k|overnight|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 overnight    Compare K8/7, K4/3 and K6/5 on the same TP2 pair with shared native baselines
+overnight-optimized   Try the forward candidate on a short K8 run, then run the full matrix
 all          Prepare from public sources, run smoke, then all datasets
 prepare      Pull the public CANN image, build pinned PyPTO and evaluation images, download data and BF16 model
 sources      Fetch and verify the two GitHub source revisions used in the image
@@ -81,7 +93,9 @@ build() {
   ctx="$(mktemp -d "$state/docker-context.XXXXXXXX")"
   cp "$here"/{Dockerfile,benchmark.py,prepare_data.py,convert_head.py,device_probe.py,container-start.sh,modelscope-shards.json} "$ctx/"
   sources "$ctx"
-  docker build --build-arg "PYPTO_BASE_IMAGE=$PYPTO_BASE_IMAGE" -t "$image" "$ctx"
+  docker build --network="${DOCKER_BUILD_NETWORK:-host}" \
+    --build-arg "PYPTO_BASE_IMAGE=$PYPTO_BASE_IMAGE" --build-arg "QWEN_PIN=$qwen_pin" \
+    --build-arg "LEARNER_PIN=$learner_pin" --build-arg "VERIFIER_ROWS=$verifier_rows" -t "$image" "$ctx"
   if [[ -n "${SAVE_IMAGE:-}" ]]; then docker save -o "$SAVE_IMAGE" "$image"; fi
 }
 
@@ -114,7 +128,12 @@ prepare() {
   else
     WORK_ROOT="$state" bash "$here/runtime.sh"
   fi
-  build
+  if [[ "${SKIP_EVAL_BUILD:-0}" == 1 ]]; then
+    load_eval_image
+    docker image inspect "$image" >/dev/null
+  else
+    build
+  fi
   download
   if [[ "${SKIP_MODEL_DOWNLOAD:-0}" != 1 ]]; then model; fi
 }
@@ -343,9 +362,49 @@ smoke() {
       --candidates 3 --stride 2 --publish-every 1 --replay-seen --device-probe "$@"
 }
 
+overnight_optimized() {
+  : "${NPU_DEVICES:?Set NPU_DEVICES to the two assigned physical card IDs}"
+  local base stable_reuse
+  base="${RUN_DIR:-$state/results/gsm8k-forward-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  mkdir -p "$base"
+  base="$(cd "$base" && pwd)"
+  printf 'Results: %s\n' "$base"
+  if env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=forward SKIP_EVAL_BUILD=0 DATASETS=gsm8k \
+       bash "$here/run.sh" prepare &&
+     env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=forward BASELINE_REPORT= RUN_DIR="$base/smoke" \
+       bash "$here/run.sh" smoke --context 1024 --width 8 --candidates 7 --mtp &&
+     python3 - "$base/smoke/report.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as stream:
+    report = json.load(stream)
+assert report["complete"]
+assert report["arm_settings"]["fixed"]["verify_rows"] == 8
+for arm in ("mtp_stream", "fixed_stream", "online_stream", "frozen_holdout"):
+    assert not report["phases"][arm]["greedy_mismatches"], arm
+for arm in ("fixed_stream", "online_stream"):
+    stats = report["phases"][arm]["total"]["counters"]
+    assert stats["verify_calls"] == stats["rounds"] > 0, arm
+assert report["phases"]["online_stream"]["total"]["counters"]["publications"] > 0
+PY
+  then
+    echo 'Forward smoke passed. Running the optimized matrix.'
+    env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=forward SKIP_EVAL_BUILD=1 BASELINE_REPORT= \
+      RUN_DIR="$base/optimized" bash "$here/run.sh" overnight "$@"
+  else
+    echo 'Forward smoke did not pass. Running the previous matrix.'
+    stable_reuse=0
+    if docker image inspect orthrus-qwen38-company:de3a335-mtp >/dev/null 2>&1; then stable_reuse=1; fi
+    env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=baseline SKIP_EVAL_BUILD="$stable_reuse" BASELINE_REPORT= \
+      RUN_DIR="$base/baseline" bash "$here/run.sh" overnight "$@"
+  fi
+}
+
 case "${1:-}" in
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
   overnight) shift; overnight "$@";;
+  overnight-optimized) shift; overnight_optimized "$@";;
   all) shift; prepare; ensure_head; RUN_DIR="$state/results/smoke-$(date -u +%Y%m%dT%H%M%SZ)-$$" smoke; full "$@";;
   prepare) prepare;;
   sources) sources;;

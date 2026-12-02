@@ -80,8 +80,9 @@ def init_report(args, tokenizer, head_mode, mask):
         tp=2, objective="tv" if args.layers else None,
         packages={name: importlib.metadata.version(name) for name in ("pypto", "simpler", "torch", "transformers")},
         image_id=os.environ.get("ORTHRUS_EVAL_IMAGE_ID"),
-        source_pins=dict(qwen="de3a3358c6781cfeb79b748cfa03cae7188c673c",
-                         learner="51774d35e4b408c50bc54acaf1bc5b1a9983a3d8"),
+        source_pins=dict(
+            qwen=os.environ.get("ORTHRUS_EVAL_QWEN_PIN", "de3a3358c6781cfeb79b748cfa03cae7188c673c"),
+            learner=os.environ.get("ORTHRUS_EVAL_LEARNER_PIN", "51774d35e4b408c50bc54acaf1bc5b1a9983a3d8")),
         physical_devices=os.environ.get("ORTHRUS_EVAL_PHYSICAL_DEVICES"),
         host=os.environ.get("ORTHRUS_EVAL_HOST"), phases={})
     for name in ("business", "exclude"):
@@ -363,14 +364,17 @@ def main():
     arms = [("ar", ServingConfig(**common, speculative_method="qwen3_5_mtp", speculative_tokens=0))]
     if args.mtp:
         arms.append(("mtp", ServingConfig(**common, speculative_method="qwen3_5_mtp", speculative_tokens=3)))
+    wide = os.environ.get("ORTHRUS_EVAL_VERIFIER_ROWS") == "8" and args.candidates >= 4 and not args.temperature
+    verifier = {"orthrus_verify_rows": 8} if wide else {}
     arms.append(("fixed", ServingConfig(
-        **common, speculative_method="orthrus", speculative_tokens=args.candidates,
+        **common, **verifier, speculative_method="orthrus", speculative_tokens=args.candidates,
         orthrus_head=args.head, orthrus_block_size=args.width, orthrus_online_layers=args.layers,
         orthrus_update_stride=args.stride, orthrus_learning_rate=args.lr,
         orthrus_publish_every=args.publish_every)))
     report["arm_settings"] = {name: dict(method=config.speculative_method,
                                         candidates=config.speculative_tokens)
                               for name, config in arms}
+    report["arm_settings"]["fixed"]["verify_rows"] = 8 if wide else 4
     report["shutdown"] = {}
     if args.baseline_report:
         native = [name for name, _ in arms if name != "fixed"]

@@ -55,7 +55,9 @@ printf 'PID=%s  Results=%s\n' "$!" "$RUN_DIR"
 
 顶层 `results.csv` 在每档成功完成后增加结果，`status.tsv` 记录完成状态和退出码。单档的 `summary.md`、`gsm8k/report.json` 和 `gsm8k/run.log` 保存在对应的 `k*-c*/` 目录。单档执行失败会记录并继续后续档位。若需要缩短今晚的请求流，可以传 `overnight --stream 64 --holdout 16`。每次新矩阵使用新的 `RUN_DIR`。
 
-此分支使用已验证的 4 行目标 verifier。起草宽度大于 4 的配置可能分多次执行目标模型，从 `verify_calls_per_draft_round` 可看出额外调用的频率。
+已有基模和运行时镜像时，可用 `SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1 bash run.sh overnight-optimized`。这个入口使用独立的 `0ae5958-forward` 评测镜像，先完成 K8 冒烟并核对逐 token 输出、在线发布和每轮验证调用数，通过后按 K8、K4、K6 执行矩阵。K8、K6 启用八行 verifier，K4 使用四行。冒烟失败后自动用原镜像执行矩阵。日志分别保存在 `smoke/`、`optimized/` 或 `baseline/`。两种镜像的源码 SHA 与比较口径均写入报告。
+
+普通 `overnight` 仍使用四行目标 verifier。起草宽度大于 4 的配置可能分多次执行目标模型，从 `verify_calls_per_draft_round` 可看出额外调用的频率。
 
 ### 单独构建镜像
 
