@@ -143,6 +143,13 @@ class SuffixOptimizer:
             self.scratch_dirty = False
         self.run(self.programs.zero,self.candidate[0])
 
+    def single_block_gradients(self):
+        # The backward graph overwrites every parameter view. Clear the flat
+        # destination first so alignment padding still contributes zero to norm.
+        destination = self.candidate[0]
+        self.run(self.programs.zero, destination)
+        return self.layout.gradients(destination)
+
     def accumulate(self):
         self.run(self.programs.accumulate,self.candidate[0],self.scratch,self.candidate[0])
 
