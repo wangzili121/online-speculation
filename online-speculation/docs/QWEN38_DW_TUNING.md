@@ -233,3 +233,15 @@ K8 五候选的受控回放与 MTP3 相差约 11.0%／7.0%。K16、K32 和独立
 ## 混合请求验证
 
 61 卡 4/6、K32/31 候选、12 条 GSM8K、512 上下文。逐请求的输出、采样 RNG 以及候选和接受计数一致。真实混合批的验证调用由 159 降到 141，强制 greedy 长前缀的两种行顺序分别由 185→138 和 182→137。两个采样请求保持各四行和 155 次验证，同样路径仍有 12.5% 墙钟波动。保留此轮精度与调用数，关闭运行时跟踪后二次交错测量，作为部署决策依据。[K32 混合批原始数据](validation/pypto-qwen38/tp2-round6-20261201/k32-mixed-verification.json)
+
+K16/15 和 K32/31 在同一对卡、相同 checkpoint、512 上下文及 12 条留出请求上通过逐 token 精度复验。旧 head 单／双请求的 K16 为 35.46／59.51 tok/s（平均接受 2.30／2.31），K32 为 32.75／52.86 tok/s。约 4.5 受控回放的 K16/K32 分别达到 56.97／95.73 和 52.98／85.15 tok/s。在已测宽度中，旧 head 单请求最佳为 K8 五候选 36.37 tok/s，双请求最佳为 K8 七候选 62.42 tok/s，五候选双请求为 62.37 tok/s。独立编译三候选的 K4 对照和更高接受长度回放已安排在同一对卡上。[完整宽度指标](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-summary.json) · [K16](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth16.json) · [K32](validation/pypto-qwen38/tp2-round6-20261201/rowwise-matched-orth32.json)
+
+## 本轮整网取舍
+
+起草 TP 归约只融合 Attention 后 RMSNorm 的同进程复验在 61 卡 4/6 完成，512 上下文、K8 七候选，12 条 GSM8K 各 64 token。单／双请求共 42 行 BF16 全词表 draft logits 的哈希一致，全部输出及接受数相同。实际旧 head 单／双请求吞吐变化 +1.49%／−0.17%，约 4.5 受控回放是 +2.65%／+0.37%。起草耗时降低 1.70%–4.20%，继续比较把下一层输入 RMSNorm 也融合的版本。[起草整网](validation/pypto-qwen38/tp2-round6-20261201/draft-reduction-rms-serving.json)
+
+采样延迟归一化在 61 卡 2/7 的 K8 七候选、512 上下文的真实请求中等输出、接受记录和最终 RNG 一致。temperature=1 Top-K8 的单／双请求变化 −6.10%／+0.46%，无过滤双采样用例 +3.26%，Top-K8/greedy 混合 +0.12%。整网收益缺乏稳定性，保留原路径。[采样整网](validation/pypto-qwen38/tp2-round6-20261201/sampled-lazy-normalize-serving.json)
+
+## 复用双向通信窗
+
+61 卡 2/7，90 MiB BF16 Q/O 传输和 rank 1→0 的 9216×128 FP32 GDN 状态切片交替提交。分别用 NaN 清目标缓冲后核对两类数据逐位一致。冷启动累计从 6.845 降到 3.020 s。稳定态分别约 1.14 和 5.4 ms，独立和共享方案差异在 0.03 ms 内。线上版本保留原 GDN 状态索引和相同 FP32/BF16 形状，实机对照单独进行。[正反向通信台架](validation/pypto-qwen38/tp2-round6-20261201/shared-bidirectional-window.json)
