@@ -116,6 +116,8 @@ K4 三候选在本轮两种并发下最快，比 AR 高 46.81%／44.21%，吞吐
 
 八行 verifier 的逐行 TP 归约在两张 A2 上使用 16×5120 物理布局、连续 128 次通信。7／12／16 行有效输入的耗时分别从 6.73／6.86／6.76 ms 降到 3.24／4.25／4.55 ms。两 rank 的残差及 RMSNorm 结果逐位一致，该项正在做完整服务验证。[归约实测](validation/pypto-qwen38/tp2-round6-20261201/verifier-rowwise-reduce.json)
 
+部署提交 `be45225` 为八行 verifier 复用原生 M16 投影。61 卡 0/1 同进程、真实 27B BF16、K8 七候选，实际 head 的单／双请求分别由 34.01／59.00 提到 34.75／60.09 tok/s。平均接受约 4.5 的受控回放由 55.35／94.51 提到 56.28／97.65 tok/s。验证累计耗时下降 2.91%–4.86%，所有 greedy 输出、接受和拒绝计数一致。71 行全词表 logits、10 行续写和 10 组 KV 与 GDN 状态逐位一致。[八行宽投影指标](validation/pypto-qwen38/tp2-round6-20261201/grouped-wide-projection.json)
+
 起草 GDN 将每个块的 Q/K/V 一次搬入向量缓冲。同一次 dispatch 计算 48 层，单／双请求四种有效块宽逐位一致且未改写历史。隔离用时减少约 7–56 μs，尚未达到启用整网候选的收益量级。[GDN 实测](validation/pypto-qwen38/tp2-round6-20261201/draft-gdn-resident.json)
 
 起草侧 LM 投影与 greedy top-1 融合的六组 M16 独立对照逐位一致，从 2.05–2.22 ms 降到 1.81–1.86 ms。整网 K4 三候选的单请求为 32.88 → 32.88 tok/s，双请求为 59.64 → 59.81 tok/s。全部 greedy 以及纯采样、混合温度的固定种子输出一致。该版本仍为独立候选。[起草服务指标](validation/pypto-qwen38/tp2-round6-20261201/draft-top1-serving.json)
@@ -143,3 +145,5 @@ K4 三候选在本轮两种并发下最快，比 AR 高 46.81%／44.21%，吞吐
 | 再加 rank 1 QKV 和输出投影跨卡发布 | 19.66 | 58.55 |
 
 同进程的 AR 为 20.02 tok/s，固定 head 为 27.93 tok/s。四个通信域各自第一次使用约 3.1 s，合计约 12.5 s，计在初始化栏。样本包含 160 个输出 token、单／双请求、greedy 与 temperature=1；不采用该短流评估长周期学习增益。[跨卡服务数据](validation/pypto-qwen38/tp2-round6-20261201/peer-matrices-online.json)
+
+更换为一个共享通信窗口后，独立双卡发布两批各 330 MiB，目标 BF16 bank 逐字节一致。通信窗口由 170 MiB 降到 50 MiB，首次整组发布由 10.09 s 降到 3.14 s，十次交错测量的稳定中位数为 22.34 → 23.80 ms。真实 TP2 last-4 的三个方案各完成 20 次更新和发布，六组 bank 哈希一致。独立窗口和共享窗口的预热后吞吐分别为 20.61、20.55 tok/s，平均发布为 47.87、49.59 ms；rank 0 本地发布为 19.88 tok/s、64.15 ms。共享模式主要降低冷启动和内存占用，整网仍采用隔离验证。[双卡传输与服务结果](validation/pypto-qwen38/tp2-round6-20261201/shared-publication-window.json)
