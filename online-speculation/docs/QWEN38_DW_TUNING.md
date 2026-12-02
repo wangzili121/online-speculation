@@ -397,3 +397,14 @@ Online learner 的最后一层历史可以通过两个 rank 直接组装到 rank
 61 卡 6/7，真实 27B BF16 TP2，固定全层 head，物理 K32、最多 31 个候选，4096 总上下文。输入 1023、2045、3083、4047 token，每条输出 48 token。真实起草和受控长接受前缀在单／双请求下分别与同并发 AR 逐 token 一致。首轮 4 个单请求和 8 个双请求的八行验证全词表 logits 逐位一致。temperature=1、Top-K8 固定种子下，配置 verifier 上限为 4 或 8 的输出和 RNG 状态一致。采样请求仍走每请求最多四行的验证路径，本轮也只覆盖固定 head 的长上下文。[K32 原始数据](validation/pypto-qwen38/tp2-round6-20261201/four-k-k32-matched-verifier.json)
 
 61 卡 0/1，真实 27B BF16 TP2、512 总上下文、K8、last-1，四对请求各生成 32 token，包含共享 255-token 前缀的 greedy 和 temperature=1 Top-K8 请求。同步基线、单开异步、单开前缀缓存、两者同开均输出相同 token 和 RNG 状态，均执行 47 次验证、11 次更新、5 次发布。单开异步的逐步 loss、梯度范数和裁剪系数与同步完全一致。启用前缀缓存后命中 6 次、淘汰 10 次，逐步 loss 和梯度范数与同步有差异，最大绝对差分别为 0.004621 和 0.22861。带前缀缓存的在线配置暂不开放，下一步对照缓存命中前后的模型状态和训练反馈。[在线调度原始数据](validation/pypto-qwen38/tp2-round6-20261201/online-scheduler-parity.json)
+
+## 起草输入投影的合并与布局
+
+111 卡 7，按 TP2 单 rank 的实尺寸以独立权重重放 48 层 GDN QKV/Z 和 16 层 Full Attention Q/K/V。物理 M16、BF16 输入及输出、K5120、128 列分块、K512 两级预取和相同 FP32 累加。三种方案每种 12 次交错计时，全部 8,126,464 个 BF16 输出逐位一致。
+
+| 48／16 层投影序列 | 拆分 ND ms | 合并 ND ms | 合并 NZ ms |
+| --- | ---: | ---: | ---: |
+| GDN QKV/Z（5120、3072） | 4.528 | 4.491 | 3.901 |
+| Full Attention Q/K/V（6144、512、512） | 1.871 | 1.834 | 1.751 |
+
+两类合计节约约 0.747 ms。仅在 ND 合并两个序列，合计只减少约 0.073 ms。后续拟在加载时只重排 Orthrus 专属权重，再分别检查真实图里的中间张量布局、前向 logits 和端到端起草计时。该台架保留相同总参数字节，跑分不含启动前打包。[逐轮数据](validation/pypto-qwen38/tp2-round6-20261201/draft-input-projection-nz.json) · [台架源码](validation/pypto-qwen38/tp2-round6-20261201/draft-input-projection-nz.py)
