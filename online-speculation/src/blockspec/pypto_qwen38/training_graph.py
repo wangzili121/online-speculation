@@ -47,7 +47,7 @@ class GraphBuilder:
         return values
 
     def mm(self, a, b, *, transpose_a=False, transpose_b=True, gradient_weight=False, batches=1, b_repeats=1,
-           task_group=None):
+           task_group=None, column_tile=None, reduction_limit=None):
         ar = a.shape[0] // batches
         br = b.shape[0] // (batches // b_repeats)
         m, k = (a.shape[1], ar) if transpose_a else (ar, a.shape[1])
@@ -55,6 +55,10 @@ class GraphBuilder:
         if k != kb:
             raise ValueError((a, b, transpose_a, transpose_b))
         scheduling = {} if task_group is None else {"task_group": task_group}
+        if column_tile is not None:
+            scheduling["column_tile"] = column_tile
+        if reduction_limit is not None:
+            scheduling["reduction_limit"] = reduction_limit
         return self.op("linear", (a, b), ((((batches * m, n)), "fp32" if gradient_weight else "bf16"),),
                        a_shape=(ar, a.shape[1]), b_shape=(br, b.shape[1]), transpose_a=transpose_a,
                        transpose_b=transpose_b, gradient_weight=gradient_weight, batches=batches, b_repeats=b_repeats,
@@ -151,7 +155,11 @@ class LastLayerGraph(GraphBuilder):
         # 中间 Full Attention 层复用同一块，只在整段末尾计算 LM head 和损失。
         self.output, self.forward_nodes = final, tuple(self.nodes)
         normalized, fi = self.norm(final, fg)
-        self.logits = logits = self.mm(normalized, lm)
+        # On A2 a wider vocabulary tile lowers weight-read overhead for the 16-row graph.
+        tune_vocab = (K, H, s.vocabulary) == (16, 5120, 248320)
+        projection_tiles = {"column_tile": 128, "reduction_limit": 256} if tune_vocab else {}
+        vjp_tiles = {"column_tile": 256, "reduction_limit": 256} if tune_vocab else {}
+        self.logits = logits = self.mm(normalized, lm, **projection_tiles)
         loss_options = {"focus_weight": focus_weight} if focus_weight != 1 else {}
         if objective == "log_overlap":
             loss_options["log_overlap"] = True
@@ -163,7 +171,7 @@ class LastLayerGraph(GraphBuilder):
             (((K, s.vocabulary), "bf16"), ((K, 8), "fp32")), **loss_options)
 
         # 手工链式求导。共享 MLP/LM head 只算 dX，不产生 dW。
-        dfinal = self.norm_dx(final, fg, fi, self.mm(delta, lm, transpose_b=False))
+        dfinal = self.norm_dx(final, fg, fi, self.mm(delta, lm, transpose_b=False, **vjp_tiles))
         self.gradient_seed, backward_start = dfinal, len(self.nodes)
         dmiddle = self.mm(dfinal, wd, transpose_b=False)
         dup = self.element(dmiddle, silu, "mul")

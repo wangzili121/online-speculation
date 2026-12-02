@@ -8,11 +8,11 @@ def plan(k):
     return chunk, k // chunk
 
 
-def make_long_linear(m, k, n, *, inline=False, reduction_limit=512):
+def make_long_linear(m, k, n, *, inline=False, reduction_limit=512, column_tile=64):
     if type(m) is not int or m not in (16, 32):
         raise ValueError("long-vocabulary VJP requires 16 or 32 physical rows")
     if m == 16:
-        return _compact_input_vjp(k, n, inline=inline, reduction_limit=reduction_limit)
+        return _compact_input_vjp(k, n, inline=inline, reduction_limit=reduction_limit, column_tile=column_tile)
     import pypto.language as pl
     from .training_programs import make_linear
 
@@ -20,7 +20,7 @@ def make_long_linear(m, k, n, *, inline=False, reduction_limit=512):
     # (M,K) @ (K,N) = transpose((K,M)) @ (K,N)，保留完整词表的同一矩阵乘。
     product = make_linear(
         (k, m), (k, n), transpose_a=True, transpose_b=False, inline=True,
-        reduction_limit=reduction_limit,
+        reduction_limit=reduction_limit, column_tile=column_tile,
     )
     kernel = pl.jit.inline if inline else pl.jit
 
@@ -57,7 +57,7 @@ def make_long_linear(m, k, n, *, inline=False, reduction_limit=512):
     return linear if inline else entry
 
 
-def _compact_input_vjp(k, n, *, inline, reduction_limit):
+def _compact_input_vjp(k, n, *, inline, reduction_limit, column_tile):
     """输入只保留 16 行，转置时补零到 32 列，复用已验证的宽行矩阵计算。"""
     import pypto.language as pl
     from .training_programs import make_linear
@@ -65,7 +65,7 @@ def _compact_input_vjp(k, n, *, inline, reduction_limit):
     C, P = plan(k)
     # [词表,16] 的窄步长在当前设备上明显更慢；补零列不改变有效行的梯度。
     product = make_linear((k, 32), (k, n), transpose_a=True, transpose_b=False,
-                          inline=True, reduction_limit=reduction_limit)
+                          inline=True, reduction_limit=reduction_limit, column_tile=column_tile)
     tile = 512 if n % 512 == 0 else 64
     kernel = pl.jit.inline if inline else pl.jit
 

@@ -270,7 +270,8 @@ def reduction_tile(k, limit):
 
 
 def make_linear(a_shape, b_shape, *, transpose_a=False, transpose_b=True, gradient_weight=False,
-                batches=1, b_repeats=1, inline=False, accumulate=False, reduction_limit=None, task_group=16):
+                batches=1, b_repeats=1, inline=False, accumulate=False, reduction_limit=None, task_group=16,
+                column_tile=64):
     """前向与显式线性 VJP 共用矩阵乘；激活/参数梯度按 BF16 执行语义舍入。"""
     import pypto.language as pl
     kernel = pl.jit.inline if inline else pl.jit
@@ -278,6 +279,8 @@ def make_linear(a_shape, b_shape, *, transpose_a=False, transpose_b=True, gradie
     kb, N = b_shape[::-1] if transpose_b else b_shape
     if K != kb or M % 16 or N % 64 or K % 16:
         raise ValueError("aligned M/N/K required")
+    if column_tile not in (64, 128, 256) or N % column_tile or gradient_weight and column_tile != 64:
+        raise ValueError("column tile must evenly divide N; weight gradients use 64 columns")
     if batches < 1 or b_repeats < 1 or batches % b_repeats:
         raise ValueError("whole GQA groups required")
     if type(task_group) is not int or not 1 <= task_group <= 32 or not gradient_weight and task_group != 16:
@@ -287,9 +290,10 @@ def make_linear(a_shape, b_shape, *, transpose_a=False, transpose_b=True, gradie
             and K>=65536 and K%512==0):
         from .training_long_linear import make_long_linear
         return make_long_linear(M,K,N,inline=inline,
-                                reduction_limit=512 if reduction_limit is None else reduction_limit)
+                                reduction_limit=512 if reduction_limit is None else reduction_limit,
+                                column_tile=column_tile)
     MT = 64 if M % 64 == 0 else 32 if M % 32 == 0 else 16
-    NT = 64
+    NT = column_tile
     KT = reduction_tile(K, 64 if reduction_limit is None else reduction_limit)
     AR, AC = (KT, MT) if transpose_a else (MT, KT)
     BR, BC = (NT, KT) if transpose_b else (KT, NT)
