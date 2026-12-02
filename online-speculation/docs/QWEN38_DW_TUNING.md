@@ -425,3 +425,12 @@ Online learner 的最后一层历史可以通过两个 rank 直接组装到 rank
 61 卡 6/7，TP2 BF16，12 条 GSM8K，输入 38–124 token、每条生成 64 token，512 上下文、greedy。原生 AR 单／双请求 22.19／41.92 tok/s，MTP3 为 66.97／111.18 tok/s。相同并发下的输出全部逐 token 一致。本节只记录已完成的原生对照，Orthrus 各块宽使用同一对卡继续测试。[AR 原始数据](validation/pypto-qwen38/tp2-round6-20261201/ebcd12b-native-ar.json) · [MTP3 原始数据](validation/pypto-qwen38/tp2-round6-20261201/ebcd12b-native-mtp3.json)
 
 GDN 的首次融合接线在下游消费跨列切片时出现数值差异。修订版由同一次 NZ 投影直接写入两个连续输出，分别为 M16×5120 的 QKV 和 M16×3072 的 Z。111 卡 7 单层探针覆盖单块 16 行、双块各 8 行，以及历史槽 0/1 和 3/29。实际消费投影的卷积、归一化与门控共 524,288 个 BF16 元素逐位一致。四组十次交错的单层中位调用约 0.855–0.867 ms，差异低于 0.5%。该探针用于验证布局和下游读取，整网 A/B 决定是否采用融合布局。[下游探针逐次结果](validation/pypto-qwen38/tp2-round6-20261201/draft-gdn-qz-consumers.json)
+
+同一轮的独立 K4 三候选使用全层训练 head，已完成 61 卡 6/7 的同候选数对照。各组逐 token 匹配同并发 AR。下表分项以 Orthrus 的实际 verifier 调用数归一化，包含调度层计入各阶段的时间。
+
+| 并发 | AR tok/s | 原生 MTP3 tok/s | Orthrus K4 tok/s | Orthrus 起草／验证／回滚 ms 每次验证 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 22.19 | 66.97 | 33.16 | 41.50／47.83／0.92 |
+| 2 | 41.92 | 111.18 | 60.09 | 43.27／53.01／1.27 |
+
+Orthrus 接受 499／499 个草稿 token，原生 MTP3 接受 532／531 个。在保持这组实际验收轨迹、输出和调用次数不变的情况下，Orthrus 还需要平均每次验证周期节省 46.23／45.53 ms 才能追平。现有回滚只占不到 1.3 ms。这个差距针对相同三候选和当前 head，宽块和更高接受率分别记录。[同候选数 Orthrus 原始数据](validation/pypto-qwen38/tp2-round6-20261201/ebcd12b-orth4.json)
