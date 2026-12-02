@@ -1,6 +1,6 @@
 # Qwen3.8-27B Orthrus TP2 优化与验证
 
-部署的 serving 入口、核函数和启动参数见模型 fork `29f5b84`。部署文档固定了包含正反向、在线反馈和权重发布的学习器版本。表中吞吐使用 serving `e0e0a7f`，来自同一对 A2、BF16 27B、512 总上下文、12 条 GSM8K 各 64 token 的 greedy 对照。所有输出逐 token 匹配 AR。[部署代码](https://github.com/wangzili121/Qwen3.8-27B/commit/29f5b84)
+部署的 serving 入口、核函数和启动参数见模型 fork `ebcd12b`。部署文档固定了包含正反向、在线反馈和权重发布的学习器版本。表中吞吐使用 serving `e0e0a7f`，来自同一对 A2、BF16 27B、512 总上下文、12 条 GSM8K 各 64 token 的 greedy 对照。所有输出逐 token 匹配 AR。[部署代码](https://github.com/wangzili121/Qwen3.8-27B/commit/29f5b84)
 
 | 路径 | 单请求 tok/s | 双请求 tok/s |
 | --- | ---: | ---: |
@@ -408,3 +408,18 @@ Online learner 的最后一层历史可以通过两个 rank 直接组装到 rank
 | Full Attention Q/K/V（6144、512、512） | 1.871 | 1.834 | 1.751 |
 
 两类合计节约约 0.747 ms。仅在 ND 合并两个序列，合计只减少约 0.073 ms。后续拟在加载时只重排 Orthrus 专属权重，再分别检查真实图里的中间张量布局、前向 logits 和端到端起草计时。该台架保留相同总参数字节，跑分不含启动前打包。[逐轮数据](validation/pypto-qwen38/tp2-round6-20261201/draft-input-projection-nz.json) · [台架源码](validation/pypto-qwen38/tp2-round6-20261201/draft-input-projection-nz.py)
+
+## 1024 上下文的双 rank 在线反馈
+
+167 卡 2/3，真实 BF16 27B，step160 后缀 head，last-1，K8 三候选，8 条 553–833-token 输入各输出 64 token，每 8 轮更新、每两步发布。同 worker 交错对照原采集与直写方案。直写将最后一层分页 KV 汇入 rank 0，对至少两行的教师 logits 在设备上拼接两个半词表。原先实机接口的三维历史形状已改为学习器的二维缓冲。
+
+| 并发 | 完整流 tok/s | 累计反馈 ms | 更新／发布次数 |
+| --- | ---: | ---: | ---: |
+| 1 | 22.237 → 22.342 | 197.60 → 95.70 | 21／10 |
+| 2 | 33.177 → 33.401 | 180.35 → 86.65 | 20／10 |
+
+每个对照组生成与同并发 AR 逐 token 相同，两种反馈方式的逐步训练统计及最终 12 个发布分片哈希一致。首次通信在计时前预热。稳态反馈耗时约降低 52%，端到端提升 0.47%／0.67%。[形状、输出、权重哈希和逐步计时](validation/pypto-qwen38/tp2-round6-20261201/direct-feedback-1024-serving.json)
+
+## ebcd12b 同卡原生基线
+
+61 卡 6/7，TP2 BF16，12 条 GSM8K，输入 38–124 token、每条生成 64 token，512 上下文、greedy。原生 AR 单／双请求 22.19／41.92 tok/s，MTP3 为 66.97／111.18 tok/s。相同并发下的输出全部逐 token 一致。本节只记录已完成的原生对照，Orthrus 各块宽使用同一对卡继续测试。[AR 原始数据](validation/pypto-qwen38/tp2-round6-20261201/ebcd12b-native-ar.json) · [MTP3 原始数据](validation/pypto-qwen38/tp2-round6-20261201/ebcd12b-native-mtp3.json)
