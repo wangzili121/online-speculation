@@ -1,0 +1,128 @@
+{
+  "phases": {
+    "ar": {
+      "phase": "ar",
+      "physical_cards": "0,1",
+      "context": 512,
+      "candidates": 0,
+      "verify_rows": 4,
+      "draft_width": 1,
+      "input_lengths": [
+        129,
+        130,
+        131,
+        87,
+        51,
+        79
+      ],
+      "output_per_request": 32,
+      "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+      "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "snapshot_bytes_per_rank": 9915334656,
+      "batches": {
+        "1": {
+          "exact": true,
+          "output_tokens": 192,
+          "baseline_tok_s": 20.516310225402265,
+          "compact_candidate_tok_s": 20.23515642891382,
+          "baseline_stats": {
+            "proposed": 0,
+            "accepted": 0,
+            "rejected_rounds": 0,
+            "draft_ns": 0,
+            "verify_ns": 9056172662
+          },
+          "compact_candidate_stats": {
+            "proposed": 0,
+            "accepted": 0,
+            "rejected_rounds": 0,
+            "draft_ns": 0,
+            "verify_ns": 9124394117
+          }
+        },
+        "2": {
+          "exact": true,
+          "output_tokens": 192,
+          "baseline_tok_s": 38.175544663335224,
+          "compact_candidate_tok_s": 38.145470078607836,
+          "baseline_stats": {
+            "proposed": 0,
+            "accepted": 0,
+            "rejected_rounds": 0,
+            "draft_ns": 0,
+            "verify_ns": 4880950565
+          },
+          "compact_candidate_stats": {
+            "proposed": 0,
+            "accepted": 0,
+            "rejected_rounds": 0,
+            "draft_ns": 0,
+            "verify_ns": 4867071180
+          }
+        }
+      }
+    },
+    "mtp3": {
+      "phase": "mtp3",
+      "physical_cards": "0,1",
+      "context": 512,
+      "candidates": 3,
+      "verify_rows": 4,
+      "draft_width": 4,
+      "input_lengths": [
+        129,
+        130,
+        131,
+        87,
+        51,
+        79
+      ],
+      "output_per_request": 32,
+      "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+      "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "snapshot_bytes_per_rank": 9915334656,
+      "batches": {
+        "1": {
+          "exact": true,
+          "output_tokens": 192,
+          "baseline_tok_s": 51.83077987232606,
+          "compact_candidate_tok_s": 52.34928725267546,
+          "baseline_stats": {
+            "proposed": 165,
+            "accepted": 129,
+            "rejected_rounds": 18,
+            "draft_ns": 0,
+            "verify_ns": 3491068344
+          },
+          "compact_candidate_stats": {
+            "proposed": 165,
+            "accepted": 129,
+            "rejected_rounds": 18,
+            "draft_ns": 0,
+            "verify_ns": 3462410734
+          }
+        },
+        "2": {
+          "exact": true,
+          "output_tokens": 192,
+          "baseline_tok_s": 79.7555931387634,
+          "compact_candidate_tok_s": 79.88900940034999,
+          "baseline_stats": {
+            "proposed": 165,
+            "accepted": 129,
+            "rejected_rounds": 18,
+            "draft_ns": 0,
+            "verify_ns": 2233545515
+          },
+          "compact_candidate_stats": {
+            "proposed": 165,
+            "accepted": 129,
+            "rejected_rounds": 18,
+            "draft_ns": 0,
+            "verify_ns": 2229963634
+          }
+        }
+      }
+    }
+  }
+}
