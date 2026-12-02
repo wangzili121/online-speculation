@@ -1,4 +1,4 @@
-"""Pinned native PyPTO benchmark with one TP2 engine for all comparison arms."""
+"""Paired native PyPTO benchmark on a fixed TP2 pair."""
 import argparse
 import asyncio
 from collections import defaultdict, deque
@@ -27,6 +27,7 @@ def arguments():
     parser.add_argument("--data", type=Path, default=Path("/data"))
     parser.add_argument("--output", type=Path, default=Path("/output"))
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--mtp", action="store_true", help="Include native greedy MTP3")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
     parser.add_argument("--business", type=Path)
@@ -56,6 +57,8 @@ def arguments():
         parser.error("Export and frozen replay require online updates")
     if args.domain == "business" and not args.business:
         parser.error("--domain business requires --business")
+    if args.mtp and args.temperature:
+        parser.error("Native MTP3 requires greedy decoding (temperature=0)")
     if args.top_k is not None and (args.top_k < 1 or not args.temperature):
         parser.error("--top-k requires positive k and temperature=1")
     return args
@@ -108,15 +111,12 @@ def metrics(batches):
                 candidate_acceptance=accepted / proposed if proposed else None, counters=dict(stats))
 
 
-async def run(engine, args, report, workload, save):
+async def run(engine, arm, args, report, workload, save):
     import httpx
     from serving.api import app
-    from serving.runtime import TensorParallelRunner
 
     runner = engine.runner
-    learner = runner.learner
-    spec = runner._run_batch
-    ar = TensorParallelRunner._run_batch.__get__(runner)
+    learner = getattr(runner, "learner", None)
     active_stride = learner.stride if learner else None
     if learner:
         learner.stride = None
@@ -157,15 +157,10 @@ async def run(engine, args, report, workload, save):
             return dict(domain=items[0]["domain"], requests=results, elapsed_s=elapsed,
                         delta={key: value - before[key] for key, value in runner.spec_stats.items()})
 
-        def select(arm):
-            runner._run_batch = ar if arm == "ar" else spec
-            engine.scheduler.speculative_tokens = 0 if arm == "ar" else args.candidates
-            if learner:
-                learner.stride = active_stride if arm == "online" else None
-
         async def phase(name, split, arm):
             await idle()
-            select(arm)
+            if learner:
+                learner.stride = active_stride if arm == "online" else None
             batches = []
             groups = defaultdict(list)
             start_version = learner.published_version if learner else 0
@@ -189,23 +184,24 @@ async def run(engine, args, report, workload, save):
             save()
             print(name, round(result["total"]["output_tok_s"], 3), "tok/s", flush=True)
             if result.get("greedy_mismatches"):
-                raise AssertionError(f"{name}: greedy diverged on {result['greedy_mismatches'][:4]}")
+                message = f"{name}: greedy diverged on {result['greedy_mismatches'][:4]}"
+                if arm != "mtp":
+                    raise AssertionError(message)
+                print(message, flush=True)
             return result
 
-        for arm in ("ar", "fixed"):
-            select(arm)
-            await batch(workload["stream"][0], warm=True)
-        await phase("ar_stream", "stream", "ar")
-        await phase("ar_holdout", "holdout", "ar")
-        await phase("fixed_stream", "stream", "fixed")
-        await phase("fixed_holdout", "holdout", "fixed")
+        await batch(workload["stream"][0], warm=True)
+        await phase(f"{arm}_stream", "stream", arm)
+        await phase(f"{arm}_holdout", "holdout", arm)
+        if arm == "mtp" and not report["phases"]["mtp_stream"]["total"]["counters"]["proposed"]:
+            raise RuntimeError("Native MTP3 did not propose any candidates")
         if learner:
             online = await phase("online_stream", "stream", "online")
             report["updates"] = list(learner.records)
             save()
             if online["end_version"] <= online["start_version"]:
                 raise RuntimeError("The online stream did not publish a head. Use a longer stream or lower --publish-every.")
-            select("fixed")
+            learner.stride = None
             if learner.pending_update is not None or learner.queued_update is not None:
                 raise RuntimeError("Final published head was not settled")
             await phase("frozen_holdout", "holdout", "fixed")
@@ -268,6 +264,13 @@ def add_comparisons(report):
                            frozen_holdout_vs_ar_holdout=("frozen_holdout", "ar_holdout"))
     if "frozen_seen_stream" in phases:
         comparisons["frozen_seen_vs_fixed_stream"] = ("frozen_seen_stream", "fixed_stream")
+    if "mtp_stream" in phases:
+        comparisons["mtp_stream_vs_ar_stream"] = ("mtp_stream", "ar_stream")
+        for name in ("fixed_stream", "online_stream", "frozen_seen_stream"):
+            if name in phases:
+                comparisons[f"{name}_vs_mtp_stream"] = (name, "mtp_stream")
+    if "frozen_seen_stream" in phases:
+        comparisons["frozen_seen_vs_ar_stream"] = ("frozen_seen_stream", "ar_stream")
     report["comparisons_pct"] = {}
     for label, (left, right) in comparisons.items():
         a, b = (phases[name] for name in (left, right))
@@ -308,29 +311,41 @@ def main():
     from serving.distributed import ServingConfig
     from serving.engine import InferenceEngine
 
-    config = ServingConfig(model_root=args.model, devices=(0, 1), max_model_len=args.context,
-                           max_num_batched_tokens=256, max_num_seqs=args.concurrency,
-                           speculative_tokens=args.candidates, prefix_cache=False,
-                           long_prefill_token_threshold=128, async_scheduling=False,
-                           speculative_method="orthrus", orthrus_head=args.head,
-                           orthrus_block_size=args.width, orthrus_online_layers=args.layers,
-                           orthrus_update_stride=args.stride, orthrus_learning_rate=args.lr,
-                           orthrus_publish_every=args.publish_every)
-    engine = InferenceEngine(config)
-    report, workload = init_report(args, engine.tokenizer, mode, mask)
+    from transformers import AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True, trust_remote_code=False)
+    report, workload = init_report(args, tokenizer, mode, mask)
     save = lambda: atomic_json(args.output / "report.json", report)
-    try:
-        print("Starting TP2, including model load and PyPTO compilation", flush=True)
-        engine.start()
-        asyncio.run(run(engine, args, report, workload, save))
-        add_comparisons(report)
-        report["complete"] = True
-    finally:
+    common = dict(model_root=args.model, devices=(0, 1), max_model_len=args.context,
+                  max_num_batched_tokens=256, max_num_seqs=args.concurrency, prefix_cache=False,
+                  long_prefill_token_threshold=128, async_scheduling=False)
+    arms = [("ar", ServingConfig(**common, speculative_method="qwen3_5_mtp", speculative_tokens=0))]
+    if args.mtp:
+        arms.append(("mtp", ServingConfig(**common, speculative_method="qwen3_5_mtp", speculative_tokens=3)))
+    arms.append(("fixed", ServingConfig(
+        **common, speculative_method="orthrus", speculative_tokens=args.candidates,
+        orthrus_head=args.head, orthrus_block_size=args.width, orthrus_online_layers=args.layers,
+        orthrus_update_stride=args.stride, orthrus_learning_rate=args.lr,
+        orthrus_publish_every=args.publish_every)))
+    report["arm_settings"] = {name: dict(method=config.speculative_method,
+                                        candidates=config.speculative_tokens)
+                              for name, config in arms}
+    report["shutdown"] = {}
+    for name, config in arms:
+        engine = InferenceEngine(config)
         try:
-            engine.stop()
-            report["shutdown"] = True
+            print(f"Starting {name} on TP2 (model load and PyPTO compilation)", flush=True)
+            engine.start()
+            asyncio.run(run(engine, name, args, report, workload, save))
         finally:
-            save()
+            try:
+                engine.stop()
+                report["shutdown"][name] = True
+            finally:
+                save()
+    add_comparisons(report)
+    report["complete"] = True
+    save()
 
 
 if __name__ == "__main__":

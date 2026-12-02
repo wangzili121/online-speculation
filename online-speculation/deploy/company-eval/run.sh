@@ -7,7 +7,7 @@ state="${WORK_ROOT:-$here/work}"
 mkdir -p "$state"
 state="$(cd -- "$state" && pwd)"
 data="${DATA_ROOT:-$state/data}"
-image="${EVAL_IMAGE:-orthrus-qwen38-company:a7b1f54}"
+image="${EVAL_IMAGE:-orthrus-qwen38-company:a7b1f54-mtp}"
 export PYPTO_BASE_IMAGE="${RUNTIME_IMAGE:-orthrus-qwen38-runtime:cann911-9875278}"
 export MODEL_ROOT="${MODEL_ROOT:-$state/models/Qwen3.8-27B}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
@@ -16,12 +16,13 @@ learner_pin=b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {all|prepare|sources|smoke|full|build|download|model|inspect-head|convert|run} [benchmark options]
+Usage: run.sh {gsm8k|all|prepare|sources|smoke|full|build|download|model|inspect-head|convert|run} [benchmark options]
+gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 all          Prepare from public sources, run smoke, then all datasets
 prepare      Pull the public CANN image, build pinned PyPTO and evaluation images, download data and BF16 model
 sources      Fetch and verify the two GitHub source revisions used in the image
 smoke        Run a paired GSM8K sanity check on two assigned NPUs
-full         Run the four arms for each DATASETS entry and create summary.md and results.csv
+full         Run paired arms for each DATASETS entry and create summary.md and results.csv
 inspect-head Inspect tensor names/shapes inside HEAD_PT using the built container
 convert      Convert HEAD_PT into the native TP2 directory
 Run: NPU_DEVICES=4,5, either HEAD_ROOT or HEAD_PT (HEAD_META if metadata is separate)
@@ -203,10 +204,15 @@ run() {
 full() {
   ensure_head
   local domain base
-  local -a domains flags
+  local -a domains flags summary_flags
   read -r -a domains <<< "${DATASETS:-bird cfbench gsm8k spoc}"
   base="${RUN_DIR:-$state/results/full-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   flags=(--replay-seen)
+  summary_flags=()
+  local option
+  for option in "$@"; do
+    if [[ "$option" == --mtp ]]; then summary_flags=(--require-mtp); fi
+  done
   if [[ "${SAVE_UPDATED_HEADS:-0}" == 1 ]]; then flags+=(--export-head); fi
   for domain in "${domains[@]}"; do
     if [[ -f "$base/$domain/report.json" ]]; then
@@ -216,7 +222,7 @@ full() {
       RUN_DIR="$base/$domain" run "$@" --domain "$domain" "${flags[@]}"
     fi
   done
-  python3 "$here/summary.py" "$base" "${domains[@]}"
+  python3 "$here/summary.py" "${summary_flags[@]}" "$base" "${domains[@]}"
   cat "$base/summary.md"
 }
 
@@ -226,6 +232,7 @@ smoke() {
 }
 
 case "${1:-}" in
+  gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
   all) shift; prepare; ensure_head; RUN_DIR="$state/results/smoke-$(date -u +%Y%m%dT%H%M%SZ)-$$" smoke; full "$@";;
   prepare) prepare;;
   sources) sources;;

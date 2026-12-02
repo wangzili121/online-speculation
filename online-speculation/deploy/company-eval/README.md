@@ -1,11 +1,11 @@
 # Qwen3.8-27B Orthrus 内网评测
 
-在 Ascend A2 ARM64 上，从公网 CANN 镜像构建固定 PyPTO 运行时，加载内部离线 draft checkpoint，并用同一对卡测试 AR、固定离线头、全程在线更新和更新后固定头。
+在 Ascend A2 ARM64 上，从公网 CANN 镜像构建固定 PyPTO 运行时，加载离线 draft checkpoint，并用同一对卡比较纯 AR、原生 MTP3、固定离线头、全程在线更新和更新后固定头。
 
 ## 开始前
 
 - 宿主机有匹配 CANN 9.1.1 的 Ascend 驱动、Docker 和注册的 Ascend Docker Runtime，并有 Bash、Git、curl、Python 3.10+。脚本需要获分配的两张卡。宿主的驱动、Docker 和其他任务由管理员维护。
-- 用 `HEAD_PT` 指定离线权重。脚本读取同目录下同名的 `.meta.json`，也支持 checkpoint 中的内嵌元数据。元数据包含实际基模 config 与索引 SHA256、训练块宽度、mask token ID 和 GDN 策略。两处都缺失时，向训练方核实后填写 `head-meta.example.json` 模板。
+- 用 `HEAD_PT` 指定离线权重。脚本读取同目录下同名的 `.meta.json`，也支持 checkpoint 中的内嵌元数据，或用 `HEAD_META` 指定单独的文件。元数据包含实际基模 config 与索引 SHA256、训练块宽度、mask token ID 和 GDN 策略。两处都缺失时，向训练方核实后填写 `head-meta.example.json` 模板。
 - 默认目录 `work/` 下包括完整 BF16 基模、镜像构建输入和转换后的头。基模约 57 GiB，完整 draft TP2 两个分片合计约 14 GiB，可另设 `MODEL_ROOT` 和 `WORK_ROOT`。开启每数据集的更新头导出时再给每份保留约 14 GiB。
 - 公司节点需要访问 Quay、GitHub、PyPI、Hugging Face 和数据源，或使用公司允许的镜像。运行时 JIT 依赖所选 PyPTO 提交与 CANN 组合。
 
@@ -21,12 +21,12 @@ export HEAD_PT=/path/to/checkpoint/draft.pt
 export RUN_DIR=/path/to/results/draft-eval
 export NPU_DEVICES=4,5
 
-bash run.sh all
+bash run.sh gsm8k
 ```
 
 基模、构建缓存和转换头默认写到 `WORK_ROOT`。如果 home 分区不足，把 `WORK_ROOT` 指到数据盘。每次新实验使用新的 `RUN_DIR`。
 
-`all` 先拉官方 CANN 9.1.1 的 910B ARM64 开发镜像，固定 digest 见 `runtime.sh`。然后按固定提交下载和构建 PyPTO、Simpler、PTO-ISA，对 PTOAS 0.65 wheel 验 SHA256。构建评测镜像后，下载固定版本基模和四套数据，转换离线头，跑短流，通过后启动完整评测。构建日志在 `$WORK_ROOT/runtime-build.log`，参与对照的镜像 ID 与源码版本写进各组结果。
+`gsm8k` 先拉官方 CANN 9.1.1 的 910B ARM64 开发镜像，固定 digest 见 `runtime.sh`。然后按固定提交下载和构建 PyPTO、Simpler、PTO-ISA，对 PTOAS 0.65 wheel 验 SHA256。构建评测镜像后，下载固定版本基模和 GSM8K，校验并转换离线头，探测两张 NPU，再执行单请求五组对照。输入、生成预算、卡号、TP、同步调度和基模一致，原生 MTP3 使用上游融合 decode。构建日志在 `$WORK_ROOT/runtime-build.log`，参与对照的镜像 ID 与源码版本写进各组结果。
 
 公司机器要能通过 GitHub 账号凭据读取 Qwen fork。`bash run.sh sources` 可先验证源码获取。Serving 从 Qwen fork 的 `a2-orthrus-company-tp2` 取固定提交 `a7b1f541470e350cefd18add5676b53761405461`。在线学习器使用本仓固定提交 `b15ecf4a78f43dc3e0ccca9bfc8ecc73ed408d6d`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向镜像仓。Serving 合入上游 `9dd3aaf` 的 TP2 decode 优化，保留 Orthrus 在线更新与发布路径，并纳入固定头分支的 K8 双请求和 BF16 候选选择优化。在线学习器包含 16 行权重梯度的调度优化，主要作用于 last-4。PyPTO 工具链与上游的 `pypto.pin` 一致。
 
@@ -38,7 +38,7 @@ bash run.sh all
 docker pull quay.io/ascend/cann@sha256:f77ce64755ff02014513dfacb7a51f9e6b4850400fea097c911b4ed67c96e9cd
 bash runtime.sh
 bash run.sh build
-docker image inspect orthrus-qwen38-company:a7b1f54 --format '{{.Id}}'
+docker image inspect orthrus-qwen38-company:a7b1f54-mtp --format '{{.Id}}'
 ```
 
 `runtime.sh` 下载和编译固定的 PyPTO 工具链，生成 `orthrus-qwen38-runtime:cann911-9875278`。`run.sh build` 在这个镜像上加进 serving、learner 和评测代码。接着用 `bash run.sh model` 下载基模，用 `bash run.sh download` 下载数据。执行 `run.sh prepare` 等价于把这些准备步骤一起跑。遇到 GitHub HTTPS 路由问题时，也可设 `LEARNER_URL=git@github.com:wangzili121/online-speculation.git`。
@@ -59,7 +59,7 @@ DATASETS="bird cfbench" bash run.sh full --temperature 1
 
 基模需保留 `.cache/huggingface/download/config.json.metadata`，供模型代码验证 HF revision。公开数据保留固定版本及哈希。
 
-## 数据和四组对照
+## 数据和对照组
 
 | 数据 | 请求流 | 独立留出 |
 | --- | --- | --- |
@@ -70,12 +70,15 @@ DATASETS="bird cfbench" bash run.sh full --temperature 1
 
 默认每个数据集 128 个流请求、32 个留出请求，输入加输出上限 1024 token，最多生成 192 token。BIRD 使用公开的 2026 Mini-Dev SQLite 题和官方输入中的完整 DDL，移除字段注释和样例值以适配上下文。只把题面、schema 和 evidence 交给模型。CFBench 不把评判细则或参考答案交给模型。在生成预算内筛题，原始 ID 和实际 token 写进 `workload.json`。这里的结果是推理性能，greedy 逐 token 核对主模型输出，不计算各基准的官方任务分。
 
-每个数据集从同一份离线权重和新 Adam 状态开始。四组的请求顺序、卡号、TP 和模型配置相同。
+每个数据集从同一份离线权重和新 Adam 状态开始。各组的请求顺序、卡号、TP 和公共模型配置相同。
 
 1. 纯 AR，关闭投机和学习。
-2. 加载离线头，起草并验证，关闭学习。
-3. 从相同离线头开始持续更新到请求流结束，计入反馈、训练和发布。
-4. 使用最后实际发布的 head，关闭学习并回放同一批请求。另在独立留出与 AR、离线冻结头配对，衡量未见题上的迁移。
+2. 原生 MTP3，使用基模自带的头，每轮最多三个候选。通过 `gsm8k` 或 `full --mtp` 启用，固定 greedy。
+3. 加载离线 Orthrus 头，起草并验证，关闭学习。
+4. 从相同离线头开始持续更新到请求流结束，计入反馈、训练和发布。
+5. 使用最后实际发布的 Orthrus 头，关闭学习并回放同一批请求。在独立留出请求上补跑 AR、MTP3、离线头和更新后头。
+
+纯 AR 和 MTP3 分别用各自的原生 runner，Orthrus 三组共用一个 runner。镜像构建、模型加载、编译和预热排除在计时之外。汇总表列出三种 Orthrus 相对 AR 和 MTP3 的吞吐差异，以及 MTP3 的 greedy 分叉情况。
 
 首轮默认 greedy，K8、最多 7 个候选，TV 蒸馏、last-1、学习率 `1e-5`、每 32 个起草轮更新、每 4 步发布。`--width 32` 可测完整物理块，也可用 `--stride 16` 或 `--stride 64` 做开发流对照。设置这些参数时，所有组继续共享同一请求与模型配置。
 
@@ -87,4 +90,4 @@ DATASETS="bird cfbench" bash run.sh full --temperature 1
 - 用已有完整 64 层头还原为 `.pt` 再走容器转换，TP2 两份分片逐张量核对通过。
 - 新版的 serving 和 learner 回归测试通过（31 项及 59 个子用例）。两次双卡短测均完成 PyPTO 编译，启动时因同节点其他任务占用显存中止，尚需在稳定的空闲双卡上跑完。
 - 前一版 serving 使用已有四层头完成 GSM8K 短测及留出，实际更新并发布 22 次。镜像与源码版本随报告记录。
-- 交付的离线头先运行 `smoke` 验证其与基模和运行时的兼容性，通过后执行 `full`。
+- GSM8K 五组流程已通过评测镜像预检、模拟请求和汇总检查。交付的离线头由脚本在正式计时前校验并转换。
