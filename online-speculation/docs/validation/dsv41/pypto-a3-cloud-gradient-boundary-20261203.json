@@ -310,6 +310,16 @@
   "status": "The all-zero projection gradient is observed on the full cloud graph; its first bad input is not verified.",
   "diagnostic_terminal_output": {
     "tested_on_0_0_2_with_injected_tape": true,
-    "reports_saved_attention_residual_post_coefficients_wo_and_ffn_mix": true
+    "reports_saved_attention_residual_post_coefficients_wo_and_ffn_mix": true,
+    "launcher_sha256": "7fdbded3abd961cc63c4eb21f79fea19230f11531526ef94d253627908cdd50a",
+    "checks": [
+      "unwritten capture rows",
+      "written zero rows",
+      "post coefficients changed before VJP",
+      "nonzero host reference with zero device VJP",
+      "matching host and device VJP"
+    ],
+    "single_chip_marker_preserves_unwritten_rows": true,
+    "smoke_training_requests": 1
   }
 }

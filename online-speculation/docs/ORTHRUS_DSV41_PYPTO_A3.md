@@ -42,6 +42,8 @@ K16 last-1 的云道短测捕获 3 次，每次 7 个教师位置。FFN 原始�
 
 同环境在 111 上以真实第 39 层 W8A8 权重做 EP16 CPU 单层重放。交替运行普通 Draft 和捕获，DP0 与 DP2 的 Attention 后混合系数、FFN 输入、归一化缓存均非零。原生 Attention Post VJP 对照 FP64 的最大相对 L2 为 1.12e-7，TP4 广播逐位一致。主动将保存的 Attention post-mix 清零，可复现输入梯度非零而输出投影梯度全零。还原系数后梯度逐位恢复。云道全图实际从哪个输入开始异常仍待定位。验证脚本可用 `--a3 --simulator --block 16 --last-layers 1 --fixture-tp 4` 复跑该对照。[本轮证据](validation/dsv41/pypto-a3-cloud-gradient-boundary-20261203.json)
 
+一次定位短测在 K16 last-1 的首个训练请求执行前为活跃捕获槽位打标记。终端的 FFN_TAPE 显示未写和已写为零的行数。FFN_ATTN_GRAD 对照捕获后与 VJP 入口的系数，并使用相同梯度输入在 CPU 上计算 Wo 梯度参考。标记的保留与覆盖在 910B3 上验证通过。0.0.2 镜像中的启动脚本也通过五种注入状态的终端输出验收。此短测用于确定修复位置。
+
 ## 准备
 
 从本仓根目录执行。将 `LIB_ROOT` 和 `SERVING_ROOT` 指向上表的 checkout，`DEVICES` 填分配到的 16 张可见卡，按 rank 顺序排列。Python 环境使用 Serving 的 `pypto.pin` 对应的 PyPTO、Simpler、PTOAS 及 A3 CANN。
