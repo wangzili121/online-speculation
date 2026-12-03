@@ -1,0 +1,333 @@
+{
+  "complete": true,
+  "physical_card": "7",
+  "rows": 16,
+  "n": 5120,
+  "k": 8704,
+  "banks": 24,
+  "weights": [
+    "model.language_model.layers.0.mlp.down_proj.weight",
+    "model.language_model.layers.1.mlp.down_proj.weight",
+    "model.language_model.layers.2.mlp.down_proj.weight",
+    "model.language_model.layers.3.mlp.down_proj.weight",
+    "model.language_model.layers.4.mlp.down_proj.weight",
+    "model.language_model.layers.5.mlp.down_proj.weight",
+    "model.language_model.layers.6.mlp.down_proj.weight",
+    "model.language_model.layers.7.mlp.down_proj.weight",
+    "model.language_model.layers.8.mlp.down_proj.weight",
+    "model.language_model.layers.9.mlp.down_proj.weight",
+    "model.language_model.layers.10.mlp.down_proj.weight",
+    "model.language_model.layers.11.mlp.down_proj.weight",
+    "model.language_model.layers.12.mlp.down_proj.weight",
+    "model.language_model.layers.13.mlp.down_proj.weight",
+    "model.language_model.layers.14.mlp.down_proj.weight",
+    "model.language_model.layers.15.mlp.down_proj.weight",
+    "model.language_model.layers.16.mlp.down_proj.weight",
+    "model.language_model.layers.17.mlp.down_proj.weight",
+    "model.language_model.layers.18.mlp.down_proj.weight",
+    "model.language_model.layers.19.mlp.down_proj.weight",
+    "model.language_model.layers.20.mlp.down_proj.weight",
+    "model.language_model.layers.21.mlp.down_proj.weight",
+    "model.language_model.layers.22.mlp.down_proj.weight",
+    "model.language_model.layers.23.mlp.down_proj.weight"
+  ],
+  "weight_bytes": 2139095040,
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "cases": {
+    "4": {
+      "prefetch_active": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.5091289999999997,
+        "raw_ms": [
+          2.508374,
+          2.521634,
+          2.491444,
+          2.518454,
+          2.500764,
+          2.507414,
+          2.496724,
+          2.528334,
+          2.509884,
+          2.528984
+        ]
+      },
+      "fixpipe_40": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3385235,
+        "raw_ms": [
+          2.353684,
+          2.353744,
+          2.345464,
+          2.337894,
+          2.333644,
+          2.327943,
+          2.341094,
+          2.339153,
+          2.327844,
+          2.323923
+        ]
+      },
+      "fixpipe_20": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3054385,
+        "raw_ms": [
+          2.320853,
+          2.320174,
+          2.331934,
+          2.307543,
+          2.328244,
+          2.276064,
+          2.300184,
+          2.277004,
+          2.303334,
+          2.277924
+        ]
+      }
+    },
+    "6": {
+      "prefetch_active": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.543284,
+        "raw_ms": [
+          2.528964,
+          2.557094,
+          2.503104,
+          2.528894,
+          2.501514,
+          2.675695,
+          2.557184,
+          2.568414,
+          2.533784,
+          2.552784
+        ]
+      },
+      "fixpipe_40": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3630690000000003,
+        "raw_ms": [
+          2.348444,
+          2.353524,
+          2.355534,
+          2.351294,
+          2.349854,
+          2.442024,
+          2.385114,
+          2.370604,
+          2.381724,
+          2.380804
+        ]
+      },
+      "fixpipe_20": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3287835,
+        "raw_ms": [
+          2.330303,
+          2.310314,
+          2.322894,
+          2.289073,
+          2.341234,
+          2.315273,
+          2.361314,
+          2.336373,
+          2.337164,
+          2.327264
+        ]
+      }
+    },
+    "8": {
+      "prefetch_active": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.522694,
+        "raw_ms": [
+          2.499924,
+          2.533044,
+          2.518164,
+          2.527224,
+          2.512194,
+          2.531384,
+          2.503174,
+          2.529754,
+          2.515694,
+          2.600265
+        ]
+      },
+      "fixpipe_40": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3345985000000002,
+        "raw_ms": [
+          2.330003,
+          2.325884,
+          2.333823,
+          2.330264,
+          2.339104,
+          2.335374,
+          2.339694,
+          2.346074,
+          2.321374,
+          2.465144
+        ]
+      },
+      "fixpipe_20": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3082835,
+        "raw_ms": [
+          2.317934,
+          2.280784,
+          2.307834,
+          2.291074,
+          2.328813,
+          2.281324,
+          2.314503,
+          2.286344,
+          2.308733,
+          2.378443
+        ]
+      }
+    },
+    "12": {
+      "prefetch_active": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.534399,
+        "raw_ms": [
+          2.522904,
+          2.548884,
+          2.508124,
+          2.536004,
+          2.532794,
+          2.539984,
+          2.512544,
+          2.549024,
+          2.527475,
+          2.579115
+        ]
+      },
+      "fixpipe_40": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3252734999999998,
+        "raw_ms": [
+          2.346104,
+          2.325214,
+          2.346084,
+          2.317124,
+          2.324864,
+          2.325333,
+          2.329064,
+          2.324103,
+          2.313463,
+          2.325383
+        ]
+      },
+      "fixpipe_20": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3027135000000003,
+        "raw_ms": [
+          2.345744,
+          2.304453,
+          2.306404,
+          2.293053,
+          2.306264,
+          2.280114,
+          2.300974,
+          2.280284,
+          2.308654,
+          2.274964
+        ]
+      }
+    },
+    "16": {
+      "prefetch_active": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.579234,
+        "raw_ms": [
+          2.561635,
+          2.594214,
+          2.559494,
+          2.592824,
+          2.562024,
+          2.603964,
+          2.571764,
+          2.606274,
+          2.550904,
+          2.586704
+        ]
+      },
+      "fixpipe_40": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.360314,
+        "raw_ms": [
+          2.372073,
+          2.361944,
+          2.358684,
+          2.353014,
+          2.372604,
+          2.358174,
+          2.373974,
+          2.341864,
+          2.354764,
+          2.369674
+        ]
+      },
+      "fixpipe_20": {
+        "fp32_exact": true,
+        "bf16_exact": true,
+        "max_abs": 0.0,
+        "tail_untouched": true,
+        "median_ms": 2.3256040000000002,
+        "raw_ms": [
+          2.323304,
+          2.304094,
+          2.344194,
+          2.302193,
+          2.337804,
+          2.308474,
+          2.327904,
+          2.304873,
+          2.335304,
+          2.332484
+        ]
+      }
+    }
+  }
+}
