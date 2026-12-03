@@ -784,3 +784,5 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 | 验证 FFN Down | 24 层 rank0 真实 BF16 权重，M16、N5120、K8704，4／6／8／12／16 有效行，N128/K512、20 Cube workers、两级流水 | 6 行 2.543→2.329 ms，12 行 2.534→2.303 ms | FP32 逐位相同且填充行未写 |
 
 两项整机试验已启动，台架耗时单独记录。 [GDN](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-gdn-input-cube-a2.json) · [部分行 Down](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-partial-down-a2.json)
+
+61 卡 3/5，K8/7、q8、512，固定相同全层 head，在真实起草与验证同时接入台架最佳的 GDN QKV/Z 投影。真实吞吐单／双 37.41→35.72／63.58→62.12，受控约 4.5 接受 58.33→57.61／102.23→99.40。相反顺序测双请求时结果同向，真实及受控的起草、验证分段均增长。84 行 draft 和 96 行目标全词表 logits 逐位一致，输出、接受统计和采样 RNG 一致。整机保留发布版，另行采集同图设备时间线。 [整机结果](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-gdn-input-cube-tp2.json)
