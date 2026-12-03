@@ -955,3 +955,21 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 ### 固定 K8 起草的 FFN Gate/Up 软件流水
 
 111 卡 7，32 套实际 BF16 TP 权重，M16/H5120/I8704，使用真实 gamma 和逐层输出依赖。现有、只对 Gate/Up 启用权重直读、使用 16 或 20 个计算组的显式双槽 Cube/Vector 流水，12 次交错样本中位数分别为 7.647、7.452、7.568、7.605 ms。四路有效 BF16 输出逐位一致。直读单项下降 2.55%，真实服务 A/B 同时覆盖七候选真 head 和五／七候选受控回放；服务效果以整机数据为准。 [真实权重台架](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-gate-software-pipeline-a2.json)
+
+### 固定 K8 起草的 FFN 权重直读发布版
+
+固定 K8 的 M16 起草在 Gate/Up 权重加载时使用已有的 L2 bypass。两个入口共用同一矩阵分块和 SwiGLU，沿用原有 BF16 舍入。111 卡 7 的 32 层真实权重串联，原图／公共实现缓存版／公共实现直读版分别为 7.718／7.644／7.444 ms，BF16 逐位一致。AIC 产物只给权重的两路读取生成 L2 bypass。通用缓存版的 AIC/AIV 操作序列与原图相同。 [单卡数据](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-release-a2.json)
+
+167 A2 卡 4/5 在同一 27B 服务中编译缓存与直读两个程序，固定 BF16 head、TP2、512 上下文，12 条 GSM8K 各生成 64 token。表内每行的完整输出与匹配并发的 AR 一致，两程序的接受数、验证次数、84 行完整 BF16 draft logits 及混合 temperature 0／1（Top-K8）输出和 RNG 相同。 [部署 A/B](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-release-tp2.json) · [分段时间](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-release-summary.json)
+
+| 请求与候选设置 | 缓存 → 直读 tok/s | 每次目标调用的起草时间 ms |
+| --- | ---: | ---: |
+| 单请求，真 head，七候选 | 24.42 → 24.50 | 41.16 → 40.78 |
+| 双请求，真 head，七候选 | 43.44 → 43.75 | 45.03 → 44.41 |
+| 单请求，约 4.48 接受回放，七候选 | 59.95 → 59.97 | 41.16 → 41.36 |
+| 双请求，约 4.45 接受回放，七候选 | 102.30 → 102.41 | 44.63 → 44.43 |
+| 双请求，约 4.45 接受回放，五候选 | 102.46 → 102.65 | 44.80 → 44.63 |
+
+同卡既有 MTP3 双请求为 101.88 tok/s。回放的 A/B 提升较小，独立服务窗口的波动足以影响绝对胜负。动态原型的双请求真 head 43.07→43.79，约 4.45 接受、五／七候选分别为 102.06→102.91／101.46→102.62。部署比较采用编译时选择策略。22 项 CPU 测试通过，1K 与 8K 的固定 K8 起草/回滚四个程序分别编译通过。 [动态原型](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-prototype-tp2.json) · [原型汇总](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-prototype-summary.json) · [从 a323a7a 应用的制品补丁](../patches/pypto_qwen38_a2_tp2/fixed_k8_ffn_weight_streaming.patch) · [部署文件校验](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-release.sha256)
+
+部署代码提交为 `1a2e8f2`。 [Qwen3.8-27B 部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/1a2e8f2be2996ea7a80efbc74d646560ff35c294)

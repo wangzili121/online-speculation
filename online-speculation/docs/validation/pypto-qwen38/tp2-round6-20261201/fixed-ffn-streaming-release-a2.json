@@ -1,0 +1,79 @@
+{
+  "complete": true,
+  "physical_card": "7",
+  "layers": 32,
+  "physical_rows": 16,
+  "hidden": 5120,
+  "intermediate": 8704,
+  "data_dependency": "previous output plus RMSNorm",
+  "gamma_layout": "1 + checkpoint scale",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "compile_errors": {},
+  "precision": {
+    "original": {
+      "exact": true,
+      "max_abs": 0.0
+    },
+    "factored_cached": {
+      "exact": true,
+      "max_abs": 0.0
+    },
+    "factored_streaming": {
+      "exact": true,
+      "max_abs": 0.0
+    }
+  },
+  "timings": {
+    "original": {
+      "median_ms": 7.7181375,
+      "samples_ms": [
+        7.764322,
+        7.663842,
+        7.757952,
+        7.776173,
+        7.696283,
+        7.723472,
+        7.712803,
+        7.626703,
+        7.734772,
+        7.700003,
+        7.664382,
+        7.725533
+      ]
+    },
+    "factored_cached": {
+      "median_ms": 7.644342,
+      "samples_ms": [
+        7.617393,
+        7.649572,
+        7.793733,
+        7.705862,
+        7.618682,
+        7.733333,
+        7.616612,
+        7.625922,
+        7.699252,
+        7.639112,
+        7.638633,
+        7.703422
+      ]
+    },
+    "factored_streaming": {
+      "median_ms": 7.4442425,
+      "samples_ms": [
+        7.438962,
+        9.055025,
+        7.476322,
+        7.428842,
+        7.454942,
+        7.452982,
+        7.448842,
+        7.413502,
+        7.439643,
+        7.422012,
+        7.409212,
+        7.453682
+      ]
+    }
+  }
+}

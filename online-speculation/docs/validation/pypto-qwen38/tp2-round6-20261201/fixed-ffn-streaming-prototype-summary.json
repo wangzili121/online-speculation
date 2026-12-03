@@ -1,0 +1,92 @@
+{
+  "B1/controlled-0": {
+    "tokens": 768,
+    "target_calls": 357,
+    "accepted_per_round": 1.0980392156862746,
+    "toks_baseline_candidate": [
+      24.121774165090763,
+      24.443961274963335
+    ],
+    "draft_ms_baseline_candidate": [
+      41.6123421092437,
+      40.77621752380952
+    ],
+    "verify_ms_baseline_candidate": [
+      45.99756292717086,
+      45.66734877591036
+    ],
+    "throughput_delta_pct": 1.3356692076938792
+  },
+  "B1/controlled-1": {
+    "tokens": 768,
+    "target_calls": 138,
+    "accepted_per_round": 4.478260869565218,
+    "toks_baseline_candidate": [
+      59.963205167237135,
+      60.29843557480167
+    ],
+    "draft_ms_baseline_candidate": [
+      41.0998563115942,
+      40.70373026811594
+    ],
+    "verify_ms_baseline_candidate": [
+      49.86182469565217,
+      49.75120579710145
+    ],
+    "throughput_delta_pct": 0.559060188042948
+  },
+  "B2/controlled-0": {
+    "tokens": 768,
+    "target_calls": 181,
+    "accepted_per_round": 1.1045197740112995,
+    "toks_baseline_candidate": [
+      43.06912026821634,
+      43.7946481073608
+    ],
+    "draft_ms_baseline_candidate": [
+      45.153601563535915,
+      44.367078911602206
+    ],
+    "verify_ms_baseline_candidate": [
+      51.517164430939225,
+      50.645404585635355
+    ],
+    "throughput_delta_pct": 1.6845661918009514
+  },
+  "B2/controlled-1": {
+    "tokens": 768,
+    "target_calls": 72,
+    "accepted_per_round": 4.449275362318841,
+    "toks_baseline_candidate": [
+      101.46074694033761,
+      102.62205849498142
+    ],
+    "draft_ms_baseline_candidate": [
+      44.730143222222225,
+      44.10595429166666
+    ],
+    "verify_ms_baseline_candidate": [
+      58.04109218055555,
+      57.56981023611111
+    ],
+    "throughput_delta_pct": 1.1445919625711953
+  },
+  "B2/five-candidates": {
+    "tokens": 768,
+    "target_calls": 72,
+    "accepted_per_round": 4.449275362318841,
+    "toks_baseline_candidate": [
+      102.05944990544937,
+      102.91210213264587
+    ],
+    "draft_ms_baseline_candidate": [
+      44.95328108333334,
+      44.422593416666665
+    ],
+    "verify_ms_baseline_candidate": [
+      57.31518179166666,
+      57.01417826388889
+    ],
+    "throughput_delta_pct": 0.8354466225189539
+  }
+}
