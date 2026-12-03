@@ -697,3 +697,18 @@ K8 生产路径已推 fork 8da2359。61 卡 3/5、512 上下文、七候选，�
 从真实 Qwen3.8-27B 权重抽取 gate/up/down、GDN 和全 Attention 投影的 315 个 128×512 块。4 位局部指数码加独立符号、小数和稀疏例外，20,643,840 个 BF16 值还原原始位模式，抽样编码负载约低 25%。111 卡 7 进一步对真实 gate/up 片段的 8,192×2,048 形状执行设备解包，33,554,432→25,755,648 字节（−23.24%），逐位一致。设备权重驻留，12 次交错测量的 BF16 直接复制中位 0.695 ms，解包后写回完整 BF16 为 0.954 ms。现有结果排除了直接在两个计算之间插入此解包和写回。要减少主路径 HBM 读量，需要验证片上解包后直接消费的计算核。[真实权重抽样](validation/pypto-qwen38/tp2-round6-20261201/draft-bf16-weight-compression-sample.json) · [A2 计时](validation/pypto-qwen38/tp2-round6-20261201/draft-bf16-lossless-decode-a2.json)
 
 同一张 A2、同一批权重和同一计时协议下，每 tile 打包 2／4／8 行，解包并写回耗时为 0.924／0.890／0.940 ms，对应组内 BF16 复制为 0.715／0.676／0.726 ms。三组全部逐位正确。四行摊薄了一部分矢量操作，仍需要省掉完整权重写回才有机会获得加速。[2 行](validation/pypto-qwen38/tp2-round6-20261201/111-lossless-group-2.json) · [4 行](validation/pypto-qwen38/tp2-round6-20261201/111-lossless-group-4.json) · [8 行](validation/pypto-qwen38/tp2-round6-20261201/111-lossless-group-8.json)
+
+### K8 当前发布路径的吞吐差距
+
+61 卡 3/5、TP2、512 上下文、同一 BF16 模型。12 条 GSM8K 各输出 64 token，全部模式与同并发的 AR 逐 token 一致。原生两路使用发布 SHA 8da2359 重跑，Orthrus 使用与 8da2359 相同的 K8 设备内恢复和起草融合，同样设置在另一个服务窗口计时。
+
+| 并发 | AR tok/s | MTP3 tok/s | Orthrus K8/7 真 head tok/s | 受控约 4.5 接受 tok/s | 受控起草 ms/验证调用 | 受控目标验证 ms/调用 | 追平 MTP3 尚差 ms/调用 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 22.00 | 64.58 | 37.19 | 59.34 | 42.73 | 49.52 | 7.61 |
+| 2 | 41.34 | 108.43 | 62.51 | 102.59 | 44.88 | 57.34 | 5.60 |
+
+真实外网 head 平均每轮接受 2.28。受控实验每轮依然运行真实起草，再替换提案得到 4.48／4.45 个接受，独立恢复调用为零。差距按相同输出量所耗墙钟时间的差值、除以 Orthrus 的 138／72 次目标调用统计。这里跨服务窗口计算预算，同一轮完整档位矩阵仍在跑。[预算及形状](validation/pypto-qwen38/tp2-round6-20261201/k8-8da2359-matched-budget.json) · [AR](validation/pypto-qwen38/tp2-round6-20261201/k8-8da2359-ar-reference.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/k8-8da2359-mtp3-reference.json)
+
+单卡 A2 的精确压缩投影把解包和矩阵乘编进同一混合核。以 8 套独立 8,704×5,120 的模型 gate 权重轮转、16 个输入行、N32/K256 tile。每个 bank 的 FP32 输出逐位一致，32 次测量中位 0.904→1.191 ms。空闲 HBM 读约 0.044 GB/s，运算窗口内原版／候选的中位读 98.41／56.86 GB/s，按实际调用率折算约 85.2／65.7 MB/次。减少了约 23% 的实际读字节，但 A2 矢量解包和跨核交接带来更长的投影耗时。此结果针对已试混合核边界，现行模型继续用 BF16 投影。[A2 计时与精度](validation/pypto-qwen38/tp2-round6-20261201/draft-lossless-projection-eight-bank-a2-latency.json) · [硬件计数](validation/pypto-qwen38/tp2-round6-20261201/draft-lossless-projection-eight-bank-a2-hbm.json)
+
+167 卡 0/1 的 last-4 反向将单反馈块梯度预清零从 1,819,787,264 B 移到 11,264 B 的对齐尾部。512、K8 三候选、313-token 输入，预热后单／双的每步预清零中位 2.82→1.15／2.75→1.05 ms。5／11 次真实更新、2／5 次双 rank 发布均通过，token、RNG、非计时训练记录和最终权重一致。单／双端到端 21.13→20.88／21.34→21.73 tok/s。可稳定减少这段启动时间，短流墙钟的符号随并发而变。last-1 同路径单独复验后再决定部署。[在线实测](validation/pypto-qwen38/tp2-round6-20261201/online-last4-gradient-padding-ab.json)

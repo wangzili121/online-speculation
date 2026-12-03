@@ -1,0 +1,90 @@
+{
+  "metadata": {
+    "cards": "3,5",
+    "tp": 2,
+    "context": 512,
+    "input_lengths": [
+      51,
+      41,
+      55,
+      87,
+      51,
+      79,
+      38,
+      52,
+      69,
+      65,
+      78,
+      124
+    ],
+    "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+    "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df"
+  },
+  "release": "8da23593a6bc02701825074af8bf0cd969ef4043",
+  "outputs_per_request": 64,
+  "paths": {
+    "orthrus": "release-k8-production/61-k8-production.json",
+    "ar": "release-8da2359-strong-head/ar.json",
+    "mtp3": "release-8da2359-strong-head/mtp3.json"
+  },
+  "batches": {
+    "1": {
+      "ar_tok_s": 21.998425607166407,
+      "mtp_tok_s": 64.5819930896704,
+      "arms": {
+        "actual": {
+          "tok_s": 37.18935717963003,
+          "avg_accepted": 2.2838427947598254,
+          "verify_calls": 229,
+          "budget_gap_ms_per_verify": 38.24982454585154,
+          "stages_ms": {
+            "draft": 42.31943483406114,
+            "verify": 46.68864133624454,
+            "restore": 0.0
+          }
+        },
+        "controlled-4.5": {
+          "tok_s": 59.34216436554608,
+          "avg_accepted": 4.478260869565218,
+          "verify_calls": 138,
+          "budget_gap_ms_per_verify": 7.608944195652174,
+          "stages_ms": {
+            "draft": 42.732394130434784,
+            "verify": 49.523503876811596,
+            "restore": 0.0
+          }
+        }
+      }
+    },
+    "2": {
+      "ar_tok_s": 41.341638418327065,
+      "mtp_tok_s": 108.4304905472056,
+      "arms": {
+        "actual": {
+          "tok_s": 62.513217821637355,
+          "avg_accepted": 2.280701754385965,
+          "verify_calls": 122,
+          "budget_gap_ms_per_verify": 42.64363303278688,
+          "stages_ms": {
+            "draft": 45.51923508196721,
+            "verify": 53.4119328852459,
+            "restore": 0.0
+          }
+        },
+        "controlled-4.5": {
+          "tok_s": 102.58763704211738,
+          "avg_accepted": 4.449275362318841,
+          "verify_calls": 72,
+          "budget_gap_ms_per_verify": 5.602827763888886,
+          "stages_ms": {
+            "draft": 44.877153875,
+            "verify": 57.341326027777775,
+            "restore": 0.0
+          }
+        }
+      }
+    }
+  },
+  "separate_wall_clock_runs": true,
+  "candidates": 7
+}
