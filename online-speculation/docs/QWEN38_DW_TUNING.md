@@ -794,3 +794,5 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 部分行 Down 与双请求验证归约后的输入 RMSNorm 合用，61 卡 2/4、固定 K8 五／七候选完成部署配置的同卡正确性检查。八组 greedy 输出和接受统计一致，四组共 168 行 verifier 全词表 logits 与独立对照逐位一致，混合采样 RNG 一致。K8/5 的真 head 单／双 38.48／64.36 tok/s，受控 62.37／103.00。单独试验和合并试验的吞吐来自不同服务窗口，正在同一实例补测两处优化合用的边际代价。 [组合正确性对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-epilogue-release-tp2.json)
 
 61 卡 2/4 的固定双请求、约 4.45 接受回放，在同图依次启用原版、部分行 Down、再叠加归约及 RMSNorm。K8/5 三组每次验证 56.535／55.695／55.755 ms。前一组第一次起草出现约 3.12 s 冷开销，其吞吐不用于比较；后两组为 105.34／105.33 tok/s。K8/7 原版／合并 104.60／104.71 tok/s，验证 56.355／56.240 ms。所有配置逐 token 和接受统计一致。发布候选保留部分行 Down，并维持验证归约原版。 [选择记录](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-epilogue-selection-tp2.json)
+
+部分行 Down 发布版 `ba2167d` 已启用并推 fork。K8 固定 greedy 的 M16 verifier 只写有效行。21 项 CPU 通过，61 卡 2/4、固定 K8/5、512、12 条 GSM8K 各 64 token，真实与受控同 AR 逐 token 一致。72 行 verifier logits 全词表与独立对照逐位一致，接受统计和混合采样 RNG 一致。真实单／双吞吐 38.50／65.27，约 4.5 接受回放 62.68／105.31 tok/s。发布验证采用独立运行窗口，收益看同进程 A/B，不直接与历史 MTP3 绝对值作公平比较。 [发布验证](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-partial-release-tp2.json)
