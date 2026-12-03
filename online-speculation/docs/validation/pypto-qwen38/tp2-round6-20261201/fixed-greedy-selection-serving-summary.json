@@ -1,0 +1,70 @@
+{
+  "B1/controlled-0": {
+    "0": {
+      "tok_s": 24.000186380947397,
+      "draft_ms": 41.824355050420166,
+      "draft_ms_per_target_call": 41.824355050420166,
+      "verify_ms": 46.08487003081232,
+      "accepted_per_round": 1.0980392156862746
+    },
+    "1": {
+      "tok_s": 23.723418195913037,
+      "draft_ms": 41.94948571988795,
+      "draft_ms_per_target_call": 41.94948571988795,
+      "verify_ms": 46.91474921008403,
+      "accepted_per_round": 1.0980392156862746
+    },
+    "throughput_delta_pct": -1.1531918154355392
+  },
+  "B1/controlled-1": {
+    "0": {
+      "tok_s": 57.70718197856114,
+      "draft_ms": 42.69604666666666,
+      "draft_ms_per_target_call": 42.69604666666666,
+      "verify_ms": 51.098769507246374,
+      "accepted_per_round": 4.478260869565218
+    },
+    "1": {
+      "tok_s": 57.993519003000095,
+      "draft_ms": 42.27744602898551,
+      "draft_ms_per_target_call": 42.27744602898551,
+      "verify_ms": 51.36166152898551,
+      "accepted_per_round": 4.478260869565218
+    },
+    "throughput_delta_pct": 0.49618958095256627
+  },
+  "B2/controlled-0": {
+    "1": {
+      "tok_s": 42.784583133650614,
+      "draft_ms": 23.472855692090395,
+      "draft_ms_per_target_call": 45.90823709944751,
+      "verify_ms": 51.24050002762431,
+      "accepted_per_round": 1.1045197740112995
+    },
+    "0": {
+      "tok_s": 42.907068619511904,
+      "draft_ms": 23.364999149717512,
+      "draft_ms_per_target_call": 45.697291154696124,
+      "verify_ms": 51.19462874033149,
+      "accepted_per_round": 1.1045197740112995
+    },
+    "throughput_delta_pct": -0.28546691676250013
+  },
+  "B2/controlled-1": {
+    "1": {
+      "tok_s": 99.85077599260038,
+      "draft_ms": 23.67304717391304,
+      "draft_ms_per_target_call": 45.373340416666665,
+      "verify_ms": 58.958909291666664,
+      "accepted_per_round": 4.449275362318841
+    },
+    "0": {
+      "tok_s": 100.30876407685635,
+      "draft_ms": 23.727721826086956,
+      "draft_ms_per_target_call": 45.4781335,
+      "verify_ms": 58.32985405555555,
+      "accepted_per_round": 4.449275362318841
+    },
+    "throughput_delta_pct": -0.4565783343767116
+  }
+}
