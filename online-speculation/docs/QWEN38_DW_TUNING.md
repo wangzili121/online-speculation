@@ -1147,3 +1147,20 @@ K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。
 | 1024，895／1016 | 1.5387 | 1.4929 | 1.4911 | 1.4429 |
 
 最大节省约 0.096 ms，发生在两请求均接近 1K 时，较短输入的收益更小。现网保留按请求各自选择容量的路径。 [四路原始对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-paired-attention-a2.json) · [合批复验](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-paired-attention-repeat-a2.json)
+
+### 已发布的 K8 推理在跨页请求流上的对照
+
+61 卡 0/1，`08eb3bb`，TP2、BF16、1024 总上下文，128-token 预填上限、256-token 批预算。12 道 GSM8K 加固定背景，输入为 511／512／767／768／895／896 token，各固定生成 64 token。三路使用同一底模、卡和逐请求 token，所有 greedy 轨迹逐 token 一致。
+
+| 方式 | 每请求每轮平均接受 | 单请求 tok/s | 双请求 tok/s |
+| --- | ---: | ---: | ---: |
+| AR | — | 18.98 | 33.19 |
+| 原生 MTP3 | — | 44.29 | 64.76 |
+| Orthrus K8 三候选，真实 head | 2.061 | 29.35 | 46.60 |
+| Orthrus K8 五候选，真实 head | 2.336 | 30.63 | 46.94 |
+| Orthrus K8 七候选，真实 head | 2.366 | 30.69 | 47.33 |
+| Orthrus K8 五候选，受控回放 | 4.478 | 43.08 | 63.75 |
+| Orthrus K8 七候选，受控回放 | 4.478 | 42.66 | 63.91 |
+| Orthrus K8 七候选，受控回放 | 5.300 | 46.51 | 69.79 |
+
+受控回放完整执行 draft，再替换候选 ID 以固定接受长度。4.478 时，实测最快的单请求为五候选，追平 MTP3 需再省 3.52 ms/验证调用。双请求最快为七候选，需再省 2.19 ms/验证调用。5.300 时七候选分别领先 5.0% 和 7.8%。以上吞吐包含预填，原生计数器的目标耗时也包含预填和普通解码回退，按 Orthrus 验证调用数摊销。 [汇总](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-page-matrix-summary.json) · [AR](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-page-matrix-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-page-matrix-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-page-matrix-orth8.json)
