@@ -148,6 +148,7 @@ def metrics(batches):
                 ttft_p95_ms=percentile([req["ttft_ms"] for req in rows if req["ttft_ms"] is not None], .95),
                 tpot_p95_ms=percentile([req["tpot_ms"] for req in rows if req["tpot_ms"] is not None], .95),
                 accepted_per_draft_round=accepted / rounds if rounds else None,
+                draft_ms_per_draft_round=stats["draft_ns"] / rounds / 1e6 if rounds else None,
                 verify_calls_per_draft_round=verify_calls / rounds if verify_calls is not None and rounds else None,
                 verify_ms_per_draft_round=stats["verify_ns"] / rounds / 1e6 if verify_calls is not None and rounds else None,
                 candidate_acceptance=accepted / proposed if proposed else None, counters=dict(stats))

@@ -35,6 +35,17 @@ bash run.sh sources
 
 Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `de3a3358c6781cfeb79b748cfa03cae7188c673c`。在线学习器使用本仓固定提交 `51774d35e4b408c50bc54acaf1bc5b1a9983a3d8`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向 HTTPS 镜像仓。Serving 合入上游 `ed00137` 的 TP2 长上下文 prefill 和 decode 优化。Orthrus 的 verifier 复用原生 decode 的元数据打包和 M16 短块投影，固定 head 专用服务的 draft 归约会跳过填充行，在线学习沿用已验证的归约路径。在线学习器复用单反馈块的梯度缓冲，并在 rank 0 设备上更新对应的 GDN Z 权重分片。PyPTO 工具链与上游的 `pypto.pin` 一致。
 
+### 固定 head 推理对照
+
+`inference` 使用同一对卡和同一请求流比较 AR、原生 MTP3 和固定 head 的 Orthrus。默认 K8、七个候选、greedy，启动时关闭学习器，启用固定 head 专用的起草与验证路径。用 `--concurrency 2` 可另测双请求。
+
+```bash
+DATASETS="gsm8k spoc" SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1 \
+  bash run.sh inference --context 1024 --stream 128 --holdout 32 --max-tokens 192
+```
+
+每个数据集的 `report.json` 都记录代码版本、吞吐、接受数、起草与验证耗时、验证调用数和 greedy 输出一致性。
+
 ### K8 双卡对照
 
 `overnight` 只跑 K8，含一个 anchor 和最多七个候选。默认使用 GSM8K，设 `DATASETS="gsm8k spoc"` 可加测 SPoC。单独试更大的块可用 `full --width 16 --candidates 15 --mtp`。

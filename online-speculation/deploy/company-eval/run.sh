@@ -12,7 +12,9 @@ export PYPTO_BASE_IMAGE="${RUNTIME_IMAGE:-orthrus-qwen38-runtime:cann911-9875278
 export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
-case "${ORTHRUS_EVAL_PROFILE:-baseline}" in
+profile="${ORTHRUS_EVAL_PROFILE:-baseline}"
+if [[ "${1:-}" == inference ]]; then profile=fixed; fi
+case "$profile" in
   baseline)
     qwen_pin=de3a3358c6781cfeb79b748cfa03cae7188c673c
     learner_pin=51774d35e4b408c50bc54acaf1bc5b1a9983a3d8
@@ -23,13 +25,19 @@ case "${ORTHRUS_EVAL_PROFILE:-baseline}" in
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
-  *) echo 'ORTHRUS_EVAL_PROFILE must be baseline or forward' >&2; exit 2;;
+  fixed)
+    qwen_pin=ba2167db6473f5403b8ca67b8bfc44a0707f8880
+    learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
+    default_image=orthrus-qwen38-company:ba2167d-fixed
+    verifier_rows=8;;
+  *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 overnight    Compare AR, MTP3 and Orthrus K8/7 on the same TP2 pair
 overnight-optimized   Check the forward candidate on a short K8 run, then run the full K8 evaluation
@@ -312,6 +320,22 @@ PY
   cat "$base/summary.md"
 }
 
+inference() {
+  if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then run --help; return; fi
+  : "${NPU_DEVICES:?Set NPU_DEVICES to the two assigned physical card IDs}"
+  export DATASETS="${DATASETS:-gsm8k}"
+  local base domain
+  local -a domains
+  read -r -a domains <<< "$DATASETS"
+  base="${RUN_DIR:-$state/results/inference-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  prepare
+  ensure_head
+  for domain in "${domains[@]}"; do
+    RUN_DIR="$base/$domain" run --width 8 --candidates 7 "$@" \
+      --domain "$domain" --temperature 0 --layers 0 --mtp
+  done
+}
+
 overnight() {
   : "${NPU_DEVICES:?Set NPU_DEVICES to two assigned physical card IDs, e.g. 4,5}"
   local base result code=0 baseline="${BASELINE_REPORT:-}"
@@ -384,6 +408,7 @@ PY
 }
 
 case "${1:-}" in
+  inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
   overnight) shift; overnight "$@";;
   overnight-optimized) shift; overnight_optimized "$@";;
