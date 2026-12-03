@@ -1,0 +1,5080 @@
+{
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "physical_panel": [
+    128,
+    512
+  ],
+  "layers": [
+    0,
+    1,
+    3,
+    7,
+    15,
+    23,
+    31,
+    39,
+    47,
+    55,
+    60,
+    63
+  ],
+  "measurements": {
+    "gate": [
+      {
+        "layer": 0,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          101,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98332,
+        "dense_fallback_bytes": 98332,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 4,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98335,
+        "dense_fallback_bytes": 98335,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 5,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          101,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98335,
+        "dense_fallback_bytes": 98335,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 5,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          101,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          101,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          101,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98368,
+        "dense_fallback_bytes": 98368,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 16,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98380,
+        "dense_fallback_bytes": 98380,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 20,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          103,
+          124
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98383,
+        "dense_fallback_bytes": 98383,
+        "exponent_range": [
+          101,
+          123
+        ],
+        "escapes": 21,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98383,
+        "dense_fallback_bytes": 98383,
+        "exponent_range": [
+          107,
+          124
+        ],
+        "escapes": 21,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      }
+    ],
+    "up": [
+      {
+        "layer": 0,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          100,
+          122
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98335,
+        "dense_fallback_bytes": 98335,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 5,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98329,
+        "dense_fallback_bytes": 98329,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 3,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          101,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98329,
+        "dense_fallback_bytes": 98329,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 3,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98332,
+        "dense_fallback_bytes": 98332,
+        "exponent_range": [
+          107,
+          122
+        ],
+        "escapes": 4,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98335,
+        "dense_fallback_bytes": 98335,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 5,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98335,
+        "dense_fallback_bytes": 98335,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 5,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          102,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98335,
+        "dense_fallback_bytes": 98335,
+        "exponent_range": [
+          97,
+          122
+        ],
+        "escapes": 5,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98326,
+        "dense_fallback_bytes": 98326,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 2,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98335,
+        "dense_fallback_bytes": 98335,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 5,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98332,
+        "dense_fallback_bytes": 98332,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 4,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          99,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98329,
+        "dense_fallback_bytes": 98329,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 3,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          99,
+          124
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 2468,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 7405,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98380,
+        "dense_fallback_bytes": 98380,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 20,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 12342,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98389,
+        "dense_fallback_bytes": 98389,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 23,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 17280,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      }
+    ],
+    "down": [
+      {
+        "layer": 0,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          101,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98374,
+        "dense_fallback_bytes": 98374,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 18,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          101,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          101,
+          122
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98374,
+        "dense_fallback_bytes": 98374,
+        "exponent_range": [
+          99,
+          122
+        ],
+        "escapes": 18,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          101,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          101,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          101,
+          122
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          103,
+          122
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          106,
+          122
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          104,
+          122
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          122
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 713,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98383,
+        "dense_fallback_bytes": 98383,
+        "exponent_range": [
+          106,
+          124
+        ],
+        "escapes": 21,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 2139,
+        "col": 16896,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 3565,
+        "col": 7241,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 4992,
+        "col": 12068,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      }
+    ],
+    "gdn_qkv": [
+      {
+        "layer": 0,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 1444,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98389,
+        "dense_fallback_bytes": 98389,
+        "exponent_range": [
+          99,
+          124
+        ],
+        "escapes": 23,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 4333,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 7222,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98374,
+        "dense_fallback_bytes": 98374,
+        "exponent_range": [
+          103,
+          124
+        ],
+        "escapes": 18,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 10112,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 1444,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 4333,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 7222,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 10112,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          101,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 1444,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          106,
+          124
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 4333,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 7222,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          100,
+          124
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 10112,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      }
+    ],
+    "gdn_z": [
+      {
+        "layer": 0,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 859,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98338,
+        "dense_fallback_bytes": 98338,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 6,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 2578,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 4297,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          107,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 6016,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98377,
+        "dense_fallback_bytes": 98377,
+        "exponent_range": [
+          103,
+          124
+        ],
+        "escapes": 19,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 859,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 2578,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 4297,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98389,
+        "dense_fallback_bytes": 98389,
+        "exponent_range": [
+          98,
+          123
+        ],
+        "escapes": 23,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 6016,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 859,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          106,
+          124
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 2578,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          104,
+          124
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 4297,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 6016,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      }
+    ],
+    "gdn_out": [
+      {
+        "layer": 0,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98377,
+        "dense_fallback_bytes": 98377,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 19,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98377,
+        "dense_fallback_bytes": 98377,
+        "exponent_range": [
+          103,
+          124
+        ],
+        "escapes": 19,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 0,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98386,
+        "dense_fallback_bytes": 98386,
+        "exponent_range": [
+          104,
+          124
+        ],
+        "escapes": 22,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 1,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          106,
+          124
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98368,
+        "dense_fallback_bytes": 98368,
+        "exponent_range": [
+          103,
+          124
+        ],
+        "escapes": 16,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          107,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          99,
+          124
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 60,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      }
+    ],
+    "full_q": [
+      {
+        "layer": 3,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          105,
+          125
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          104,
+          124
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98374,
+        "dense_fallback_bytes": 98374,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 18,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98368,
+        "dense_fallback_bytes": 98368,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 16,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98380,
+        "dense_fallback_bytes": 98380,
+        "exponent_range": [
+          101,
+          123
+        ],
+        "escapes": 20,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          104,
+          124
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          107,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98374,
+        "dense_fallback_bytes": 98374,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 18,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          103,
+          124
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98341,
+        "dense_fallback_bytes": 98341,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 7,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98374,
+        "dense_fallback_bytes": 98374,
+        "exponent_range": [
+          103,
+          125
+        ],
+        "escapes": 18,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98380,
+        "dense_fallback_bytes": 98380,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 20,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98380,
+        "dense_fallback_bytes": 98380,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 20,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98374,
+        "dense_fallback_bytes": 98374,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 18,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98401,
+        "dense_fallback_bytes": 98401,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 27,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          99,
+          123
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98428,
+        "dense_fallback_bytes": 98428,
+        "exponent_range": [
+          104,
+          125
+        ],
+        "escapes": 36,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 1737,
+        "col": 658,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          106,
+          124
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 5211,
+        "col": 4608,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          100,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 8685,
+        "col": 1974,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          104,
+          124
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 12160,
+        "col": 3291,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      }
+    ],
+    "full_o": [
+      {
+        "layer": 3,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 3,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98347,
+        "dense_fallback_bytes": 98347,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 9,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98368,
+        "dense_fallback_bytes": 98368,
+        "exponent_range": [
+          100,
+          124
+        ],
+        "escapes": 16,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 7,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98377,
+        "dense_fallback_bytes": 98377,
+        "exponent_range": [
+          106,
+          124
+        ],
+        "escapes": 19,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98377,
+        "dense_fallback_bytes": 98377,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 19,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          100,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 15,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98356,
+        "dense_fallback_bytes": 98356,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 12,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          101,
+          124
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 23,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          102,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          101,
+          124
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98377,
+        "dense_fallback_bytes": 98377,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 19,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 31,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          103,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          106,
+          124
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98371,
+        "dense_fallback_bytes": 98371,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 17,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 39,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          102,
+          124
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98362,
+        "dense_fallback_bytes": 98362,
+        "exponent_range": [
+          106,
+          124
+        ],
+        "escapes": 14,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98332,
+        "dense_fallback_bytes": 98332,
+        "exponent_range": [
+          106,
+          123
+        ],
+        "escapes": 4,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 47,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          105,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98365,
+        "dense_fallback_bytes": 98365,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 15,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          103,
+          124
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98395,
+        "dense_fallback_bytes": 98395,
+        "exponent_range": [
+          99,
+          125
+        ],
+        "escapes": 25,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98353,
+        "dense_fallback_bytes": 98353,
+        "exponent_range": [
+          107,
+          123
+        ],
+        "escapes": 11,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 55,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98359,
+        "dense_fallback_bytes": 98359,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 13,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 0,
+        "col": 0,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98350,
+        "dense_fallback_bytes": 98350,
+        "exponent_range": [
+          104,
+          123
+        ],
+        "escapes": 10,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 713,
+        "col": 804,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98332,
+        "dense_fallback_bytes": 98332,
+        "exponent_range": [
+          107,
+          123
+        ],
+        "escapes": 4,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 2139,
+        "col": 5632,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98383,
+        "dense_fallback_bytes": 98383,
+        "exponent_range": [
+          101,
+          124
+        ],
+        "escapes": 21,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 3565,
+        "col": 2413,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98344,
+        "dense_fallback_bytes": 98344,
+        "exponent_range": [
+          105,
+          124
+        ],
+        "escapes": 8,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      },
+      {
+        "layer": 63,
+        "row": 4992,
+        "col": 4022,
+        "exact": true,
+        "source_bytes": 131072,
+        "nibble_bytes": 98368,
+        "dense_fallback_bytes": 98368,
+        "exponent_range": [
+          105,
+          125
+        ],
+        "escapes": 16,
+        "zero_exponents": 0,
+        "nonfinite": 0
+      }
+    ]
+  },
+  "complete": true
+}

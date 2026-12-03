@@ -683,3 +683,17 @@ K8 生产路径已推 fork 8da2359。61 卡 3/5、512 上下文、七候选，�
 四候选采样采用最近接受结果选择是否计算 bonus。两种上下文的原路径、总是合并和自适应三臂的输出、RNG、提议和接受统计全部一致。61 的 512／Top-K8 混合双请求三路为 33.25／34.32／34.72 tok/s；纯采样双请求的自适应第一臂 draft 累计多约 10.4 s，已补一轮验证有效 B1 与 B2 形状都跑过的预热。167 的 4K／Top-P0.95 没有真实使用 bonus，自适应使单／双额外打包从 81／62 降至 12／10。保留当前部署策略直到预热回归结束。[512](validation/pypto-qwen38/tp2-round6-20261201/sampled-adaptive-bonus-512.json) · [4K](validation/pypto-qwen38/tp2-round6-20261201/sampled-adaptive-bonus-4k.json)
 
 111 卡 7 的 BF16 M16 gate/up + SwiGLU 按真实 64 层权重容量分配 64 个 resident 物理 bank，共 11,408,506,880 B。单次覆盖 64 层，中位 9.048 ms，实际执行 1545 次。CANN 8.5.2 的 HBM 设备采样保留中间 2–10 s 共 400 个时间点，读速中位 1,244.5 GB/s，P10/P90 1,199.6／1,251.9 GB/s；写中位 9.74 GB/s。逻辑权重容量按设备调用换算为约 1,260.8 GB/s，与硬件观测接近，和只循环四个物理权重 bank 的 5.64 ms 台架区分。这说明该隔离工况确实在流式读权重，还需结合真实推理图判断能否靠更多计算/搬运重叠或跨请求复用节省时间。[硬件 HBM 分样本](validation/pypto-qwen38/tp2-round6-20261201/draft-ffn-64-distinct-hbm-counters.json)
+
+### 真实调度下的 8K 预填与双请求
+
+61 卡 2/4 上的两个 8,015-token 提示使用 8,192 上下文、K32、31 候选和最多八行的单次验证。预填上限设为 64 后，126 次预填相关目标调用的分组和各请求的卷积、递推状态摘要在 AR 和 Orthrus 间相同。两条请求各输出 48 token，逐 token 一致。原分叉附近以相同已提交前缀和相同 GDN/KV 状态比较真实 q1/q8，完整词表逐位一致。这组诊断读回设备状态，耗时只用于运行记录。后续需要覆盖请求长短不同、错峰进入时 decode 与 prefill 同批，以及更高上下文。部署仍使用现有上下文档位。[8K 相同分块实测](validation/pypto-qwen38/tp2-round6-20261201/8k-matched-prefill-boundaries.json)
+
+61 卡 0/1 在 512、K8 四候选、温度 1 Top-K8 下补测每臂实际预热 B1/B2 的双请求。纯采样时总是合并 bonus／自适应／从不合并分别为 23.81／22.07／23.63 tok/s。greedy 混合采样时为 35.07／34.99／31.81。生成、随机数和接受统计相同。该短流中自适应错过了一些能减少目标调用的轮次，部署保留现有合并策略。[预热数据](validation/pypto-qwen38/tp2-round6-20261201/sampled-adaptive-bonus-warmed-b2.json)
+
+167 的先前部署栈在同卡、512 上下文验证了 AR、MTP3、Orthrus K4/K8 的完整 greedy 输出。紧凑状态快照对原生两路分配无影响，为 Orthrus K4、K8 每 rank 分别节省 8.66、8.08 GiB。吞吐有小幅涨跌，后续部署验收按降低显存占用判断，并回归最新 K8 融合的固定和采样路径。[对照数据](validation/pypto-qwen38/tp2-round6-20261201/compact-state-model-ar-mtp-orth4-orth8.json)
+
+### 共享 FFN 权重的无损压缩台架
+
+从真实 Qwen3.8-27B 权重抽取 gate/up/down、GDN 和全 Attention 投影的 315 个 128×512 块。4 位局部指数码加独立符号、小数和稀疏例外，20,643,840 个 BF16 值还原原始位模式，抽样编码负载约低 25%。111 卡 7 进一步对真实 gate/up 片段的 8,192×2,048 形状执行设备解包，33,554,432→25,755,648 字节（−23.24%），逐位一致。设备权重驻留，12 次交错测量的 BF16 直接复制中位 0.695 ms，解包后写回完整 BF16 为 0.954 ms。现有结果排除了直接在两个计算之间插入此解包和写回。要减少主路径 HBM 读量，需要验证片上解包后直接消费的计算核。[真实权重抽样](validation/pypto-qwen38/tp2-round6-20261201/draft-bf16-weight-compression-sample.json) · [A2 计时](validation/pypto-qwen38/tp2-round6-20261201/draft-bf16-lossless-decode-a2.json)
+
+同一张 A2、同一批权重和同一计时协议下，每 tile 打包 2／4／8 行，解包并写回耗时为 0.924／0.890／0.940 ms，对应组内 BF16 复制为 0.715／0.676／0.726 ms。三组全部逐位正确。四行摊薄了一部分矢量操作，仍需要省掉完整权重写回才有机会获得加速。[2 行](validation/pypto-qwen38/tp2-round6-20261201/111-lossless-group-2.json) · [4 行](validation/pypto-qwen38/tp2-round6-20261201/111-lossless-group-4.json) · [8 行](validation/pypto-qwen38/tp2-round6-20261201/111-lossless-group-8.json)
