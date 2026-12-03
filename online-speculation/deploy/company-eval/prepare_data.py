@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tarfile
+import tempfile
 import zipfile
 
 GSM = "https://raw.githubusercontent.com/openai/grade-school-math/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data"
@@ -35,6 +37,45 @@ DOMAIN_FILES = {
     "bird": ("bird-sqlite.jsonl",),
     "business": (),
 }
+DEEPSPEC_REV = "005e03b81cec38b7da6399833d609ee89a2587f2"
+DEEPSPEC_URL = f"https://codeload.github.com/deepseek-ai/DeepSpec/tar.gz/{DEEPSPEC_REV}"
+DEEPSPEC_HASHES = {
+    "gsm8k": "63330a20a17f416fdfca978ebcd5124f8da5546affb3a079b65a6e8daf42b41f",
+    "math500": "4f530d9d3126dca41c12a96e78ec0dd460b7202052ba86101c4da159cea33aac",
+    "aime25": "b8835996839caa1d982c5bb9ecaeca636424f0b8ed9f33a40b084feb1c1766d0",
+    "mbpp": "019b981f7122e39ce58866cf93f4206511c72532cb537bbaf298753a0f128ba7",
+    "humaneval": "7aaed6a3987007ecee4851ee4572fde214aa2a36ae83fa21be9c5f443aa71675",
+    "livecodebench": "40ed536492f331ac27b3b68506072366ca1d3a304b92c31d822574e778c87318",
+    "mt-bench": "df05defbcea350dff39f7d2996a7cba8a029e6e06069dfcdab11ceb998d743b0",
+    "alpaca": "c1f1623ac08e4c4f024604bb2689a024963eb7eb9dbbc29e57dda5a11d87e07b",
+    "arena-hard-v2": "e5fcce94ffb1a2ef2082b5c63ac36608f2b7faf00da13ecb94ce2adc649b7b91",
+}
+DOMAIN_FILES["dspark"] = tuple(f"deepspec-{name}.jsonl" for name in DEEPSPEC_HASHES)
+
+
+def download_deepspec(directory):
+    missing = [name for name in DEEPSPEC_HASHES if not (directory / f"deepspec-{name}.jsonl").is_file()]
+    if missing:
+        with tempfile.TemporaryDirectory(dir=directory) as scratch:
+            bundle = Path(scratch) / "deepspec.tar.gz"
+            subprocess.run(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "10",
+                            "--max-time", "120", "-o", bundle, DEEPSPEC_URL], check=True)
+            with tarfile.open(bundle, "r:gz") as archive:
+                for name in missing:
+                    member = archive.getmember(f"DeepSpec-{DEEPSPEC_REV}/eval_datasets/{name}.jsonl")
+                    if not member.isfile():
+                        raise ValueError(f"DeepSpec {name} is not a regular archive file")
+                    target = directory / f"deepspec-{name}.jsonl"
+                    with archive.extractfile(member) as stream:
+                        raw = stream.read()
+                    if hashlib.sha256(raw).hexdigest() != DEEPSPEC_HASHES[name]:
+                        raise ValueError(f"DeepSpec {name} differs from the published bundle")
+                    temporary = Path(scratch) / target.name
+                    temporary.write_bytes(raw)
+                    temporary.replace(target)
+    for name, expected in DEEPSPEC_HASHES.items():
+        if digest(directory / f"deepspec-{name}.jsonl") != expected:
+            raise ValueError(f"Cached DeepSpec {name} differs from the published bundle")
 
 
 def data_files(domain):
@@ -44,7 +85,11 @@ def data_files(domain):
 def download(directory, domains=None):
     directory.mkdir(parents=True, exist_ok=True)
     names = tuple(SOURCES) if not domains else dict.fromkeys(name for domain in domains for name in data_files(domain))
+    if domains and "dspark" in domains:
+        download_deepspec(directory)
     for name in names:
+        if name not in SOURCES:
+            continue
         url = SOURCES[name]
         target = directory / name
         if not target.is_file():
@@ -133,6 +178,14 @@ def bird_prompt(row):
 
 
 def public_sources(directory, domain="mixed"):
+    if domain == "dspark":
+        return {
+            name: ([
+                {"id": f"deepspec:{name}:{i}", "prompt": row["turns"][0]}
+                for i, row in enumerate(json_rows(directory / f"deepspec-{name}.jsonl"))
+            ], [])
+            for name in DEEPSPEC_HASHES
+        }
     sources = {}
     if domain in ("mixed", "gsm8k"):
         sources["gsm8k"] = tuple(
@@ -171,7 +224,7 @@ def tokenize_workload(args, tokenizer):
             raise ValueError("Business JSONL rows require split=stream or holdout")
         sources["business"] = tuple([row for row in business if row["split"] == split]
                                     for split in ("stream", "holdout"))
-    wanted = tuple(sources) if args.domain == "mixed" else (args.domain,)
+    wanted = tuple(sources) if args.domain in ("mixed", "dspark") else (args.domain,)
     excluded = {key(prompt_text(row)) for row in json_rows(args.exclude)} if args.exclude else set()
     # Exact normalized prompt de-duplication. Near duplicates and source-level
     # contamination require the training team's provenance or a separate audit.
@@ -180,6 +233,9 @@ def tokenize_workload(args, tokenizer):
     max_input = args.context - args.max_tokens
     for split, count in (("holdout", args.holdout), ("stream", args.stream)):
         for domain in wanted:
+            if not count:
+                pools[split, domain] = []
+                continue
             rows = sources[domain][split == "holdout"]
             ranked = sorted(rows, key=lambda row: hashlib.sha256(
                 f"{args.seed}:{split}:{row['id']}".encode()).digest())

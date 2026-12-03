@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from prepare_data import DOMAIN_FILES, data_files, digest, tokenize_workload
+from prepare_data import DEEPSPEC_REV, DOMAIN_FILES, data_files, digest, tokenize_workload
 
 
 def atomic_json(path, data):
@@ -50,8 +50,15 @@ def arguments():
     parser.add_argument("--export-head", action="store_true")
     parser.add_argument("--replay-seen", action="store_true", help="Diagnostic: rerun the online stream frozen")
     args = parser.parse_args()
-    if min(args.stream, args.holdout, args.max_tokens) < 1 or args.max_tokens >= args.context:
-        parser.error("Require a nonempty stream and holdout and 1 <= max-tokens < context")
+    if min(args.stream, args.max_tokens) < 1 or args.holdout < 0 or args.max_tokens >= args.context:
+        parser.error("Require a nonempty stream, a nonnegative holdout and 1 <= max-tokens < context")
+    if args.layers and not args.holdout:
+        parser.error("Online updates require a holdout")
+    if args.domain == "dspark" and (
+        args.holdout or args.layers or args.concurrency != 1 or args.temperature
+        or not args.mtp or (args.width, args.candidates) != (8, 7) or args.baseline_report
+    ):
+        parser.error("The DSpark workload requires freshly paired AR, MTP3 and fixed K8/7, greedy, concurrency 1")
     if not 1 <= args.candidates < args.width <= 32 or args.stride < args.concurrency or args.publish_every < 1:
         parser.error("Invalid draft width, candidate count or update cadence")
     if (args.export_head or args.replay_seen) and not args.layers:
@@ -89,6 +96,8 @@ def init_report(args, tokenizer, head_mode, mask):
         path = getattr(args, name)
         if path is not None:
             report[name + "_sha256"] = digest(path)
+    if args.domain == "dspark":
+        report["deepspec_revision"] = DEEPSPEC_REV
     if (args.head / "conversion.json").is_file():
         report["source_checkpoint_sha256"] = json.loads((args.head / "conversion.json").read_text())["checkpoint_sha256"]
     workload = tokenize_workload(args, tokenizer)
@@ -118,6 +127,8 @@ def reuse_baselines(path, report, workload, names):
         if source["shutdown"].get(name) is not True:
             raise ValueError(f"Baseline did not finish: {name}")
         for split in ("stream", "holdout"):
+            if not workload[split]:
+                continue
             phase = source["phases"][f"{name}_{split}"]
             ids = [[req["id"] for req in batch["requests"]] for batch in phase["batches"]]
             expected = [[req["id"] for req in batch] for batch in workload[split]]
@@ -132,6 +143,41 @@ def reuse_baselines(path, report, workload, names):
                                      image_id=source.get("image_id"), host=source.get("host"))
 
 
+def install_decode_timers(runner):
+    """Record only steady decode work, using the same runner boundary for all arms."""
+    step = runner._run_batch
+    target = runner._execute_model
+    proposal = getattr(runner, "_propose", None)
+    stats = runner.spec_stats
+    stats.update(decode_rounds=0, decode_round_ns=0, decode_target_ns=0, decode_draft_ns=0)
+
+    def timed_step(slots, *args, **kwargs):
+        started = time.monotonic_ns()
+        result = step(slots, *args, **kwargs)
+        if slots and all(slot.phase == "decode" for slot in slots):
+            stats["decode_rounds"] += 1
+            stats["decode_round_ns"] += time.monotonic_ns() - started
+        return result
+
+    def timed_target(kind, slots, *args, **kwargs):
+        started = time.monotonic_ns()
+        result = target(kind, slots, *args, **kwargs)
+        if kind == "target" and slots and all(slot.phase == "decode" for slot in slots):
+            stats["decode_target_ns"] += time.monotonic_ns() - started
+        return result
+
+    def timed_proposal(*args, **kwargs):
+        started = time.monotonic_ns()
+        result = proposal(*args, **kwargs)
+        stats["decode_draft_ns"] += time.monotonic_ns() - started
+        return result
+
+    runner._run_batch = timed_step
+    runner._execute_model = timed_target
+    if proposal is not None:
+        runner._propose = timed_proposal
+
+
 def metrics(batches):
     from serving.engine import percentile
     seconds = sum(group["elapsed_s"] for group in batches)
@@ -141,7 +187,7 @@ def metrics(batches):
         for name, count in group["delta"].items():
             stats[name] += count
     proposed, accepted = stats["proposed"], stats["accepted"]
-    rounds = stats.get("rounds", 0)
+    rounds = stats.get("rounds", stats.get("decode_rounds", 0) if proposed else 0)
     verify_calls = stats.get("verify_calls")
     return dict(requests=len(rows), output_tokens=sum(len(req["tokens"]) for req in rows),
                 seconds=seconds, output_tok_s=sum(len(req["tokens"]) for req in rows) / seconds,
@@ -159,6 +205,8 @@ async def run(engine, arm, args, report, workload, save):
     from serving.api import app
 
     runner = engine.runner
+    if args.domain == "dspark":
+        install_decode_timers(runner)
     learner = getattr(runner, "learner", None)
     active_stride = learner.stride if learner else None
     if learner:
@@ -228,14 +276,15 @@ async def run(engine, arm, args, report, workload, save):
             print(name, round(result["total"]["output_tok_s"], 3), "tok/s", flush=True)
             if result.get("greedy_mismatches"):
                 message = f"{name}: greedy diverged on {result['greedy_mismatches'][:4]}"
-                if arm != "mtp":
+                if arm != "mtp" and args.domain != "dspark":
                     raise AssertionError(message)
                 print(message, flush=True)
             return result
 
         await batch(workload["stream"][0], warm=True)
         await phase(f"{arm}_stream", "stream", arm)
-        await phase(f"{arm}_holdout", "holdout", arm)
+        if workload["holdout"]:
+            await phase(f"{arm}_holdout", "holdout", arm)
         if arm == "mtp" and not report["phases"]["mtp_stream"]["total"]["counters"]["proposed"]:
             raise RuntimeError("Native MTP3 did not propose any candidates")
         if learner:
@@ -366,6 +415,8 @@ def main():
     if args.mtp:
         arms.append(("mtp", ServingConfig(**common, speculative_method="qwen3_5_mtp", speculative_tokens=3)))
     wide = os.environ.get("ORTHRUS_EVAL_VERIFIER_ROWS") == "8" and args.candidates >= 4 and not args.temperature
+    if args.domain == "dspark" and not wide:
+        raise RuntimeError("The DSpark workload requires the eight-row verifier image")
     verifier = {"orthrus_verify_rows": 8} if wide else {}
     arms.append(("fixed", ServingConfig(
         **common, **verifier, speculative_method="orthrus", speculative_tokens=args.candidates,

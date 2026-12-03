@@ -13,7 +13,7 @@ export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
 profile="${ORTHRUS_EVAL_PROFILE:-baseline}"
-if [[ "${1:-}" == inference ]]; then profile=fixed; fi
+case "${1:-}" in inference|dspark) profile=fixed;; esac
 case "$profile" in
   baseline)
     qwen_pin=de3a3358c6781cfeb79b748cfa03cae7188c673c
@@ -26,17 +26,19 @@ case "$profile" in
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
   fixed)
-    qwen_pin=95c5e4c283c0aab9d8cea33ec64fe83ab89d1e48
+    qwen_pin=1a2e8f2be2996ea7a80efbc74d646560ff35c294
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
-    default_image=orthrus-qwen38-company:95c5e4c-fixed
+    default_image=orthrus-qwen38-company:1a2e8f2-fixed
     verifier_rows=8;;
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
+if [[ "${1:-}" == dspark ]]; then image="orthrus-qwen38-company:1a2e8f2-dspark"; fi
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+dspark       Compare AR, MTP3 and fixed Orthrus K8/7 across the nine DeepSpec datasets
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 overnight    Compare AR, MTP3 and Orthrus K8/7 on the same TP2 pair
@@ -61,7 +63,11 @@ EOF
 download() {
   local -a domains
   read -r -a domains <<< "${DATASETS:-bird cfbench gsm8k spoc}"
-  python3 "$here/prepare_data.py" "$data" "${domains[@]}" gsm8k
+  if [[ "${DATASETS:-}" == dspark ]]; then
+    python3 "$here/prepare_data.py" "$data" dspark
+  else
+    python3 "$here/prepare_data.py" "$data" "${domains[@]}" gsm8k
+  fi
 }
 
 fetch() {
@@ -336,6 +342,23 @@ inference() {
   done
 }
 
+dspark() {
+  if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then run --help; return; fi
+  : "${NPU_DEVICES:?Set NPU_DEVICES to the two assigned physical card IDs}"
+  export DATASETS=dspark BASELINE_REPORT= EVAL_LOG_TO_CONSOLE=0
+  export RUN_DIR="${RUN_DIR:-$state/results/dspark-k8-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  local -a options=(--stream 24 --context 1024 --max-tokens 192 "$@"
+                    --domain dspark --width 8 --candidates 7 --temperature 0
+                    --concurrency 1 --layers 0 --holdout 0 --mtp)
+  prepare
+  ensure_head
+  RUN_DIR="$RUN_DIR/preflight" run "${options[@]}" --preflight
+  cat "$RUN_DIR/preflight/run.log"
+  run "${options[@]}" --device-probe
+  python3 "$here/summary_dspark.py" "$RUN_DIR"
+  cat "$RUN_DIR/summary.md"
+}
+
 overnight() {
   : "${NPU_DEVICES:?Set NPU_DEVICES to two assigned physical card IDs, e.g. 4,5}"
   local base result code=0 baseline="${BASELINE_REPORT:-}"
@@ -408,6 +431,7 @@ PY
 }
 
 case "${1:-}" in
+  dspark) shift; dspark "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
   overnight) shift; overnight "$@";;

@@ -37,6 +37,10 @@ Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `de3a3358c6781cfeb79b
 
 ### 固定 head 推理对照
 
+`bash run.sh dspark` 固定 Qwen serving `1a2e8f2`，用 DeepSpec 发布的 GSM8K、MATH500、AIME25、MBPP、HumanEval、LiveCodeBench、MT-Bench、Alpaca 和 Arena-Hard-v2 提示词。每套取 24 条能放进上下文预算的首轮提示，统一使用 TP2、单请求、greedy、1024 总上下文和最多 192 个输出 token。三种模式各加载一次模型，Orthrus 使用固定 head 和 K8 七候选。可传 `--stream 1 --max-tokens 48` 检查链路。
+
+结果目录中的 `summary.md` 和 `results.csv` 按数据集给出吞吐、每轮平均接受数、起草和目标调用的墙钟耗时。MTP3 的目标调用包含融合的浅层起草。完整请求流和纯解码轮耗时分开记录。
+
 `inference` 使用同一对卡和同一请求流比较 AR、原生 MTP3 和固定 head 的 Orthrus。默认 K8、七个候选、greedy，启动时关闭学习器，启用固定 head 专用的起草与验证路径。用 `--concurrency 2` 可另测双请求。
 
 ```bash
