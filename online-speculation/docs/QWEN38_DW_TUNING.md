@@ -734,3 +734,13 @@ K8 生产路径已推 fork 8da2359。61 卡 3/5、512 上下文、七候选，�
 [原始计时与配置](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-down-a2.json)
 
 同卡合测完整 FFN（Gate/Up、SwiGLU 和 Down），20 套实际 checkpoint 权重，M16/H5120/I8704。原路径 4.642 ms。仅 Down 使用显式 Cube tile 为 4.509 ms（−2.86%），再合并 Gate/Up 权重 tile 为 4.500 ms（−3.05%）。复用起草 Gate/Up 或只调 Gate/Up 流水均无收益。七组 FP32 输出和 BF16 舍入逐位一致。优先用真实双请求验证测量仅改 Down 的效果。 [算子计时](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-ffn-a2.json)
+
+61 卡 2/4，BF16、TP2、K8/七候选、q8 greedy、512 上下文，12 条 GSM8K 各输出 64 个 token。同进程对照只替换两个请求均满八行时的 FFN Down。真实 head 双请求的两次均值为 63.03→63.42 tok/s，平均每次 verifier 53.09→52.42ms。约 4.45 接受回放 102.69→103.24 tok/s，目标调用 57.26→56.59ms，其余配置、输出与接受统计一致。抽查四个满双批调用的 64 行全词表 logits 逐位一致，与单请求的对照波动分开记录。 [TP2 实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-down-tp2.json)
+
+111 卡 7 的输出投影台架改为 64 套真实 rank0 权重，M16、N5120、K3072。以 N128/K512、20 个 Cube workers、三阶段流水为最快档，2.647→2.284ms（−13.69%），六档 FP32 与 BF16 舍入逐位相同。已启动单独的正向起草整机对照。 [投影实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-output-projection-a2.json)
+
+TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512、每请求 prefill cap 32。B3 分对独立验证／合批验证 46.75／58.82 tok/s，B4 为 62.10／78.58，同批 AR 53.98／78.14。两组各 12 请求每条 64 输出，与 AR 逐 token 一致。混合采样的两个固定种子、输出和所有接受统计一致。该原型采用旧的快照布局，发布前需叠加紧凑快照并回归宽验证和实际部署负载。 [原型实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k4-batch-three-four-tp2.json)
+
+61 卡 2/4 发布版固定 K8/7 的 FFN 下投影通过 21 项 CPU、真实单／双 greedy 和混合采样。真实单／双吞吐为 37.20／63.68，约 4.5 接受回放为 60.05／103.40 tok/s。正常走八行内联还原且同批有足够的 16 个有效行时使用该算子。已推送 fork `6a83e58`。 [发布复验](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-down-release-tp2.json)
+
+167 采用另一份 hash 不同的 head，分别验证固定 K8/7 的草稿投影。Down 候选卡 0/1，实际单／双起草每调用 44.306→43.411／46.647→45.732ms，约 4.5 接受回放 43.434→43.278／46.260→46.398ms。GDN 与 Full Attention 输出投影候选卡 2/3，真实起草 45.888→45.640／48.408→48.131ms，受控起草 44.791→43.874／48.661→47.728ms。每组各 84 行 draft logits 全词表逐位一致，真实及受控输出和接受统计一致。两对卡绝对性能分开报告。合并版复用发布 verifier 的投影核，正在同一真实 head 上测试。 [FFN Down](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-draft-down-tp2.json) · [输出投影](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-draft-output-projection-tp2.json)
