@@ -757,3 +757,5 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 | 约 4.5 接受回放 | 60.05 → 60.28 | 101.91 → 103.58 | 42.221 → 41.732 ／ 45.368 → 44.406 |
 
 [逐请求与分段实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-tiled-draft-projections-tp2.json)
+
+61 卡 2/4 以 `cc09b77` 为基线，固定 K8/7 单请求扩展逐行 TP 归约，在加残差后沿原精度及 40×128 归约顺序计算 post-attention RMSNorm。真 head 单请求起草 41.613→40.753 ms/调用，墙钟 37.44→37.45 tok/s。约 4.5 接受回放起草 41.702→40.063 ms/调用，墙钟 60.25→61.58 tok/s。全部 greedy 输出、接受统计、84 行抽查 logits 及混合采样 RNG 精确。该融合只用于一次起草一个请求的固定 K8，启用版本 `7c2d595`。 [单请求归约实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-draft-solo-post-norm-tp2.json)
