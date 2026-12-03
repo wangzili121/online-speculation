@@ -792,3 +792,5 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 61 卡 3/5 用相同 51-token 前缀、B2 K8/7 q8 跑成对设备轨迹，逐 token 与无 profiler 的结果一致。对比完整验证窗口，rank 0／1 为 41.316→43.212／40.408→42.154 ms，与整机方向一致。按活动区间去重，只做投影的时间在起草阶段增约 1.45–1.49 ms、验证阶段增约 1.55–1.70 ms。两 rank 的空闲区间变化不足 0.06 ms。此采样定位到图内投影时段，未证明单个核或硬件资源的因果归因。 [设备区间](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-gdn-input-device-attribution.json)
 
 部分行 Down 与双请求验证归约后的输入 RMSNorm 合用，61 卡 2/4、固定 K8 五／七候选完成部署配置的同卡正确性检查。八组 greedy 输出和接受统计一致，四组共 168 行 verifier 全词表 logits 与独立对照逐位一致，混合采样 RNG 一致。K8/5 的真 head 单／双 38.48／64.36 tok/s，受控 62.37／103.00。单独试验和合并试验的吞吐来自不同服务窗口，正在同一实例补测两处优化合用的边际代价。 [组合正确性对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-epilogue-release-tp2.json)
+
+61 卡 2/4 的固定双请求、约 4.45 接受回放，在同图依次启用原版、部分行 Down、再叠加归约及 RMSNorm。K8/5 三组每次验证 56.535／55.695／55.755 ms。前一组第一次起草出现约 3.12 s 冷开销，其吞吐不用于比较；后两组为 105.34／105.33 tok/s。K8/7 原版／合并 104.60／104.71 tok/s，验证 56.355／56.240 ms。所有配置逐 token 和接受统计一致。发布候选保留部分行 Down，并维持验证归约原版。 [选择记录](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-epilogue-selection-tp2.json)
