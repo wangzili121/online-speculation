@@ -1,0 +1,455 @@
+{
+  "complete": true,
+  "position": 8031,
+  "context": 8192,
+  "past_generated": 17,
+  "cards": "2,4",
+  "cases": [
+    {
+      "batch": 2,
+      "bucket": 4,
+      "width": 1,
+      "snapshot": 0,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 1,
+      "bucket": 1,
+      "width": 1,
+      "snapshot": 0,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 1,
+      "bucket": 4,
+      "width": 1,
+      "snapshot": 0,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 2,
+      "bucket": 4,
+      "width": 4,
+      "snapshot": 0,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 1,
+      "bucket": 1,
+      "width": 4,
+      "snapshot": 0,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 1,
+      "bucket": 4,
+      "width": 4,
+      "snapshot": 0,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 2,
+      "bucket": 4,
+      "width": 4,
+      "snapshot": 1,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 1,
+      "bucket": 1,
+      "width": 4,
+      "snapshot": 1,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 1,
+      "bucket": 4,
+      "width": 4,
+      "snapshot": 1,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 2,
+      "bucket": 4,
+      "width": 8,
+      "snapshot": 2,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 1,
+      "bucket": 1,
+      "width": 8,
+      "snapshot": 2,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 1,
+      "bucket": 4,
+      "width": 8,
+      "snapshot": 2,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    },
+    {
+      "batch": 2,
+      "bucket": 4,
+      "width": 1,
+      "snapshot": 0,
+      "tracked_scores": {
+        "2984": 22.625,
+        "43089": 22.625
+      },
+      "exact": true,
+      "max_abs": 0.0,
+      "different_logits": 0,
+      "top1_equal": true,
+      "ar_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ],
+      "block_top2": [
+        [
+          43089,
+          22.625
+        ],
+        [
+          2984,
+          22.625
+        ]
+      ]
+    }
+  ],
+  "prefill": "separate full-budget chunks",
+  "prefix_disagreements": [],
+  "archived_ar_token": 2984,
+  "shutdown": true
+}

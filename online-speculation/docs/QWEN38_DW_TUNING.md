@@ -673,3 +673,7 @@ K8 设备内归并贪心 token 并随 verifier packet 一起返回的单项 A/B 
 167 卡 0/1 的 4K 温度 1 采样回归覆盖 128–4,063-token 提示、Top-P 0.95、K8 四候选、32 个输出 token，以及 greedy/采样混合双请求。输出、RNG 和接受统计全部一致。共享 bonus 行前后验证次数都为 90／45／45。单／双／混合吞吐 5.84→5.81／6.92→6.53／9.53→9.51 tok/s。正在测试仅在近期完整接受或同批已选择宽校验时计算额外行。[4K 采样](validation/pypto-qwen38/tp2-round6-20261201/k8-sampled-bonus-4k-top-p.json)
 
 111 卡 7 的 BF16 纯向量搬运实测，设备内 resident 输入和输出各 512 MiB，每次调用已含主机启动，以 48／64 个逻辑核、32／64／128 行 tile 扫描，耗时 1.493–1.611 ms，对应总读加写 667–719 GB/s。它是向量复制参照。FFN 的 Cube 路径仍以实际 HBM 读计数为准，不能把向量复制的观测上限代入 FFN 模型。[复制数据](validation/pypto-qwen38/tp2-round6-20261201/a2-bf16-vector-copy.json)
+
+K8 生产路径已推 fork 8da2359。61 卡 3/5、512 上下文、七候选，固定 head 起草 GDN 卷积与 Q/K 归一化融合，greedy 接受和状态恢复在目标调用内完成。归并只处理该物理 batch 可用的 verifier 行，两个 rank 的提交边界汇总后仍会与主机核对。真实单／双 35.67→37.19／62.40→62.51 tok/s，约 4.5 接受回放 59.01→59.34／100.98→102.59 tok/s。输出、接受统计和 42 行抽查 BF16 draft logits 逐位匹配，接受块内提前停止正确执行旧的更早回滚。四候选 Top-K8 采样和 greedy/采样混合也验证了 RNG、tokens 与计数一致。CPU 20 项通过。设备端额外写归并 token 的候选仍单独评估。[部署验证](validation/pypto-qwen38/tp2-round6-20261201/k8-fused-production.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/8da2359)
+
+8K 冻结状态校验使用归档两个 8,015-token 提示和同一提交前 token 序列。61 卡 2/4 的 13 组物理 bucket 1／4、实际单／双请求、q1/q4/q8 和快照 0／1／2，在同一 GDN/页状态第 8031 个位置逐位相同，两项接近的分数均为 22.625。末尾重新运行原始 q1 也相同，排除探针污染。此前线上分叉的 AR 分数为 22.5/22.5，形状对照说明仍需查此前调度形成的历史状态。同一真实请求触发前后状态的探针已运行，8K/16K 暂未进入部署配置。[冻结状态数值](validation/pypto-qwen38/tp2-round6-20261201/long-context-frozen-state-shapes.json)
