@@ -26,14 +26,14 @@ case "$profile" in
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
   fixed)
-    qwen_pin=9d4b79f7a58b0164810c5e14e4f2ffcecba8c688
+    qwen_pin=08eb3bbb51017302721fe09cd16ed02b5ae43f6a
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
-    default_image=orthrus-qwen38-company:9d4b79f-fixed
+    default_image=orthrus-qwen38-company:08eb3bb-fixed
     verifier_rows=8;;
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
-if [[ "${1:-}" == dspark ]]; then image="orthrus-qwen38-company:9d4b79f-dspark"; fi
+if [[ "${1:-}" == dspark ]]; then image="orthrus-qwen38-company:08eb3bb-dspark"; fi
 
 usage() {
   cat <<'EOF'
