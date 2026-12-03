@@ -715,7 +715,7 @@ K8 生产路径已推 fork 8da2359。61 卡 3/5、512 上下文、七候选，�
 
 ### Latest matched matrix and deployment checks
 
-61 卡 3/5 的 8da2359 完整 TP2 矩阵，512 上下文、12 条 GSM8K 各输出 64，全部路径与同并发 AR 逐 token 相同。候选数相同的 K4/3 为 34.58／63.01 tok/s，真实 head 的最佳 K8/5 为 37.32／64.04，原生 MTP3 为 64.58／108.43。K8/5 的约 4.5 接受回放仍执行完整起草，为 60.66／103.44，较 MTP3 分别慢 6.08%／4.60%。这次全部臂来自同一轮矩阵，替代之前跨服务窗口的预估。三、五、七、十五和三十一候选的原始统计均保留。[完整矩阵](validation/pypto-qwen38/tp2-round6-20261201/tp2-8da2359-matched-widths.json)
+61 卡 3/5 的 8da2359 完整 TP2 矩阵，512 上下文、12 条 GSM8K 各输出 64，全部路径与同并发 AR 逐 token 相同。候选数相同的 K4/3 为 34.58／63.01 tok/s，真实 head 的最佳 K8/5 为 37.32／64.04，原生 MTP3 为 64.58／108.43。K8/5 的约 4.5 接受回放仍执行完整起草，为 60.66／103.44，较 MTP3 分别慢 6.08%／4.60%。这次全部臂来自同一轮矩阵。受控单／双起草为 42.16／44.74 ms、验证为 48.33／56.75 ms，其余墙钟为 1.25／1.63 ms，均按目标调用数摊销。保持输出数和调用数时，追平还需每次少 5.57／4.75 ms。三、五、七、十五和三十一候选的原始统计均保留。[完整矩阵](validation/pypto-qwen38/tp2-round6-20261201/tp2-8da2359-matched-widths.json)
 
 61 卡 2/4 补测 100 和 7,999-token 两个提示。128-token 上限下错峰到达时，纯 AR 和 Orthrus 的第二条预填分别为 63 和 74 块，GDN 状态摘要不同，最终 greedy 输出一致。64-token 上限配合 128-token 总预算后，错峰、同时进批、串行以及单条 prefill 隔离四组均得到相同预填分块、末端 GDN 状态和输出。最新 8da2359 候选使用固定预填配置，同一对卡上的前三种调度再通过。8K 采样仍需合并验收。[分块干预](validation/pypto-qwen38/tp2-round6-20261201/8k-heterogeneous-prefill-scheduling.json) · [部署候选](validation/pypto-qwen38/tp2-round6-20261201/8k-fixed-prefill-deployment-candidate.json)
 
