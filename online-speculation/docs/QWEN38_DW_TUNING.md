@@ -1164,3 +1164,23 @@ K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。
 | Orthrus K8 七候选，受控回放 | 5.300 | 46.51 | 69.79 |
 
 受控回放完整执行 draft，再替换候选 ID 以固定接受长度。4.478 时，实测最快的单请求为五候选，追平 MTP3 需再省 3.52 ms/验证调用。双请求最快为七候选，需再省 2.19 ms/验证调用。5.300 时七候选分别领先 5.0% 和 7.8%。以上吞吐包含预填，原生计数器的目标耗时也包含预填和普通解码回退，按 Orthrus 验证调用数摊销。 [汇总](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-page-matrix-summary.json) · [AR](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-page-matrix-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-page-matrix-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-page-matrix-orth8.json)
+
+### 已发布的固定 K8 验证在 4K 下的回归
+
+61 卡 4/5，`08eb3bb`，TP2、BF16、4096 总上下文，64-token 预填上限、128-token 批预算。错峰输入为 2047／3967 token，等长输入为 3966／3967 token，每请求生成 24 token。融合开关两路的 greedy 输出都与 AR 逐 token 一致，temperature 1 Top-K8、Top-P 0.95 和混合请求的输出与 RNG 一致。等长组实际覆盖两个请求同时执行的四行和八行验证。 [错峰原始结果](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-long-verifier-staggered-tp2.json) · [等长原始结果](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-long-verifier-paired-tp2.json)
+
+### 长短请求同批时拆开预填与投机解码
+
+61 卡 0/1，`08eb3bb`，TP2、BF16、1024 总上下文，固定 K8 七候选。4 对 GSM8K 输入长度为 119–128／870–896 token，各生成 64 token。现有运行器对同时有预填和解码的批次使用普通 target 运行。候选把这类批次拆为两个设备调用，让解码请求继续投机。四个对照臂均与 AR 逐 token 相同，各有 24 个混合批次。真实 head 吞吐 41.28→42.16 tok/s，短请求平均 TPOT 38.96→33.66 ms，长请求平均 TTFT 1275.38→1303.63 ms。高接受回放吞吐 57.03→57.29 tok/s。保留该调度方案的延迟与吞吐数据，待更多请求组合确认取舍。 [调度原始结果](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-mixed-prefill-split-tp2.json)
+
+### K8 将共享 KV 的两个 query head 放进同一物理 tile
+
+111 卡 7，16 层连续执行，BF16，每请求 8 个有效 query 行，Q/KV head 为 12/2，head dim 256，页长 128。把共享同一 KV head 的两个 query head 的 8 行放入一个 M16 tile。对照按请求顺序、两个请求合批、预先排好 query、设备内排布与还原。查询实际行的 786,432 个 BF16 元素在每个用例逐位一致。
+
+| 有效容量及两段历史长度 | 顺序 ms | 双请求合批 ms | 两个 head 共用物理 tile，含设备排布 ms |
+| --- | ---: | ---: | ---: |
+| 128，0／116 | 1.4187 | 1.4001 | 1.1236 |
+| 512，255／504 | 1.4214 | 1.4005 | 1.1162 |
+| 1024，895／1016 | 1.5766 | 1.5486 | 1.1943 |
+
+16 层合计节省约 0.29–0.38 ms。全模型候选仅在固定 K8 的两个请求选中同一历史容量时用这条路径。 [原始算子对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-gqa-query-packing-a2.json)
