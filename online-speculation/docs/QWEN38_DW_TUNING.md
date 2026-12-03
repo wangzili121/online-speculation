@@ -898,3 +898,16 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 | GDN 用向量广播替换乘以一的广播 | 8／8+8 | 3.113 → 4.093／4.480 → 6.442 | BF16 输出、FP32 状态和快照逐位一致 |
 
 交错快照的两步前缀回滚 8+8 也由 0.934 增至 0.974 ms。单请求分核和 FFN 分工的绝对差值很小，发布图维持当前调度。 [Gate/Up](validation/pypto-qwen38/tp2-round6-20261201/fixed-gate-worker-sweep-a2.json) · [参数预取](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-parameter-cache-a2.json) · [两半分核](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-value-halves-a2.json) · [交错快照](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-alternate-snapshots-a2.json) · [广播](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-delta-broadcast-a2.json)
+
+### 固定 head 的 greedy 选词
+
+111 卡 7，以本地词表 124,160 和 BF16 logits 比较逐行选词、原生八行批量版以及保留稀疏扫描的向量归并候选。12 组含两个 TP shard 编号、无效行、跨 1,024 词分块的并列、带符号零、NaN/Inf；每项 FP32 决策包逐位一致。以下为 18 次驻留输入样本的中位数。 [完整对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-greedy-selection-a2.json)
+
+| 物理行／有效行 | 逐行 ms | 批量 ms | 逐行扫描＋向量归并 ms |
+| --- | ---: | ---: | ---: |
+| 8／7 | 0.836 | 0.765 | 0.806 |
+| 16／13 | 0.945 | 0.855 | 0.913 |
+| 16／16 | 0.985 | 0.861 | 0.958 |
+| 16／2 | 0.791 | 0.852 | 0.769 |
+
+服务候选只在 K8 固定 head 的双请求起草及高有效行数的 greedy 八行验证使用现有批量入口。基准同时确认稀疏尾部要保留逐行选择。带采样的请求沿用原有实现。候选需完成真实 27B 同进程计时及混合采样回归后再决定是否发布。
