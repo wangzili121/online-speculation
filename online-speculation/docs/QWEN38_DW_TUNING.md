@@ -825,3 +825,24 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 | 503+7／511+1 | 1.743 → 1.582 | 1.876 → 1.520 |
 
 第二个候选进入同进程真模型对照。 [合并 padding](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-attention-staging-a2.json) · [合并 RoPE 与 padding](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-attention-rope-staging-a2.json)
+
+### `ba2167d` 固定 head 同卡对照
+
+61 卡 3/5，TP2、BF16、greedy、512 上下文。同一模型及 12 条 GSM8K 请求，每条固定输出 64 token，单／双请求各臂均完成 768 token 并与本组 AR 逐 token 一致。K8 单请求每轮只调用一次目标验证，所有 K8 臂均在验证内完成状态恢复。 [数据与耗时拆分](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-61-summary.json)
+
+| 路径 | 单请求 tok/s | 双请求 tok/s | 平均接受数，单／双 |
+| --- | ---: | ---: | ---: |
+| AR | 22.52 | 42.64 | — |
+| 原生 MTP3 | 66.51 | 110.26 | — |
+| Orthrus K4 三候选 | 34.90 | 62.52 | 1.97／2.00 |
+| Orthrus K8 三候选 | 36.14 | 63.80 | 1.97／2.00 |
+| Orthrus K8 五候选 | 38.48 | 64.92 | 2.26／2.24 |
+| Orthrus K8 七候选 | 38.45 | 65.05 | 2.28／2.28 |
+| K8 五候选，约 4.5 接受回放 | 62.28 | 105.48 | 4.48／4.45 |
+| K8 七候选，约 4.5 接受回放 | 61.88 | 104.61 | 4.48／4.45 |
+| K8 七候选，约 5.3 接受回放 | 70.12 | 121.43 | 5.30／5.27 |
+| K8 七候选，约 6 接受回放 | 76.80 | 132.36 | 6.00／5.96 |
+
+回放实际运行起草，再用已知 AR 续写替换提案 token，用于测量不同接受长度下的计算路径。在约 4.5 接受且 K8 五候选时，起草单／双为 40.20／43.80 ms，目标验证为 47.72／55.70 ms，其余墙钟摊销为 1.44／1.63 ms。保持相同输出与验证调用数，追平 MTP3 还需少 5.69／4.38 ms 每次调用。约 5.3 接受的 K8 七候选回放超过 MTP3 5.43%／10.13%。真实外网 head 在本流实际只接受约 2.3，不能把回放结果归入该 head 的实际吞吐。 [AR](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-mtp3.json) · [K4](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-orth4.json) · [K8](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-orth8.json)
+
+内网昨晚的 forward 镜像固定 `0ae5958`，短测已经是 K8 八行、27 次起草和 27 次目标验证。正式流报告的 K8 固定 head 为 59.55 tok/s，原生 MTP3 为 70.60 tok/s。内网脚本另提供 `inference`，启动时无学习器，固定 `ba2167d`，使用相同数据和卡重新测三条路径。内网脚本已验证版本选择和 GSM8K／SPoC 两组命令拼装，内网训练 head 的新版吞吐需独立实测。 [内网评测入口](https://github.com/wangzili121/online-speculation/commit/3b0a219)
