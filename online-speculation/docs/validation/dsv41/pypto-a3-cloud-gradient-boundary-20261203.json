@@ -1,0 +1,315 @@
+{
+  "cloud_report": {
+    "toolchain_image": "0.0.2",
+    "attempt": "grad-smoke.funESZ",
+    "capture_count": 3,
+    "applied_updates": 0,
+    "observed_tape_digest": "80ded666f830",
+    "sequence": [
+      {
+        "loss": {
+          "gradient": 0.00011968612670898438
+        },
+        "lm_head": {
+          "gradient": 6.977206794545054e-05
+        },
+        "final": {
+          "streams": 0.0024274252355098724,
+          "premix": 5.300331395119429e-06
+        },
+        "ffn_post": {
+          "value": 0.0029703944455832243
+        },
+        "dispatch": {
+          "local_gradient": 0.0029703944455832243
+        },
+        "experts": {
+          "input": 0.000862622051499784,
+          "route": 0.0
+        },
+        "ffn_input": {
+          "collapsed": 0.8626220226287842
+        },
+        "ffn_mhc": {
+          "streams": 0.84442138671875,
+          "premix": 0.7217150926589966
+        },
+        "attention_post": {
+          "delta": 0.0
+        },
+        "wo": {
+          "context": 0.0
+        },
+        "attention": {
+          "query": 0.0,
+          "temporary": 0.0
+        },
+        "qkv": {
+          "normalized": 0.0
+        }
+      },
+      {
+        "loss": {
+          "gradient": 0.00011968612670898438
+        },
+        "lm_head": {
+          "gradient": 6.977206794545054e-05
+        },
+        "final": {
+          "streams": 0.0024274252355098724,
+          "premix": 5.300331395119429e-06
+        },
+        "ffn_post": {
+          "value": 0.0029703944455832243
+        },
+        "dispatch": {
+          "local_gradient": 0.0029703944455832243
+        },
+        "experts": {
+          "input": 0.000862622051499784,
+          "route": 0.0
+        },
+        "ffn_input": {
+          "collapsed": 0.8626220226287842
+        },
+        "ffn_mhc": {
+          "streams": 0.84442138671875,
+          "premix": 0.7217150926589966
+        },
+        "attention_post": {
+          "delta": 0.0
+        },
+        "wo": {
+          "context": 0.0
+        },
+        "attention": {
+          "query": 0.0,
+          "temporary": 0.0
+        },
+        "qkv": {
+          "normalized": 0.0
+        }
+      },
+      {
+        "loss": {
+          "gradient": 0.00011968612670898438
+        },
+        "lm_head": {
+          "gradient": 6.977206794545054e-05
+        },
+        "final": {
+          "streams": 0.0024274252355098724,
+          "premix": 5.300331395119429e-06
+        },
+        "ffn_post": {
+          "value": 0.0029703944455832243
+        },
+        "dispatch": {
+          "local_gradient": 0.0029703944455832243
+        },
+        "experts": {
+          "input": 0.0025180811062455177,
+          "route": 0.0
+        },
+        "ffn_input": {
+          "collapsed": 2.518080949783325
+        },
+        "ffn_mhc": {
+          "streams": 2.4655404090881348,
+          "premix": 0.6245601177215576
+        },
+        "attention_post": {
+          "delta": 0.0
+        },
+        "wo": {
+          "context": 0.0
+        },
+        "attention": {
+          "query": 0.0,
+          "temporary": 0.0
+        },
+        "qkv": {
+          "normalized": 0.0
+        }
+      }
+    ],
+    "zero_collapsed_rows": [
+      7,
+      7,
+      7
+    ],
+    "zero_normalized_rows": [
+      7,
+      7,
+      7
+    ],
+    "gradient_parameter_probe_error": "copy_from rejected interior device pointers"
+  },
+  "a3_single_chip": {
+    "device_control_follows_mutable_host_counts": true,
+    "capture_owner_toggles": true,
+    "interior_pointer_failure_reproduced": true,
+    "allocation_base_and_byte_offset_copy_bitwise_exact": true
+  },
+  "ep16_cpu_simulation": {
+    "capture_layer": {
+      "weights": "W8A8 layer 39 and one real routed expert bank per rank replicated across local slots",
+      "cases": [
+        {
+          "passed": true,
+          "step": 0,
+          "capture": false,
+          "active_dp": 0
+        },
+        {
+          "passed": true,
+          "step": 1,
+          "ranks": 16,
+          "active_dp": 2,
+          "block": 16
+        },
+        {
+          "passed": true,
+          "step": 2,
+          "capture": false,
+          "active_dp": 3
+        },
+        {
+          "passed": true,
+          "step": 3,
+          "ranks": 16,
+          "active_dp": 0,
+          "block": 16
+        }
+      ],
+      "captured_boundaries": [
+        {
+          "rank": 8,
+          "attn_post_max": 1.2626760005950928,
+          "ffn_collapsed_max": 0.66796875,
+          "ffn_normed_max": 4.25
+        },
+        {
+          "rank": 9,
+          "attn_post_max": 1.2626760005950928,
+          "ffn_collapsed_max": 0.66796875,
+          "ffn_normed_max": 4.28125
+        },
+        {
+          "rank": 10,
+          "attn_post_max": 1.2626760005950928,
+          "ffn_collapsed_max": 0.66796875,
+          "ffn_normed_max": 4.375
+        },
+        {
+          "rank": 11,
+          "attn_post_max": 1.2626760005950928,
+          "ffn_collapsed_max": 0.66796875,
+          "ffn_normed_max": 4.3125
+        },
+        {
+          "rank": 0,
+          "attn_post_max": 1.2626760005950928,
+          "ffn_collapsed_max": 0.66796875,
+          "ffn_normed_max": 4.25
+        },
+        {
+          "rank": 1,
+          "attn_post_max": 1.2626760005950928,
+          "ffn_collapsed_max": 0.66796875,
+          "ffn_normed_max": 4.28125
+        },
+        {
+          "rank": 2,
+          "attn_post_max": 1.2626760005950928,
+          "ffn_collapsed_max": 0.66796875,
+          "ffn_normed_max": 4.375
+        },
+        {
+          "rank": 3,
+          "attn_post_max": 1.2626760005950928,
+          "ffn_collapsed_max": 0.66796875,
+          "ffn_normed_max": 4.3125
+        }
+      ],
+      "persistent_close": "passed"
+    },
+    "native_attention_post_reverse": {
+      "passed": true,
+      "block": 16,
+      "tp": 4,
+      "dp": 4,
+      "last_n": 1,
+      "simulator": true,
+      "native_a3": true,
+      "checkpoint": "Eco-Tech/DeepSeek-V4.1-Flash-w8a8",
+      "cases": [
+        {
+          "owner": 0,
+          "active_rows": 16,
+          "checkpoint_layer": 39,
+          "tape_slot": 0,
+          "metrics": {
+            "residual": {
+              "relative_l2": 1.1163210192141436e-07,
+              "max_abs": 6.132953675463959e-08
+            },
+            "projection": {
+              "relative_l2": 7.519084064542107e-08,
+              "max_abs": 5.4765201873419045e-08
+            }
+          },
+          "tp_byte_exact": true,
+          "delta_max_abs": 0.4758176803588867
+        },
+        {
+          "owner": 12,
+          "active_rows": 7,
+          "checkpoint_layer": 39,
+          "tape_slot": 0,
+          "metrics": {
+            "residual": {
+              "relative_l2": 7.65015568470742e-08,
+              "max_abs": 4.429769787095417e-08
+            },
+            "projection": {
+              "relative_l2": 7.40031965378491e-08,
+              "max_abs": 6.015006226434139e-08
+            }
+          },
+          "tp_byte_exact": true,
+          "delta_max_abs": 0.41423356533050537
+        },
+        {
+          "owner": 0,
+          "active_rows": 1,
+          "checkpoint_layer": 39,
+          "tape_slot": 0,
+          "metrics": {
+            "residual": {
+              "relative_l2": 9.517087697697867e-08,
+              "max_abs": 4.206439091491987e-08
+            },
+            "projection": {
+              "relative_l2": 6.466580688224351e-08,
+              "max_abs": 2.9192301381764096e-08
+            }
+          },
+          "tp_byte_exact": true,
+          "delta_max_abs": 0.4425205886363983
+        }
+      ],
+      "zero_post_mix": {
+        "owner": 0,
+        "incoming_max": 0.21735064685344696,
+        "projection_exactly_zero": true,
+        "restored_bitwise": true
+      }
+    }
+  },
+  "status": "The all-zero projection gradient is observed on the full cloud graph; its first bad input is not verified.",
+  "diagnostic_terminal_output": {
+    "tested_on_0_0_2_with_injected_tape": true,
+    "reports_saved_attention_residual_post_coefficients_wo_and_ffn_mix": true
+  }
+}

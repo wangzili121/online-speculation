@@ -15,6 +15,9 @@ def main():
     parser.add_argument("--block", type=int, choices=(16, 32), default=32)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--compile-only", action="store_true")
+    parser.add_argument("--a3", action="store_true", help="Use the native A3 serving implementation")
+    parser.add_argument("--simulator", action="store_true")
+    parser.add_argument("--last-layers", type=int, choices=(1, 2, 4), default=4)
     args = parser.parse_args()
     devices = [int(value) for value in args.devices.split(",")]
     block, tp, world = args.block, args.fixture_tp, len(devices)
@@ -22,9 +25,16 @@ def main():
         parser.error("Use distinct devices in complete TP groups and pass a W8A8 checkpoint for execution")
 
     import torch
-    from blockspec.dsv41_packed_attention_tape import packed_attention_tape_shapes
-    from blockspec.dsv41_packed_attn_post_vjp import PackedAttentionPostVJP, make_packed_attn_post_vjp
-    from blockspec.dsv41_packed_ffn_mhc_vjp import PackedFFNAttentionGradient
+    if args.a3:
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.attention_tape import packed_attention_tape_shapes
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.online.attention_post_vjp import (
+            PackedAttentionPostVJP, make_packed_attn_post_vjp,
+        )
+        from models.deepseek_v4_1_flash_a3.orthrus_draft.online.ffn_mhc_vjp import PackedFFNAttentionGradient
+    else:
+        from blockspec.dsv41_packed_attention_tape import packed_attention_tape_shapes
+        from blockspec.dsv41_packed_attn_post_vjp import PackedAttentionPostVJP, make_packed_attn_post_vjp
+        from blockspec.dsv41_packed_ffn_mhc_vjp import PackedFFNAttentionGradient
     from models.deepseek_v4_1_flash_a3.config import FLASH as model
     from models.deepseek_v4_1_flash_a3.hc import golden_mhc_mixes
     from models.deepseek_v4_1_flash_a3.weights import Checkpoint
@@ -36,10 +46,11 @@ def main():
 
     configure_logging("warn")
     torch.set_num_threads(4)
-    dp, last_n = world // tp, 4
+    dp, last_n = world // tp, args.last_layers
     hidden, copies, channels = model.hidden_size, model.hc_mult, model.mix_hc
     ranks, owners = tuple(range(world)), tuple(range(0, world, tp))
-    config = RunConfig(backend_type=BackendType.Ascend910, execution_mode=ExecutionMode.ONBOARD,
+    mode = ExecutionMode.SIM if args.simulator else ExecutionMode.ONBOARD
+    config = RunConfig(backend_type=BackendType.Ascend910B, execution_mode=mode,
                        distributed_config=DistributedConfig(device_ids=devices, num_sub_workers=0))
     graph = make_packed_attn_post_vjp(block, last_n, model, dp, tp).compile(config=config)
     if args.compile_only:
@@ -47,7 +58,7 @@ def main():
         return
 
     checkpoint = Checkpoint(args.checkpoint)
-    layers = (36, 39)
+    layers = (39,) if last_n == 1 else (36, 39)
     names = ("hc_attn_fn", "hc_attn_scale", "hc_attn_base")
     weights = {key: torch.stack([checkpoint.tensor(f"layers.{idx}.{key}").float() for idx in layers]) for key in names}
     generator = torch.Generator().manual_seed(613909)
@@ -57,7 +68,7 @@ def main():
     tape["attention_tape_residual"].normal_(generator=generator)
     tape["attention_tape_delta"].normal_(generator=generator)
     tape["attention_tape_mixes"].zero_()
-    first = -2  # Two fixture bank layers select slots 2 and 3 of the real last-4 ABI.
+    first = len(layers) - last_n  # Fixture weights occupy the final slots of the resident tape.
     for replica in range(dp):
         for layer in range(len(layers)):
             slot = layer - first
@@ -93,7 +104,8 @@ def main():
                                    config=config, ranks=rank_tapes)
         ffn_mhc = SimpleNamespace(owners=owners, outputs=(stack(streams), stack(premix)))
         reverse = PackedAttentionPostVJP(proposer, ffn_mhc, graph, banks, actor_model)
-        for owner, active, layer in ((owners[0], block, 1), (owners[-1], 7, 0), (owners[0], 1, 1)):
+        tail = len(layers) - 1
+        for owner, active, layer in ((owners[0], block, tail), (owners[-1], 7, 0), (owners[0], 1, tail)):
             replica, slot = owner // tp, layer - first
             student = SimpleNamespace(ffn_tape={owner: rank_tapes[owner]})
             seed = PackedFFNAttentionGradient(owner, layer, active, ffn_mhc.outputs[0].shards[replica],
@@ -132,11 +144,30 @@ def main():
                 relative = float(error.norm() / ref.norm())
                 assert relative < 1e-5 and not torch.count_nonzero(actual[active:]), (name, owner, active, relative)
                 metrics[name] = dict(relative_l2=relative, max_abs=float(error.abs().max()))
-            cases.append(dict(owner=owner, active_rows=active, checkpoint_layer=layers[layer], tape_slot=slot,
-                              metrics=metrics, tp_byte_exact=True,
-                              warm_median_ms=1000 * median(step.seconds for step in samples[1:])))
-    print(json.dumps(dict(passed=True, block=block, tp=tp, dp=dp, last_n=last_n, checkpoint=str(args.checkpoint),
-                          cases=cases)), flush=True)
+            case = dict(owner=owner, active_rows=active, checkpoint_layer=layers[layer], tape_slot=slot,
+                        metrics=metrics, tp_byte_exact=True, delta_max_abs=float(delta.abs().max()))
+            if not args.simulator:
+                case["warm_median_ms"] = 1000 * median(step.seconds for step in samples[1:])
+            cases.append(case)
+
+        # Replay the observed boundary failure independently of FFN and Adam.
+        incoming_max = float(streams[replica, :active * copies].abs().max())
+        assert incoming_max > 0 and float(delta.abs().max()) > 0
+        mixes = tape["attention_tape_mixes"][replica].clone()
+        mixes[slot * block:(slot + 1) * block, copies:2 * copies].zero_()
+        view = rank_tapes[owner]["attention_tape_mixes"]
+        runtime.copy_to(view.data_ptr, mixes.data_ptr(), mixes.nbytes, worker_id=owner)
+        missing_mix = reverse(student, seed)
+        for rank in range(owner, owner + tp):
+            assert not torch.count_nonzero(read(missing_mix.delta.shards[rank], rank))
+        runtime.copy_to(view.data_ptr, tape["attention_tape_mixes"][replica].data_ptr(), mixes.nbytes, worker_id=owner)
+        restored = reverse(student, seed)
+        torch.testing.assert_close(read(restored.delta.shards[owner], owner), delta, atol=0, rtol=0)
+        zero_post_mix = dict(owner=owner, incoming_max=incoming_max, projection_exactly_zero=True,
+                             restored_bitwise=True)
+    print(json.dumps(dict(passed=True, block=block, tp=tp, dp=dp, last_n=last_n, simulator=args.simulator,
+                          native_a3=args.a3, checkpoint=str(args.checkpoint), cases=cases,
+                          zero_post_mix=zero_post_mix)), flush=True)
 
 
 if __name__ == "__main__":

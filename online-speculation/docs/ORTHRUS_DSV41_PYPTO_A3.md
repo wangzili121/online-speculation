@@ -36,6 +36,12 @@ K16 last-1 在线短测的第 39 层反向缓存中，FFN 输入第 2、4、5 �
 
 0.0.2 用的新版 TV 与首步零梯度保护已通过同镜像的 33 张图、56 个 callable 编译和宿主注册。111 真卡通过 Adam 可恢复序列，三张通信测试图和全词表 TV 交错执行 32 次并正常回收。EP16 CPU 重放通过真实第 39 层专家反向。云道短测脚本单次进程内做 AR、固定 Draft、三次在线更新及更新后留出请求，终端按 30 秒报告阶段。若清理失败，终端保留 Draft 或 Verify 的首错；若 loss 梯度全为零，则打印 FP64 参考在 BF16 上仍有多少非零元素。脚本和单层证据的指纹见 [验证记录](validation/dsv41/pypto-a3-online-layer-replay-20261203.json)。上次 p2:comm_d0 只留下窗口回收错误，真实 16 卡通信及完整短测仍待云道验收。
 
+### 云道整图零梯度定位
+
+K16 last-1 的云道短测捕获 3 次，每次 7 个教师位置。FFN 原始输入与归一化缓存全部为零。TV、LM Head、FFN 和 FFN mHC 的已检查梯度有限且非零，Attention Post 输出开始全零，Adam 跳过三次更新。权重切片诊断原先把内部地址传给了设备回读。用分配基址和切片字节偏移的修正通过 910B3 实卡验证。
+
+同环境在 111 上以真实第 39 层 W8A8 权重做 EP16 CPU 单层重放。交替运行普通 Draft 和捕获，DP0 与 DP2 的 Attention 后混合系数、FFN 输入、归一化缓存均非零。原生 Attention Post VJP 对照 FP64 的最大相对 L2 为 1.12e-7，TP4 广播逐位一致。主动将保存的 Attention post-mix 清零，可复现输入梯度非零而输出投影梯度全零。还原系数后梯度逐位恢复。云道全图实际从哪个输入开始异常仍待定位。验证脚本可用 `--a3 --simulator --block 16 --last-layers 1 --fixture-tp 4` 复跑该对照。[本轮证据](validation/dsv41/pypto-a3-cloud-gradient-boundary-20261203.json)
+
 ## 准备
 
 从本仓根目录执行。将 `LIB_ROOT` 和 `SERVING_ROOT` 指向上表的 checkout，`DEVICES` 填分配到的 16 张可见卡，按 rank 顺序排列。Python 环境使用 Serving 的 `pypto.pin` 对应的 PyPTO、Simpler、PTOAS 及 A3 CANN。
