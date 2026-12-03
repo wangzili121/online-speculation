@@ -1,0 +1,214 @@
+{
+  "complete": true,
+  "cards": "3,5",
+  "context": 512,
+  "batch": 2,
+  "prompt_tokens": 51,
+  "comparison": {
+    "baseline": {
+      "orth8-draft": [
+        {
+          "trace": "../profile/baseline/device-profiles/B2-orth8-draft-1.json",
+          "sha256": "8ceee47134aa4a9f5d31850832f587c52bcea879df34e6525352159cb75e3e06",
+          "program": "predict",
+          "duration_us": 43422.32,
+          "intervals_us": {
+            "idle": 2847.4,
+            "other": 2940.4,
+            "projection": 13840.48,
+            "collective+projection": 162.38,
+            "gdn": 1124.62,
+            "gdn+other": 2.1,
+            "collective": 8858.1,
+            "collective+other": 54.26,
+            "ffn": 12271.52,
+            "gdn+projection": 127.08,
+            "attention+projection": 202.24,
+            "attention": 915.68,
+            "other+projection": 76.06
+          },
+          "named_kernels": 74,
+          "numeric_names_resolved": false
+        },
+        {
+          "trace": "../profile/baseline/device-profiles/B2-orth8-draft-4.json",
+          "sha256": "d794f29f1e6c6e912c8831f8aadc7aab2ec3f452a0bd912ebc7c2c82c03f6475",
+          "program": "predict",
+          "duration_us": 40316.04,
+          "intervals_us": {
+            "idle": 2871.28,
+            "other": 2942.02,
+            "projection": 13826.64,
+            "collective+projection": 157.12,
+            "gdn+projection": 97.92,
+            "gdn": 1179.18,
+            "collective": 5788.96,
+            "collective+other": 10.22,
+            "ffn": 12262.28,
+            "ffn+other": 22.98,
+            "other+projection": 68.58,
+            "attention+projection": 183.04,
+            "attention": 905.82
+          },
+          "named_kernels": 74,
+          "numeric_names_resolved": false
+        }
+      ],
+      "orth8-target": [
+        {
+          "trace": "../profile/baseline/device-profiles/B2-orth8-target-0.json",
+          "sha256": "8088381f4aa4c8c8adc450283bd480429bdc7b7a6617dd102f026c9ee6c296b6",
+          "program": "model_fwd",
+          "duration_us": 41316.16,
+          "intervals_us": {
+            "idle": 2748.42,
+            "other": 2114.32,
+            "projection": 11150.2,
+            "gdn+projection": 194.34,
+            "gdn": 5502.02,
+            "gdn+other": 8.08,
+            "attention": 2819.96,
+            "collective": 4133.14,
+            "collective+other": 21.98,
+            "ffn": 11807.66,
+            "ffn+other": 11.52,
+            "norm": 418.2,
+            "norm+other": 0.48,
+            "attention+other": 3.56,
+            "lm_output": 382.28
+          },
+          "named_kernels": 44,
+          "numeric_names_resolved": true
+        },
+        {
+          "trace": "../profile/baseline/device-profiles/B2-orth8-target-1.json",
+          "sha256": "8439db1491dedb16776045360e7981c45e3bdc4d2f1a5f27be9a79e6f1c9f334",
+          "program": "model_fwd",
+          "duration_us": 40407.76,
+          "intervals_us": {
+            "idle": 2736.56,
+            "other": 2157.18,
+            "projection": 11102.12,
+            "gdn+projection": 192.72,
+            "other+projection": 9.56,
+            "gdn": 5498.36,
+            "gdn+other": 8.3,
+            "attention": 2844.16,
+            "collective": 3269.02,
+            "ffn": 11777.7,
+            "ffn+other": 16.16,
+            "norm": 404.28,
+            "norm+other": 2.6,
+            "attention+other": 3.14,
+            "collective+other": 5.96,
+            "lm_output": 379.94
+          },
+          "named_kernels": 44,
+          "numeric_names_resolved": true
+        }
+      ]
+    },
+    "cube": {
+      "orth8-draft": [
+        {
+          "trace": "../profile/cube/device-profiles/B2-orth8-draft-1.json",
+          "sha256": "b2755bfd9efbc3a25cfbc0e7f4897183963e3399bb7feb35c4a3635beb58d4ae",
+          "program": "predict",
+          "duration_us": 43212.62,
+          "intervals_us": {
+            "idle": 2902.3,
+            "other": 2889.42,
+            "projection": 15326.84,
+            "collective+projection": 191.6,
+            "other+projection": 74.46,
+            "gdn": 1136.06,
+            "collective": 7482.5,
+            "gdn+other": 0.32,
+            "collective+other": 51.16,
+            "ffn": 12098.5,
+            "attention+projection": 165.94,
+            "attention": 893.52
+          },
+          "named_kernels": 68,
+          "numeric_names_resolved": true
+        },
+        {
+          "trace": "../profile/cube/device-profiles/B2-orth8-draft-4.json",
+          "sha256": "2c695ab5348023cb0b87980300e93535c461c004679dcd27824abc6e830a186b",
+          "program": "predict",
+          "duration_us": 41465.78,
+          "intervals_us": {
+            "idle": 2876.54,
+            "other": 2881.12,
+            "projection": 15273.88,
+            "collective+projection": 198.16,
+            "other+projection": 93.2,
+            "gdn": 1131.36,
+            "collective": 5772.42,
+            "ffn": 12124.18,
+            "ffn+other": 28.14,
+            "gdn+other": 0.48,
+            "collective+other": 7.04,
+            "attention+projection": 200.22,
+            "attention": 874.94,
+            "attention+other": 4.1
+          },
+          "named_kernels": 68,
+          "numeric_names_resolved": true
+        }
+      ],
+      "orth8-target": [
+        {
+          "trace": "../profile/cube/device-profiles/B2-orth8-target-0.json",
+          "sha256": "e5cced8269e87219ec961a6fdc44c732604be6d010b9532c4d46480542fb3978",
+          "program": "model_fwd",
+          "duration_us": 43212.24,
+          "intervals_us": {
+            "idle": 2769.04,
+            "other": 2123.78,
+            "projection": 12852.0,
+            "gdn+projection": 192.78,
+            "other+projection": 6.02,
+            "gdn": 5515.36,
+            "gdn+other": 6.5,
+            "attention": 2834.08,
+            "collective": 4278.58,
+            "collective+other": 26.38,
+            "ffn": 11802.2,
+            "ffn+other": 7.34,
+            "norm": 416.88,
+            "lm_output": 381.3
+          },
+          "named_kernels": 44,
+          "numeric_names_resolved": true
+        },
+        {
+          "trace": "../profile/cube/device-profiles/B2-orth8-target-1.json",
+          "sha256": "a6abdf358458142f4e085e2c59ff69b058d1bd05fa05a9bb16f149ea871fac67",
+          "program": "model_fwd",
+          "duration_us": 42153.76,
+          "intervals_us": {
+            "idle": 2711.9,
+            "other": 2137.98,
+            "projection": 12652.72,
+            "gdn+projection": 198.54,
+            "other+projection": 8.28,
+            "gdn": 5478.52,
+            "gdn+other": 7.88,
+            "attention": 2817.9,
+            "collective": 3499.94,
+            "ffn": 11822.94,
+            "ffn+other": 16.56,
+            "collective+other": 5.7,
+            "norm": 404.92,
+            "norm+other": 5.44,
+            "attention+other": 2.32,
+            "lm_output": 382.22
+          },
+          "named_kernels": 44,
+          "numeric_names_resolved": true
+        }
+      ]
+    }
+  }
+}
