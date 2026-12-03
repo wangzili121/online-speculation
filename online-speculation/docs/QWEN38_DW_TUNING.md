@@ -884,3 +884,17 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 | 双请求，受控回放 | 81.14 → 111.12 | 276 → 138 | 4.727 |
 
 受控组仍完成真实起草，替换候选 ID 用于匹配接受长度。内网现有 `inference` 入口已经显式使用八行，此组收益以原本走四行的配置为基线。
+
+### 固定 K8 的 FFN 与 GDN 调度对照
+
+111 卡 7，使用 `a323a7a` 的 A2 编译器和算子。FFN 的 32 套真实 BF16 TP 权重依次执行 Gate/Up 和 SwiGLU，每层结果重新归一化后送入下一层，物理 M16、H5120、I8704。GDN 输入包含 48 层非零 FP32 初态、24 个 value head、head dim 128、16 个物理行。每组记录驻留输入下交错执行的中位数，GDN 检查有效 BF16 输出、FP32 最终状态和所有有效回滚快照。GDN 输入按模型形状构造。
+
+| 改动 | 单／双有效行 | 基线 → 候选 ms | 精度 |
+| --- | --- | --- | --- |
+| FFN Gate/Up 的连续 panel 分配，64 核步进改为 40 个连续任务组 | M16 | 7.618 → 7.562 | BF16 逐位一致 |
+| GDN 预取 beta 和 decay | 8／8+8 | 3.111 → 3.189／4.571 → 4.693 | BF16 输出、FP32 状态和快照逐位一致 |
+| GDN 单请求两半状态分核 | 5、7、8 | 2.605 → 2.510、2.841 → 2.839、3.019 → 2.977 | 同上 |
+| GDN 偶数前缀仅保存一次更新的 FP32 输入，回滚时重算 | 8／8+8 | 3.005 → 3.165／4.461 → 4.746 | BF16 输出、FP32 最终状态和各前缀恢复结果逐位一致 |
+| GDN 用向量广播替换乘以一的广播 | 8／8+8 | 3.113 → 4.093／4.480 → 6.442 | BF16 输出、FP32 状态和快照逐位一致 |
+
+交错快照的两步前缀回滚 8+8 也由 0.934 增至 0.974 ms。单请求分核和 FFN 分工的绝对差值很小，发布图维持当前调度。 [Gate/Up](validation/pypto-qwen38/tp2-round6-20261201/fixed-gate-worker-sweep-a2.json) · [参数预取](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-parameter-cache-a2.json) · [两半分核](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-value-halves-a2.json) · [交错快照](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-alternate-snapshots-a2.json) · [广播](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-delta-broadcast-a2.json)

@@ -1,0 +1,100 @@
+{
+  "complete": true,
+  "physical_card": "7",
+  "layers": 32,
+  "physical_rows": 16,
+  "hidden": 5120,
+  "intermediate": 8704,
+  "data_dependency": "previous output plus RMSNorm",
+  "gamma_layout": "1 + checkpoint scale",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "compile_errors": {},
+  "precision": {
+    "64-strided": {
+      "exact": true,
+      "max_abs": 0.0
+    },
+    "20-strided": {
+      "exact": true,
+      "max_abs": 0.0
+    },
+    "20-contiguous": {
+      "exact": true,
+      "max_abs": 0.0
+    },
+    "40-contiguous": {
+      "exact": true,
+      "max_abs": 0.0
+    }
+  },
+  "timings": {
+    "64-strided": {
+      "median_ms": 7.617948,
+      "samples_ms": [
+        7.618873,
+        7.625153,
+        7.631303,
+        7.621413,
+        7.619013,
+        7.614493,
+        7.617023,
+        7.592233,
+        7.612823,
+        7.575043,
+        7.629563,
+        7.596093
+      ]
+    },
+    "20-strided": {
+      "median_ms": 7.594288,
+      "samples_ms": [
+        7.597553,
+        7.632633,
+        7.611733,
+        7.559543,
+        7.603123,
+        7.597053,
+        7.628173,
+        7.581313,
+        7.587933,
+        7.576763,
+        7.591523,
+        7.584713
+      ]
+    },
+    "20-contiguous": {
+      "median_ms": 7.574603,
+      "samples_ms": [
+        7.595033,
+        7.602843,
+        7.590713,
+        7.584773,
+        7.563003,
+        7.578863,
+        7.567453,
+        7.561903,
+        7.605233,
+        7.537863,
+        7.567653,
+        7.570343
+      ]
+    },
+    "40-contiguous": {
+      "median_ms": 7.561833,
+      "samples_ms": [
+        7.562243,
+        7.544553,
+        7.581893,
+        7.574523,
+        7.550353,
+        7.572273,
+        7.592163,
+        7.590373,
+        7.535612,
+        7.561423,
+        7.536103,
+        7.532083
+      ]
+    }
+  }
+}
