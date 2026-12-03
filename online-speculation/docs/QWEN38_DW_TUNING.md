@@ -1075,7 +1075,9 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 
 [真实服务对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-greedy-lm-head-tp2.json)
 
-部署提交 `9d4b79f` 将融合用于固定 K8 的 greedy 行及混合批，保留 BF16 logits 供采样请求使用。该版本通过 22 项 CPU 回归，8K 的 K8 编译通过。 [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/9d4b79f7a58b0164810c5e14e4f2ffcecba8c688)
+部署提交 `9d4b79f` 将融合用于固定 K8 的 greedy 行及混合批，保留 BF16 logits 供采样请求使用。该版本通过 22 项 CPU 回归，8K 的 K8、K32 编译通过。 [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/9d4b79f7a58b0164810c5e14e4f2ffcecba8c688)
+
+111 卡 7 使用发布算子及真实 rank1 权重，额外覆盖全零并列、NaN、Inf 和无效行，四种有效行数的决策与完整 BF16 logits 均逐位一致。正式入口的额外双卡短测因设备竞争退出，真实服务的 A/B 结果来自已验证的同一份融合实现。 [发布算子实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-greedy-lm-head-deployment-rank1.json)
 
 ### 1K 配置下的起草、验证和 MTP3 设备区间
 
