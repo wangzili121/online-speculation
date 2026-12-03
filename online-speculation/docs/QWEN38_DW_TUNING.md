@@ -867,3 +867,5 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 | 双请求验证 | 42.34 | 11.77 | 5.20 |
 
 111 卡 7 的两个算子对照使用设备驻留输入。48 次真实 BF16 权重投影以原生 M16/N5120、K8704 或 K3072 运行，分别给 1／4／6／8 个有效行做掩码加载与写回。有效 FP32 输出逐位一致。K8704 在八行由 4.188 降至 4.145 ms，K3072 为 1.961→1.964 ms，端到端暂不采用。M8 原型被当前编译器的 Acc 与 Fixpipe 校验拒绝。128 次 RMSNorm 使用真实 gamma 和 `[16,5120]` 输入，10,485,760 个 BF16 元素逐位一致，逐行并行由 0.773 增至 1.071 ms，保留当前整 tile 调度。 [FFN Down](validation/pypto-qwen38/tp2-round6-20261201/fixed-draft-active-projection-8704-a2.json) · [GDN 输出投影](validation/pypto-qwen38/tp2-round6-20261201/fixed-draft-active-projection-3072-a2.json) · [RMSNorm](validation/pypto-qwen38/tp2-round6-20261201/fixed-draft-parallel-rms-a2.json)
+
+61 卡 0/1 的 TP2 台架让每个有效行按 1／2／4 个宽度分片收发，各分片沿原 rank 顺序累加、按原 BF16 边界加残差。测试连续 128 次 M16/N5120/K3072 投影与归约，每 rank 8 套设备驻留的随机权重。五种单／双有效行形状的中间 BF16 结果全部逐位一致，最后同步计数归零。单请求八行为 7.909／8.081／8.630 ms，双请求 8+8 为 8.770／9.136／9.341 ms。五种形状均以一行一个归约任务最快，按列增加任务和握手无收益。 [驻留测试数据](validation/pypto-qwen38/tp2-round6-20261201/fixed-tp-feature-stripes-a2.json)
