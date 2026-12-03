@@ -759,3 +759,17 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 [逐请求与分段实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-tiled-draft-projections-tp2.json)
 
 61 卡 2/4 以 `cc09b77` 为基线，固定 K8/7 单请求扩展逐行 TP 归约，在加残差后沿原精度及 40×128 归约顺序计算 post-attention RMSNorm。真 head 单请求起草 41.613→40.753 ms/调用，墙钟 37.44→37.45 tok/s。约 4.5 接受回放起草 41.702→40.063 ms/调用，墙钟 60.25→61.58 tok/s。全部 greedy 输出、接受统计、84 行抽查 logits 及混合采样 RNG 精确。该融合只用于一次起草一个请求的固定 K8，启用版本 `7c2d595`。 [单请求归约实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-draft-solo-post-norm-tp2.json)
+
+### 同卡基线重跑
+
+61 卡 3/5、`cc09b77`、TP2、BF16、greedy、512、12 条 GSM8K 各生成 64 token。三种服务的模型和数据哈希、卡数、TP、请求流及同并发的完整 token 均经核对。此矩阵包括三候选对比和 K8 五／七候选。后合入的单请求归约融合在上一个独立对照中核验。
+
+| 路径 | 单请求 tok/s | 双请求 tok/s |
+| --- | ---: | ---: |
+| AR | 22.24 | 42.18 |
+| MTP3 | 67.17 | 110.33 |
+| Orthrus K8 三候选 | 34.95 | 62.51 |
+| Orthrus 真 head 最佳 | 37.58（五候选） | 64.74（七候选） |
+| Orthrus K8 五候选，约 4.5 接受回放 | 60.87 | 104.09 |
+
+真实 head 最佳档平均接受 2.26／2.28。回放继续执行完整起草，替换候选 ID 构造 4.48／4.45 接受，起草 41.71／44.17 ms、验证 48.26／56.52 ms。以相同输出量、相同目标调用数追平同卡 MTP3，还需每次省 8.58／5.80 ms。 [实测速率与预算](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-cc09b77-61-summary.json)
