@@ -1,0 +1,100 @@
+{
+  "complete": true,
+  "physical_card": "7",
+  "layers": 32,
+  "physical_rows": 16,
+  "hidden": 5120,
+  "intermediate": 8704,
+  "data_dependency": "previous output plus RMSNorm",
+  "gamma_layout": "1 + checkpoint scale",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "compile_errors": {},
+  "precision": {
+    "current": {
+      "exact": true,
+      "max_abs": 0.0
+    },
+    "cache_bypass": {
+      "exact": true,
+      "max_abs": 0.0
+    },
+    "two_slots_16": {
+      "exact": true,
+      "max_abs": 0.0
+    },
+    "two_slots_20": {
+      "exact": true,
+      "max_abs": 0.0
+    }
+  },
+  "timings": {
+    "current": {
+      "median_ms": 7.6472175,
+      "samples_ms": [
+        7.673992,
+        7.635142,
+        7.645443,
+        7.667072,
+        7.654382,
+        7.651983,
+        7.564272,
+        7.648992,
+        7.600932,
+        7.607373,
+        7.661422,
+        7.612042
+      ]
+    },
+    "cache_bypass": {
+      "median_ms": 7.452472,
+      "samples_ms": [
+        7.450402,
+        7.461312,
+        7.480972,
+        7.426532,
+        7.454542,
+        7.400121,
+        7.457772,
+        7.467972,
+        7.448742,
+        7.421191,
+        7.461002,
+        7.429702
+      ]
+    },
+    "two_slots_16": {
+      "median_ms": 7.5680375,
+      "samples_ms": [
+        7.515432,
+        7.589782,
+        7.573142,
+        7.548122,
+        7.446192,
+        7.566373,
+        7.581112,
+        7.570442,
+        7.483042,
+        7.571903,
+        7.569702,
+        7.557372
+      ]
+    },
+    "two_slots_20": {
+      "median_ms": 7.6054525,
+      "samples_ms": [
+        7.601103,
+        7.742942,
+        7.592352,
+        7.567932,
+        7.625542,
+        7.699052,
+        7.616192,
+        7.551132,
+        7.588162,
+        7.690412,
+        7.578322,
+        7.609802
+      ]
+    }
+  }
+}
