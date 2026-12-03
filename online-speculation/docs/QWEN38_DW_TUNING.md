@@ -845,4 +845,12 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 
 回放实际运行起草，再用已知 AR 续写替换提案 token，用于测量不同接受长度下的计算路径。在约 4.5 接受且 K8 五候选时，起草单／双为 40.20／43.80 ms，目标验证为 47.72／55.70 ms，其余墙钟摊销为 1.44／1.63 ms。保持相同输出与验证调用数，追平 MTP3 还需少 5.69／4.38 ms 每次调用。约 5.3 接受的 K8 七候选回放超过 MTP3 5.43%／10.13%。真实外网 head 在本流实际只接受约 2.3，不能把回放结果归入该 head 的实际吞吐。 [AR](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-mtp3.json) · [K4](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-orth4.json) · [K8](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-ba2167d-orth8.json)
 
-内网昨晚的 forward 镜像固定 `0ae5958`，短测已经是 K8 八行、27 次起草和 27 次目标验证。正式流报告的 K8 固定 head 为 59.55 tok/s，原生 MTP3 为 70.60 tok/s。内网脚本另提供 `inference`，启动时无学习器，固定 `ba2167d`，使用相同数据和卡重新测三条路径。内网脚本已验证版本选择和 GSM8K／SPoC 两组命令拼装，内网训练 head 的新版吞吐需独立实测。 [内网评测入口](https://github.com/wangzili121/online-speculation/commit/3b0a219)
+内网昨晚的 forward 镜像固定 `0ae5958`，短测已经是 K8 八行、27 次起草和 27 次目标验证。正式流报告的 K8 固定 head 为 59.55 tok/s，原生 MTP3 为 70.60 tok/s。内网脚本另提供 `inference`，启动时无学习器，固定 `95c5e4c`，使用相同数据和卡重新测三条路径。内网脚本已验证版本选择和 GSM8K／SPoC 两组命令拼装，内网训练 head 的新版吞吐需独立实测。 [内网评测入口](https://github.com/wangzili121/online-speculation/blob/d750af0/online-speculation/deploy/company-eval/README.md)
+
+### K8 双请求前处理融合的整机对照
+
+61 卡 2/4、TP2、BF16、512、K8 七候选，12 条 GSM8K 各生成 64 token。同进程切换起草图中的两路实现，合批时使用新的 16 行 Q/K 归一化和 RoPE、两个独立的八行有效输入。双请求的真实 head 每次起草 43.85→43.32 ms，吞吐 64.83→65.42 tok/s。约 4.45 接受回放的起草 43.87→43.57 ms，吞吐 104.67→104.85 tok/s。起草和吞吐幅度分开记录，结果来自一组成对测量。
+
+两路的最终 greedy token、接受统计、84 行抽查的全词表 draft logits 和混合采样 RNG 一致。合批与单请求共用 16 行投影形状，两个物理八行输入进入这条融合。单请求控制组的吞吐波动为 −0.07 至 +0.04 tok/s。 [同进程数据](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-attention-rope-serving-tp2.json)
+
+发布版 `95c5e4c` 在构图时为双请求固定 K8 选择融合。21 项 CPU 回归通过。61 卡 2/4 的发布图与对照图的 greedy 输出、接受统计及 84 行全词表 draft logits 一致，固定种子的混合采样重跑也一致。独立编译覆盖 K8／1024 和 K32／8192 的 draft 与回滚图，吞吐对比仍以上述同进程数据为准。 [发布验证](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-attention-rope-release-tp2.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/95c5e4c)

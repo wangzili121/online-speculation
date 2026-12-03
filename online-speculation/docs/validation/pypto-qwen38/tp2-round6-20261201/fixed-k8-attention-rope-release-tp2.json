@@ -1,0 +1,44 @@
+{
+  "tp": 2,
+  "cards": "2,4",
+  "context": 512,
+  "width": 8,
+  "candidates": 7,
+  "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "outputs_match": true,
+  "logit_rows": {
+    "1": 28,
+    "2": 56
+  },
+  "exact_sampling_replay": true,
+  "runs": {
+    "1": {
+      "tok_s": 38.04805217863108,
+      "stats": {
+        "proposed": 1517,
+        "accepted": 523,
+        "rejected_rounds": 221,
+        "draft_ns": 9258791984,
+        "verify_ns": 10605885540,
+        "rounds": 229,
+        "verify_calls": 229,
+        "restore_ns": 0
+      }
+    },
+    "2": {
+      "tok_s": 64.47689668220497,
+      "stats": {
+        "proposed": 1509,
+        "accepted": 520,
+        "rejected_rounds": 219,
+        "draft_ns": 5367591578,
+        "verify_ns": 6333915622,
+        "rounds": 228,
+        "verify_calls": 122,
+        "restore_ns": 0
+      }
+    }
+  },
+  "complete": true
+}
