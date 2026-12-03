@@ -23,6 +23,9 @@ class SuffixOptimizerPrograms:
         self.adam_render_check = None
         self.accumulate = make_accumulate(shape).compile(f,f,f,config=config)
         self.zero = make_flat_zero(self.layout.elements,"fp32").compile(f,config=config)
+        padding = self.layout.elements - self.layout.used_elements
+        self.gradient_padding_zero = (
+            make_flat_zero(padding, "fp32").compile(meta((1, padding)), config=config) if padding else None)
         self.zero_raw = make_flat_zero(self.layout.elements,"bf16").compile(b,config=config)
         self.zero_special = make_flat_zero(self.layout.special_elements,"fp32").compile(s,config=config)
         entry,rows = make_stats(shape)
@@ -52,7 +55,7 @@ class SuffixOptimizerPrograms:
         self.equal = make_norm_equal(d).compile(meta((1,d)),meta((1,d)),meta((1,8)),config=config)
 
     def programs(self):
-        optional = (self.adam, self.fused_statistics, self.adam_render_check)
+        optional = (self.adam, self.fused_statistics, self.adam_render_check, self.gradient_padding_zero)
         return [self.initialize,self.render,self.accumulate,self.zero,self.zero_raw,self.zero_special,
                 self.stat,*self.reductions,self.summary,self.equal,
                 *(entry for entry in optional if entry is not None)]
@@ -153,10 +156,17 @@ class SuffixOptimizer:
         self.run(self.programs.zero,self.candidate[0])
 
     def single_block_gradients(self):
-        # The backward graph overwrites every parameter view. Clear the flat
-        # destination first so alignment padding still contributes zero to norm.
+        # The single-block backward writes every parameter view in full.
+        # Only the alignment tail is outside those views and enters the norm.
         destination = self.candidate[0]
-        self.run(self.programs.zero, destination)
+        program = self.programs.gradient_padding_zero
+        if program is not None:
+            from pypto.runtime.task_interface import DataType
+
+            used = self.layout.used_elements
+            tail = destination.buffer.tensor(
+                (1, self.layout.elements - used), DataType.FLOAT32, byte_offset=used * 4)
+            self.run(program, tail)
         return self.layout.gradients(destination)
 
     def accumulate(self):

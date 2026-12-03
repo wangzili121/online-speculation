@@ -167,3 +167,32 @@ def test_compact_memory_budget_reclaims_exactly_one_fp32_flat():
     compact = suffix_memory(graph,layout,2,compact_optimizer=True)
     assert baseline['serving'] == compact['serving']
     assert baseline['learner'] - compact['learner'] == 4 * layout.elements
+
+
+@pytest.mark.parametrize("padding", (0, 64))
+def test_single_block_gradients_zero_only_the_alignment_tail(padding):
+    from types import SimpleNamespace
+    from pypto.runtime.task_interface import DataType
+    from blockspec.pypto_qwen38.online_suffix_optimizer import SuffixOptimizer
+
+    launches = []
+    views = []
+    program = object()
+    tail = object()
+    grad = object()
+
+    def make_view(shape, dtype, *, byte_offset):
+        views.append((shape, dtype, byte_offset))
+        return tail
+
+    destination = SimpleNamespace(buffer=SimpleNamespace(tensor=make_view))
+    optimizer = SuffixOptimizer.__new__(SuffixOptimizer)
+    optimizer.candidate = [destination]
+    optimizer.programs = SimpleNamespace(gradient_padding_zero=program if padding else None)
+    optimizer.layout = SimpleNamespace(elements=4096, used_elements=4096 - padding,
+                                      gradients=lambda tensor: grad if tensor is destination else None)
+    optimizer.run = lambda kernel, tensor: launches.append((kernel, tensor))
+
+    assert optimizer.single_block_gradients() is grad
+    assert views == ([((1, padding), DataType.FLOAT32, (4096 - padding) * 4)] if padding else [])
+    assert launches == ([(program, tail)] if padding else [])
