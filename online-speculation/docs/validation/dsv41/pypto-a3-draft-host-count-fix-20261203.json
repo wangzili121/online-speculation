@@ -1,0 +1,133 @@
+{
+  "test_environment": {
+    "host": "111",
+    "cloud_image_source": "0.0.2",
+    "toolchain": [
+      "2e31e0c",
+      "a5349f4",
+      "0.78"
+    ]
+  },
+  "late_count_reproducer": {
+    "simulator": "A3 tensormap_and_ringbuffer",
+    "fault": "SIGSEGV during input copy",
+    "fault_address_equals_parent_count_address": true,
+    "early_registered_count_cases": 4,
+    "early_onboard_count_cases": 4,
+    "onboard_regression": "scripts/validate_dsv41_a3_draft_control.py"
+  },
+  "a3_sim_stock_draft": {
+    "topology": {
+      "dp": 4,
+      "tp": 4,
+      "ep": 16
+    },
+    "selected_layers": [
+      39
+    ],
+    "block": 16,
+    "context": 512,
+    "fixture": "W8A8 layer 39, all routed experts from the actual checkpoint and BF16 initialized draft projections; empty cache payloads with position 9 and refreshed C1A selection",
+    "original_first_error": "SIGSEGV in SimDeviceRunnerBase::copy_to_device while staging input",
+    "original_cleanup_error": "domain 'p0:comm_d0': window reclamation is unconfirmed",
+    "repaired": [
+      {
+        "stage": "draft_ready",
+        "resident_head_bytes": 2639382528
+      },
+      {
+        "stage": "frozen",
+        "dp": 0,
+        "proposal": [
+          42508,
+          58827,
+          58827,
+          58827,
+          58827,
+          58827,
+          58827
+        ]
+      },
+      {
+        "stage": "capture",
+        "owner": 0,
+        "dp": 0,
+        "rows": 7,
+        "proposal": [
+          42508,
+          58827,
+          58827,
+          58827,
+          58827,
+          58827,
+          58827
+        ],
+        "evidence": {
+          "attention_post": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 1.2534122467041016
+          },
+          "ffn_input": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 7.0625
+          },
+          "ffn_normalized": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 4.59375
+          },
+          "attention_tape_delta": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 5.03125
+          },
+          "attention_tape_residual": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 0.1904296875
+          },
+          "attention_tape_normed": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 4.4375
+          },
+          "attention_tape_qkv_raw": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 0.205078125
+          }
+        }
+      },
+      {
+        "stage": "pending_capture_intact",
+        "dp": 0,
+        "position": 10,
+        "tensors": 79
+      },
+      {
+        "stage": "passed",
+        "scope": "stock architecture tail with sparse weights and cold cache fixture"
+      }
+    ]
+  },
+  "release": {
+    "lib": "715ec5bcb17d7843c32087b6231eae362eea8b34",
+    "serving": "e9da39f3b54a905b835e15f0ae8e8688cb1e9224",
+    "launcher_sha256": "cf757ba63b96776332c07775f6c4b770e6c8dabf0ae3d852df4a18b4a611f24d",
+    "tested_old_artifact_compatibility_and_prefork_binding": true,
+    "registered_graphs": 33,
+    "registered_callables": 56,
+    "lib_contract_passed": 26,
+    "serving_contract_passed": 26,
+    "tested_diagnostics_against_five_injected_states": true
+  }
+}

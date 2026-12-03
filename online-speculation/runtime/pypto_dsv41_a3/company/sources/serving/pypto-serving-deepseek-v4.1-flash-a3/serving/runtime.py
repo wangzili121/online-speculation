@@ -194,6 +194,8 @@ def open_session(settings, *, prepare_only=False):
     graph_options = {}
     teacher_buffer = None
     if extra_program_dirs:
+        import torch
+
         from models.deepseek_v4_1_flash_a3.orthrus_draft.resident import ResidentDraft, make_draft_input_images
 
         image_shape = geometry.block, geometry.buckets[0]
@@ -202,9 +204,9 @@ def open_session(settings, *, prepare_only=False):
         # Allocate the shared mappings before the distributed worker starts.
         graph_options["inherited_host_tensors"] = [staging.images for staging in (inputs, capture)
                                                    if staging is not None]
+        draft_counts = torch.zeros(model.EP_SIZE, dtype=torch.int32).share_memory_()
+        graph_options["inherited_host_tensors"].append(draft_counts)
         if online_paths:
-            import torch
-
             teacher_buffer = torch.empty((settings.teacher_rows, model.FLASH.vocab_size),
                                          dtype=torch.float32).share_memory_()
             graph_options["inherited_host_tensors"].append(teacher_buffer)
@@ -220,7 +222,7 @@ def open_session(settings, *, prepare_only=False):
 
             draft = ResidentDraft(
                 graphs, graphs.extra_programs[0], geometry, settings.orthrus_head, head,
-                inputs=inputs, upload_workers=uploads, capture_inputs=capture,
+                inputs=inputs, counts=draft_counts, upload_workers=uploads, capture_inputs=capture,
             )
             packed = PackedSession(graphs, 1, settings.context, (prefill_capacity, 16), upload_workers=uploads)
             learner = None

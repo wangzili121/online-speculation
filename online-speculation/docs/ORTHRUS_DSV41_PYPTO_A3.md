@@ -6,8 +6,8 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `2fc9ed216c30dbc18cf8b6f7e3dac3012fee591c` |
-| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `45540d6677e916c066092b4a636b1c1d66c5c473` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `715ec5bcb17d7843c32087b6231eae362eea8b34` |
+| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `e9da39f3b54a905b835e15f0ae8e8688cb1e9224` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
 Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_ROOT` 加载对应模型包，并处理请求和流式输出。本仓维护效果实验、数据集和报告。更新 Lib 或 Serving 时，在这里更新配套提交和受影响的验证命令。
@@ -43,6 +43,12 @@ K16 last-1 的云道短测捕获 3 次，每次 7 个教师位置。FFN 原始�
 同环境在 111 上以真实第 39 层 W8A8 权重做 EP16 CPU 单层重放。交替运行普通 Draft 和捕获，DP0 与 DP2 的 Attention 后混合系数、FFN 输入、归一化缓存均非零。原生 Attention Post VJP 对照 FP64 的最大相对 L2 为 1.12e-7，TP4 广播逐位一致。主动将保存的 Attention post-mix 清零，可复现输入梯度非零而输出投影梯度全零。还原系数后梯度逐位恢复。云道全图实际从哪个输入开始异常仍待定位。验证脚本可用 `--a3 --simulator --block 16 --last-layers 1 --fixture-tp 4` 复跑该对照。[本轮证据](validation/dsv41/pypto-a3-cloud-gradient-boundary-20261203.json)
 
 一次定位短测在 K16 last-1 的首个训练请求执行前为活跃捕获槽位打标记。终端的 FFN_TAPE 显示未写和已写为零的行数。FFN_ATTN_GRAD 对照捕获后与 VJP 入口的系数，并使用相同梯度输入在 CPU 上计算 Wo 梯度参考。标记的保留与覆盖在 910B3 上验证通过。0.0.2 镜像中的启动脚本也通过五种注入状态的终端输出验收。此短测用于确定修复位置。
+
+### Draft 计数缓冲的继承修复
+
+Draft 原来在子进程启动后才分配共享的 `moe_num_tokens` 张量。旧版 0.0.2 工具链在 SIM 中从子进程复制该地址时段错误，随后只在退出处报告通信窗口回收异常。独立测试确认故障地址等于父进程新分配的计数地址。Serving 在启动 worker 前分配并登记这段共享内存，将原张量传给 Draft。0.0.2 既有 Prefill 和 Decode 产物的校验通过。
+
+111 用真实第 39 层 W8A8 权重按 EP16 回放原生 Draft 结尾，保留原生参数形状。修复前在冻结 Draft 复制输入时失败。修复后冻结与捕获的 7 个候选 token 相同，Attention 系数、FFN 输入及归一化缓存的 7 行全部写入且有限。随后执行一次普通 Draft，待反向的 79 个张量逐位一致。控制张量前置分配也在 910B3 上验证。真实 16 卡整模的更新结果仍需云道确认。[原始边界与证据](validation/dsv41/pypto-a3-draft-host-count-fix-20261203.json)
 
 ## 准备
 
