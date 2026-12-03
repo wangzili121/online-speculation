@@ -1133,4 +1133,4 @@ K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。
 | 单请求，受控回放 | 49.320 → 48.374 | 61.298 → 62.377 |
 | 双请求，受控回放 | 56.694 → 55.901 | 105.153 → 106.398 |
 
-所有 greedy 输出匹配同并发 AR。四行和八行布局抽查共 144 行全词表 BF16 logits，逐位一致，接受与回滚调用计数一致。temperature 1 的采样与混合批输出和 RNG 状态一致。部署提交 `08eb3bb`。 [双卡原始结果](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-fused-target-greedy-tp2.json)
+所有 greedy 输出匹配同并发 AR。四行和八行布局抽查共 144 行全词表 BF16 logits，逐位一致，提案数、接受数、有拒绝的轮数和验证调用数一致。temperature 1 的采样与混合批输出和 RNG 状态一致。部署提交 `08eb3bb`。 [双卡原始结果](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-fused-target-greedy-tp2.json)
