@@ -129,5 +129,100 @@
     "lib_contract_passed": 26,
     "serving_contract_passed": 26,
     "tested_diagnostics_against_five_injected_states": true
+  },
+  "a3_sim_resident_online_update": {
+    "teacher_fixture": "7 student logit rows shifted by 701 vocabulary IDs",
+    "precision_scope": "real W8A8 layer 39, sparse CPU simulator",
+    "stages": [
+      {
+        "stage": "capture",
+        "owner": 0,
+        "dp": 0,
+        "rows": 7,
+        "proposal": [
+          42508,
+          58827,
+          58827,
+          58827,
+          58827,
+          58827,
+          58827
+        ],
+        "evidence": {
+          "attention_post": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 1.2534122467041016
+          },
+          "ffn_input": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 7.0625
+          },
+          "ffn_normalized": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 4.59375
+          },
+          "attention_tape_delta": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 5.03125
+          },
+          "attention_tape_residual": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 0.1904296875
+          },
+          "attention_tape_normed": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 4.4375
+          },
+          "attention_tape_qkv_raw": {
+            "unwritten": 0,
+            "all_zero": 0,
+            "nonfinite": 0,
+            "max_abs": 0.205078125
+          }
+        }
+      },
+      {
+        "stage": "online_update",
+        "dp": 0,
+        "result": {
+          "version": 1,
+          "applied": true,
+          "teacher_rows": 7,
+          "loss": 0.9779511094093323,
+          "gradient_norm": 74.04642770254266,
+          "clip": 0.013505040250046,
+          "reverse_seconds": 24.462535575032234,
+          "stage_seconds": 2.2848502489796374,
+          "optimizer_seconds": 0.9106507519900333,
+          "publication_seconds": 7.989343865978299
+        }
+      },
+      {
+        "stage": "parameter_changes",
+        "fp32_master_elements": {
+          "draft_q_gamma": 1279,
+          "draft_kv_gamma": 512,
+          "draft_sink": 16
+        },
+        "fp32_sink_execution_elements": 16
+      },
+      {
+        "stage": "passed",
+        "scope": "stock architecture tail with sparse weights and cold cache fixture"
+      }
+    ],
+    "clean_teardown": true
   }
 }
