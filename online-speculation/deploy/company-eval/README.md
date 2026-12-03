@@ -35,13 +35,13 @@ bash run.sh sources
 
 Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `de3a3358c6781cfeb79b748cfa03cae7188c673c`。在线学习器使用本仓固定提交 `51774d35e4b408c50bc54acaf1bc5b1a9983a3d8`，浅克隆缺该提交时自动拉取。可用 `QWEN_URL`、`LEARNER_URL` 指向 HTTPS 镜像仓。Serving 合入上游 `ed00137` 的 TP2 长上下文 prefill 和 decode 优化。Orthrus 的 verifier 复用原生 decode 的元数据打包和 M16 短块投影，固定 head 专用服务的 draft 归约会跳过填充行，在线学习沿用已验证的归约路径。在线学习器复用单反馈块的梯度缓冲，并在 rank 0 设备上更新对应的 GDN Z 权重分片。PyPTO 工具链与上游的 `pypto.pin` 一致。
 
-### 跑一晚的 GSM8K 对照
+### K8 双卡对照
 
-`overnight` 依次跑 K8／7 候选、K4／3、K6／5。K 含一个 anchor。K8 给训练好的 head 留出七个候选，K4 提供短块对照，K6 在两者之间。
+`overnight` 只跑 K8，含一个 anchor 和最多七个候选。默认使用 GSM8K，设 `DATASETS="gsm8k spoc"` 可加测 SPoC。单独试更大的块可用 `full --width 16 --candidates 15 --mtp`。
 
-每档按同一种子选取 128 个流请求和 32 个留出请求，单请求、greedy、总上下文 1024、最多输出 192 token。Orthrus 每档都从同一个离线头开始，依次比较固定离线头、全程在线和更新后冻结。在线配置为 last-1、TV、学习率 1e-5、每 32 轮更新、每 4 步发布。
+每个数据集按同一种子选取 128 个流请求和 32 个留出请求，单请求、greedy、总上下文 1024、最多输出 192 token。Orthrus 从同一个离线头开始，依次比较固定离线头、全程在线和更新后冻结。在线配置为 last-1、TV、学习率 1e-5、每 32 轮更新、每 4 步发布。
 
-原生 AR 和 MTP3 各测一次，三档共用。若同一机器、同一对卡已经跑过同设置的 AR 和 MTP3，启动时可传 `BASELINE_REPORT=/path/to/gsm8k/report.json`，旁边应有原始 `workload.json`。脚本会核对基模、原生 serving 提交、运行包版本、卡号、生成配置和逐请求输入。使用旧报告时，请确认原报告来自同一台机器。兼容时三档只测 Orthrus，汇总的 `baseline_reused` 标明复用项。
+单数据集已有同卡、同配置的 AR 和 MTP3 结果时，可传 `BASELINE_REPORT=/path/to/gsm8k/report.json`，旁边应有原始 `workload.json`。脚本会核对基模、原生 serving 提交、运行包版本、卡号、生成配置和逐请求输入。汇总中的 `baseline_reused` 标明复用项。
 
 已有完整基模和固定运行时镜像时，可从当前目录后台启动。先将卡号换成实际分配的两张卡。若还没有固定运行时镜像，去掉 `SKIP_RUNTIME_BUILD=1`。
 
@@ -53,9 +53,9 @@ nohup env RUN_DIR="$RUN_DIR" NPU_DEVICES=4,5 SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOW
 printf 'PID=%s  Results=%s\n' "$!" "$RUN_DIR"
 ```
 
-顶层 `results.csv` 在每档成功完成后增加结果，`status.tsv` 记录完成状态和退出码。单档的 `summary.md`、`gsm8k/report.json` 和 `gsm8k/run.log` 保存在对应的 `k*-c*/` 目录。单档执行失败会记录并继续后续档位。若需要缩短今晚的请求流，可以传 `overnight --stream 64 --holdout 16`。每次新矩阵使用新的 `RUN_DIR`。
+顶层 `results.csv` 在成功后写入，`status.tsv` 记录退出码。汇总和逐组结果在 `k8-c7/` 目录。容器完整日志只写入各数据集的 `run.log`，失败时将末尾片段打印到外层日志。若需要缩短请求流，可以传 `overnight --stream 64 --holdout 16`。每次新对照使用新的 `RUN_DIR`。
 
-已有基模和运行时镜像时，可用 `SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1 bash run.sh overnight-optimized`。这个入口使用独立的 `0ae5958-forward` 评测镜像，先完成 K8 冒烟并核对逐 token 输出、在线发布和每轮验证调用数，通过后按 K8、K4、K6 执行矩阵。K8、K6 启用八行 verifier，K4 使用四行。冒烟失败后自动用原镜像执行矩阵。日志分别保存在 `smoke/`、`optimized/` 或 `baseline/`。两种镜像的源码 SHA 与比较口径均写入报告。
+已有基模和运行时镜像时，可用 `SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1 bash run.sh overnight-optimized`。这个入口使用独立的 `0ae5958-forward` 评测镜像，先完成 K8 冒烟并核对逐 token 输出、在线发布和每轮验证调用数，通过后用八行 verifier 跑正式 K8 对照。冒烟失败后用原镜像跑同一档。日志分别保存在 `smoke/`、`optimized/` 或 `baseline/`。两种镜像的源码 SHA 与比较口径均写入报告。
 
 普通 `overnight` 仍使用四行目标 verifier。起草宽度大于 4 的配置可能分多次执行目标模型，从 `verify_calls_per_draft_round` 可看出额外调用的频率。
 

@@ -31,8 +31,8 @@ usage() {
   cat <<'EOF'
 Usage: run.sh {gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
-overnight    Compare K8/7, K4/3 and K6/5 on the same TP2 pair with shared native baselines
-overnight-optimized   Try the forward candidate on a short K8 run, then run the full matrix
+overnight    Compare AR, MTP3 and Orthrus K8/7 on the same TP2 pair
+overnight-optimized   Check the forward candidate on a short K8 run, then run the full K8 evaluation
 all          Prepare from public sources, run smoke, then all datasets
 prepare      Pull the public CANN image, build pinned PyPTO and evaluation images, download data and BF16 model
 sources      Fetch and verify the two GitHub source revisions used in the image
@@ -227,7 +227,7 @@ run() {
   out="${RUN_DIR:-$state/results/$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   mkdir -p "$out/ascend-log" "$state/jit"
   [[ ! -e "$out/report.json" ]] || { echo "Use a new RUN_DIR" >&2; return 2; }
-  local -a opt extra
+  local -a opt extra command
   opt=(--rm --pull=never "--network=${DOCKER_NETWORK:-host}" --shm-size=32g
        -e "ORTHRUS_EVAL_PHYSICAL_DEVICES=$NPU_DEVICES" -e "ORTHRUS_EVAL_IMAGE_ID=$image_id"
        -e "ORTHRUS_EVAL_HOST=$(hostname)"
@@ -267,8 +267,15 @@ run() {
     *) echo 'NPU_MODE must be ascend or manual' >&2; return 2;;
   esac
   printf 'Results: %s\n' "$out"
-  docker run "${opt[@]}" "$image" --model /model --head /head --data /data --output /output \
-    ${extra[@]+"${extra[@]}"} "$@" 2>&1 | tee "$out/run.log"
+  command=(docker run "${opt[@]}" "$image" --model /model --head /head --data /data --output /output
+           ${extra[@]+"${extra[@]}"} "$@")
+  if [[ "${EVAL_LOG_TO_CONSOLE:-1}" == 0 ]]; then
+    local code=0
+    "${command[@]}" > "$out/run.log" 2>&1 || code=$?
+    if (( code != 0 )); then tail -c 65536 "$out/run.log" | tail -n 30; fi
+    return "$code"
+  fi
+  "${command[@]}" 2>&1 | tee "$out/run.log"
 }
 
 full() {
@@ -307,54 +314,29 @@ PY
 
 overnight() {
   : "${NPU_DEVICES:?Set NPU_DEVICES to two assigned physical card IDs, e.g. 4,5}"
-  local base case width candidates result code baseline="${BASELINE_REPORT:-}" failures=0
+  local base result code=0 baseline="${BASELINE_REPORT:-}"
   if [[ -n "$baseline" ]]; then baseline="$(file_path "$baseline")"; fi
   base="${RUN_DIR:-$state/results/gsm8k-overnight-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   mkdir -p "$base"
   base="$(cd "$base" && pwd)"
   (set -o noclobber; printf 'draft_width\tcandidates\texit_code\n' > "$base/status.tsv") || {
-    echo "Choose a fresh RUN_DIR for the overnight matrix" >&2; return 2;
+    echo "Choose a fresh RUN_DIR for the overnight evaluation" >&2; return 2;
   }
-  printf 'Matrix results: %s\n' "$base"
-  export DATASETS=gsm8k
+  printf 'Results: %s\n' "$base"
+  export DATASETS="${DATASETS:-gsm8k}"
   prepare
   ensure_head
-  for case in 8:7 4:3 6:5; do
-    IFS=: read -r width candidates <<< "$case"
-    printf '\n=== GSM8K K%s / %s candidates ===\n' "$width" "$candidates"
-    result="$base/k${width}-c${candidates}"
-    code=0
-    BASELINE_REPORT="$baseline" RUN_DIR="$result" bash "$here/run.sh" full "$@" --width "$width" --candidates "$candidates" \
-      --concurrency 1 --temperature 0 --mtp --device-probe || code=$?
-    printf '%s\t%s\t%s\n' "$width" "$candidates" "$code" >> "$base/status.tsv"
-    local report="$result/gsm8k/report.json"
-    if [[ -z "$baseline" && -f "$report" ]] && python3 - "$report" <<'PYTHON'
-import json
-import sys
-
-with open(sys.argv[1]) as stream:
-    report = json.load(stream)
-raise SystemExit(not all(report.get("shutdown", {}).get(arm) is True
-                         and all(f"{arm}_{split}" in report["phases"] for split in ("stream", "holdout"))
-                         for arm in ("ar", "mtp")))
-PYTHON
-    then
-      baseline="$report"
-      printf 'Shared native baselines: %s\n' "$baseline"
-    fi
-    if (( code != 0 )); then
-      failures=$((failures + 1))
-      printf 'K%s / %s candidates failed (exit %s). See %s/gsm8k/run.log\n' \
-        "$width" "$candidates" "$code" "$result" >&2
-      continue
-    fi
-    if [[ ! -e "$base/results.csv" ]]; then
-      sed -n '1s/^/draft_width,candidates,/p' "$result/results.csv" > "$base/results.csv"
-    fi
-    sed -n "2,\$s/^/$width,$candidates,/p" "$result/results.csv" >> "$base/results.csv"
-  done
-  printf 'Matrix finished: %s failure(s). See %s/status.tsv\n' "$failures" "$base"
-  (( failures == 0 ))
+  result="$base/k8-c7"
+  BASELINE_REPORT="$baseline" RUN_DIR="$result" EVAL_LOG_TO_CONSOLE=0 \
+    bash "$here/run.sh" full "$@" --width 8 --candidates 7 \
+    --concurrency 1 --temperature 0 --mtp --device-probe || code=$?
+  printf '8\t7\t%s\n' "$code" >> "$base/status.tsv"
+  if (( code != 0 )); then
+    printf 'K8 / 7 candidates failed (exit %s). See the dataset run.log files under %s\n' "$code" "$result" >&2
+    return "$code"
+  fi
+  sed '1s/^/draft_width,candidates,/; 2,$s/^/8,7,/' "$result/results.csv" > "$base/results.csv"
+  printf 'K8 results: %s/results.csv\n' "$base"
 }
 
 smoke() {
@@ -371,7 +353,7 @@ overnight_optimized() {
   printf 'Results: %s\n' "$base"
   if env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=forward SKIP_EVAL_BUILD=0 DATASETS=gsm8k \
        bash "$here/run.sh" prepare &&
-     env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=forward BASELINE_REPORT= RUN_DIR="$base/smoke" \
+     env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=forward BASELINE_REPORT= RUN_DIR="$base/smoke" EVAL_LOG_TO_CONSOLE=0 \
        bash "$here/run.sh" smoke --context 1024 --width 8 --candidates 7 --mtp &&
      python3 - "$base/smoke/report.json" <<'PY'
 import json
@@ -389,11 +371,11 @@ for arm in ("fixed_stream", "online_stream"):
 assert report["phases"]["online_stream"]["total"]["counters"]["publications"] > 0
 PY
   then
-    echo 'Forward smoke passed. Running the optimized matrix.'
+    echo 'Forward smoke passed. Running the optimized K8 evaluation.'
     env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=forward SKIP_EVAL_BUILD=1 BASELINE_REPORT= \
       RUN_DIR="$base/optimized" bash "$here/run.sh" overnight "$@"
   else
-    echo 'Forward smoke did not pass. Running the previous matrix.'
+    echo 'Forward smoke did not pass. Running the K8 evaluation with the previous image.'
     stable_reuse=0
     if docker image inspect orthrus-qwen38-company:de3a335-mtp >/dev/null 2>&1; then stable_reuse=1; fi
     env -u EVAL_IMAGE ORTHRUS_EVAL_PROFILE=baseline SKIP_EVAL_BUILD="$stable_reuse" BASELINE_REPORT= \
