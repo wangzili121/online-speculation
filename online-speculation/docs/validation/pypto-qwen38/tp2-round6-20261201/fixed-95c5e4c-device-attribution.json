@@ -1,0 +1,3345 @@
+{
+  "orth8": {
+    "cards": "2,4",
+    "tp": 2,
+    "release": "95c5e4c283c0aab9d8cea33ec64fe83ab89d1e48",
+    "input_len": 51,
+    "context": 512,
+    "batches": {
+      "1": {
+        "orth8-target": {
+          "rows": [
+            8
+          ],
+          "main_dispatches": [
+            {
+              "trace": "B1-orth8-target-0.json",
+              "sha256": "2aecdc4dd145d6f08202590b69ee380735f8c07ec150b54bd554c344cde5cded",
+              "program": "model_fwd",
+              "duration_us": 40725.36,
+              "intervals_us": {
+                "idle": 3412.08,
+                "other": 7275.34,
+                "projection": 5925.22,
+                "gdn+projection": 197.5,
+                "gdn": 3371.8,
+                "gdn+other": 2.68,
+                "attention": 2661.94,
+                "attention+other": 3.82,
+                "collective": 5656.94,
+                "collective+other": 36.3,
+                "ffn": 11660.98,
+                "norm": 243.2,
+                "lm_output": 277.56
+              },
+              "named_kernels": 48,
+              "numeric_names_resolved": true,
+              "kernels": [
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_8_aiv",
+                  "category": "ffn",
+                  "active_us": 11660.98,
+                  "core_task_us": 404714.88,
+                  "tasks": 2560
+                },
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_8_aic",
+                  "category": "ffn",
+                  "active_us": 11605.92,
+                  "core_task_us": 202000.86,
+                  "tasks": 1280
+                },
+                {
+                  "name": "orthrus_down_m16_fixpipe",
+                  "category": "other",
+                  "active_us": 5027.82,
+                  "core_task_us": 89651.28,
+                  "tasks": 1280
+                },
+                {
+                  "name": "tp_sum_short",
+                  "category": "collective",
+                  "active_us": 4658.02,
+                  "core_task_us": 36135.94,
+                  "tasks": 512
+                },
+                {
+                  "name": "qwen_gdn_qz_decode_fixpipe",
+                  "category": "projection",
+                  "active_us": 4523.02,
+                  "core_task_us": 69729.86,
+                  "tasks": 1920
+                },
+                {
+                  "name": "gdn_serial_prefix_resident_qkv_0",
+                  "category": "gdn",
+                  "active_us": 1706.26,
+                  "core_task_us": 38799.52,
+                  "tasks": 1152
+                },
+                {
+                  "name": "qwen_decode_qkv_wide",
+                  "category": "other",
+                  "active_us": 1663.18,
+                  "core_task_us": 30141.16,
+                  "tasks": 320
+                },
+                {
+                  "name": "qwen_decode_attention_out_wide",
+                  "category": "attention",
+                  "active_us": 1586.16,
+                  "core_task_us": 28316.3,
+                  "tasks": 1920
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_10_aiv",
+                  "category": "projection",
+                  "active_us": 1582.58,
+                  "core_task_us": 52132.98,
+                  "tasks": 128
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_10_aic",
+                  "category": "projection",
+                  "active_us": 1582.1,
+                  "core_task_us": 26061.92,
+                  "tasks": 64
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_4_aiv",
+                  "category": "projection",
+                  "active_us": 1525.18,
+                  "core_task_us": 3028.1,
+                  "tasks": 96
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_5_aiv",
+                  "category": "projection",
+                  "active_us": 1520.96,
+                  "core_task_us": 3019.86,
+                  "tasks": 96
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_4_aic",
+                  "category": "projection",
+                  "active_us": 1496.54,
+                  "core_task_us": 1496.54,
+                  "tasks": 48
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_5_aic",
+                  "category": "projection",
+                  "active_us": 1492.52,
+                  "core_task_us": 1492.52,
+                  "tasks": 48
+                },
+                {
+                  "name": "tp_sum_short_0",
+                  "category": "collective",
+                  "active_us": 1033.5,
+                  "core_task_us": 6954.12,
+                  "tasks": 512
+                },
+                {
+                  "name": "qwen_conv_prefix4",
+                  "category": "gdn",
+                  "active_us": 848.4,
+                  "core_task_us": 13581.26,
+                  "tasks": 960
+                },
+                {
+                  "name": "qwen_decode_attention_out_wide_7",
+                  "category": "attention",
+                  "active_us": 537.6,
+                  "core_task_us": 9393.88,
+                  "tasks": 640
+                },
+                {
+                  "name": "qwen_delta_gate",
+                  "category": "gdn",
+                  "active_us": 358.26,
+                  "core_task_us": 6456.14,
+                  "tasks": 1152
+                },
+                {
+                  "name": "model_fwd_qwen_zero_packed_tail",
+                  "category": "other",
+                  "active_us": 279.34,
+                  "core_task_us": 4462.56,
+                  "tasks": 1536
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_page_scan_aiv",
+                  "category": "attention",
+                  "active_us": 253.08,
+                  "core_task_us": 1582.82,
+                  "tasks": 128
+                },
+                {
+                  "name": "qwen_residual_rms_norm_0",
+                  "category": "norm",
+                  "active_us": 243.2,
+                  "core_task_us": 1685.16,
+                  "tasks": 504
+                },
+                {
+                  "name": "qwen_delta_qk_norm",
+                  "category": "gdn",
+                  "active_us": 231.12,
+                  "core_task_us": 1607.08,
+                  "tasks": 384
+                },
+                {
+                  "name": "gdn_zero_tail_1",
+                  "category": "gdn",
+                  "active_us": 230.44,
+                  "core_task_us": 3647.98,
+                  "tasks": 1536
+                },
+                {
+                  "name": "model_fwd_qwen_greedy_local_chunks_0",
+                  "category": "lm_output",
+                  "active_us": 202.98,
+                  "core_task_us": 6043.42,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_gdn_parameters_1",
+                  "category": "gdn",
+                  "active_us": 197.5,
+                  "core_task_us": 197.5,
+                  "tasks": 48
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_page_scan_aic",
+                  "category": "attention",
+                  "active_us": 157.88,
+                  "core_task_us": 615.02,
+                  "tasks": 64
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_pack",
+                  "category": "attention",
+                  "active_us": 117.02,
+                  "core_task_us": 456.22,
+                  "tasks": 64
+                },
+                {
+                  "name": "model_fwd_qwen_q_norm_rope",
+                  "category": "attention",
+                  "active_us": 102.22,
+                  "core_task_us": 960.38,
+                  "tasks": 192
+                },
+                {
+                  "name": "orthrus_inline_verify_restore",
+                  "category": "other",
+                  "active_us": 92.32,
+                  "core_task_us": 2773.24,
+                  "tasks": 64
+                },
+                {
+                  "name": "model_fwd_qwen_zero_packed_tail_0",
+                  "category": "other",
+                  "active_us": 83.8,
+                  "core_task_us": 1295.3,
+                  "tasks": 512
+                },
+                {
+                  "name": "model_fwd_qwen_append_paged_kv",
+                  "category": "attention",
+                  "active_us": 72.68,
+                  "core_task_us": 141.02,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_greedy_local_merge",
+                  "category": "lm_output",
+                  "active_us": 69.38,
+                  "core_task_us": 1704.06,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_k_norm_rope",
+                  "category": "attention",
+                  "active_us": 65.3,
+                  "core_task_us": 125.38,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_rms128_7",
+                  "category": "other",
+                  "active_us": 41.26,
+                  "core_task_us": 41.26,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_orthrus_verify_query_groups",
+                  "category": "other",
+                  "active_us": 39.5,
+                  "core_task_us": 39.5,
+                  "tasks": 16
+                },
+                {
+                  "name": "model_fwd_qwen_rms128_0",
+                  "category": "other",
+                  "active_us": 33.92,
+                  "core_task_us": 33.92,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_qwen_zero_packed_tail_3",
+                  "category": "other",
+                  "active_us": 17.2,
+                  "core_task_us": 386.64,
+                  "tasks": 32
+                },
+                {
+                  "name": "qwen_verify_reduce",
+                  "category": "other",
+                  "active_us": 7.52,
+                  "core_task_us": 7.52,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_qwen_pack_local_decision",
+                  "category": "other",
+                  "active_us": 7.36,
+                  "core_task_us": 144.68,
+                  "tasks": 32
+                },
+                {
+                  "name": "qwen_verify_wait",
+                  "category": "other",
+                  "active_us": 6.82,
+                  "core_task_us": 6.82,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_qwen_embed",
+                  "category": "other",
+                  "active_us": 5.42,
+                  "core_task_us": 52.42,
+                  "tasks": 16
+                },
+                {
+                  "name": "model_fwd_qwen_compact_logit_input",
+                  "category": "lm_output",
+                  "active_us": 5.2,
+                  "core_task_us": 41.06,
+                  "tasks": 16
+                },
+                {
+                  "name": "qwen_verify_publish",
+                  "category": "other",
+                  "active_us": 4.36,
+                  "core_task_us": 4.36,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_inline_verify_accept",
+                  "category": "other",
+                  "active_us": 2.88,
+                  "core_task_us": 2.88,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_ready",
+                  "category": "other",
+                  "active_us": 2.06,
+                  "core_task_us": 2.06,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_release",
+                  "category": "other",
+                  "active_us": 1.8,
+                  "core_task_us": 1.8,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_tp_clear_credits_0",
+                  "category": "collective",
+                  "active_us": 1.72,
+                  "core_task_us": 1.72,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_reuse",
+                  "category": "other",
+                  "active_us": 1.58,
+                  "core_task_us": 1.58,
+                  "tasks": 1
+                }
+              ]
+            },
+            {
+              "trace": "B1-orth8-target-1.json",
+              "sha256": "cece28d738731f84161ca50d68d8b4c1a41088d5de17588af3950fb3bbc59913",
+              "program": "model_fwd",
+              "duration_us": 37168.0,
+              "intervals_us": {
+                "idle": 3419.82,
+                "other": 7293.08,
+                "projection": 5944.16,
+                "gdn+projection": 198.72,
+                "gdn": 3400.68,
+                "gdn+other": 4.54,
+                "attention": 2657.82,
+                "collective+other": 3.42,
+                "collective": 2010.36,
+                "ffn": 11685.64,
+                "norm": 243.74,
+                "attention+other": 7.68,
+                "ffn+other": 13.04,
+                "other+projection": 2.38,
+                "lm_output": 282.92
+              },
+              "named_kernels": 48,
+              "numeric_names_resolved": true,
+              "kernels": [
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_8_aiv",
+                  "category": "ffn",
+                  "active_us": 11698.38,
+                  "core_task_us": 407928.48,
+                  "tasks": 2560
+                },
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_8_aic",
+                  "category": "ffn",
+                  "active_us": 11645.06,
+                  "core_task_us": 203608.9,
+                  "tasks": 1280
+                },
+                {
+                  "name": "orthrus_down_m16_fixpipe",
+                  "category": "other",
+                  "active_us": 5025.36,
+                  "core_task_us": 89740.54,
+                  "tasks": 1280
+                },
+                {
+                  "name": "qwen_gdn_qz_decode_fixpipe",
+                  "category": "projection",
+                  "active_us": 4534.44,
+                  "core_task_us": 70027.56,
+                  "tasks": 1920
+                },
+                {
+                  "name": "gdn_serial_prefix_resident_qkv_0",
+                  "category": "gdn",
+                  "active_us": 1729.04,
+                  "core_task_us": 39457.28,
+                  "tasks": 1152
+                },
+                {
+                  "name": "qwen_decode_qkv_wide",
+                  "category": "other",
+                  "active_us": 1658.12,
+                  "core_task_us": 30056.34,
+                  "tasks": 320
+                },
+                {
+                  "name": "qwen_decode_attention_out_wide",
+                  "category": "attention",
+                  "active_us": 1585.84,
+                  "core_task_us": 28238.6,
+                  "tasks": 1920
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_10_aiv",
+                  "category": "projection",
+                  "active_us": 1583.02,
+                  "core_task_us": 52249.62,
+                  "tasks": 128
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_10_aic",
+                  "category": "projection",
+                  "active_us": 1582.56,
+                  "core_task_us": 26119.24,
+                  "tasks": 64
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_5_aiv",
+                  "category": "projection",
+                  "active_us": 1521.32,
+                  "core_task_us": 3019.82,
+                  "tasks": 96
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_4_aiv",
+                  "category": "projection",
+                  "active_us": 1511.24,
+                  "core_task_us": 3002.06,
+                  "tasks": 96
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_5_aic",
+                  "category": "projection",
+                  "active_us": 1493.9,
+                  "core_task_us": 1493.9,
+                  "tasks": 48
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_4_aic",
+                  "category": "projection",
+                  "active_us": 1486.0,
+                  "core_task_us": 1486.0,
+                  "tasks": 48
+                },
+                {
+                  "name": "tp_sum_short",
+                  "category": "collective",
+                  "active_us": 1030.92,
+                  "core_task_us": 7225.26,
+                  "tasks": 512
+                },
+                {
+                  "name": "tp_sum_short_0",
+                  "category": "collective",
+                  "active_us": 981.12,
+                  "core_task_us": 6603.98,
+                  "tasks": 512
+                },
+                {
+                  "name": "qwen_conv_prefix4",
+                  "category": "gdn",
+                  "active_us": 841.72,
+                  "core_task_us": 13516.86,
+                  "tasks": 960
+                },
+                {
+                  "name": "qwen_decode_attention_out_wide_7",
+                  "category": "attention",
+                  "active_us": 534.58,
+                  "core_task_us": 9401.02,
+                  "tasks": 640
+                },
+                {
+                  "name": "qwen_delta_gate",
+                  "category": "gdn",
+                  "active_us": 365.46,
+                  "core_task_us": 6682.7,
+                  "tasks": 1152
+                },
+                {
+                  "name": "model_fwd_qwen_zero_packed_tail",
+                  "category": "other",
+                  "active_us": 288.74,
+                  "core_task_us": 4739.16,
+                  "tasks": 1536
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_page_scan_aiv",
+                  "category": "attention",
+                  "active_us": 249.86,
+                  "core_task_us": 1563.84,
+                  "tasks": 128
+                },
+                {
+                  "name": "qwen_residual_rms_norm_0",
+                  "category": "norm",
+                  "active_us": 243.74,
+                  "core_task_us": 1697.42,
+                  "tasks": 504
+                },
+                {
+                  "name": "qwen_delta_qk_norm",
+                  "category": "gdn",
+                  "active_us": 236.9,
+                  "core_task_us": 1662.18,
+                  "tasks": 384
+                },
+                {
+                  "name": "gdn_zero_tail_1",
+                  "category": "gdn",
+                  "active_us": 232.1,
+                  "core_task_us": 3588.48,
+                  "tasks": 1536
+                },
+                {
+                  "name": "model_fwd_qwen_greedy_local_chunks_0",
+                  "category": "lm_output",
+                  "active_us": 207.44,
+                  "core_task_us": 6257.92,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_gdn_parameters_1",
+                  "category": "gdn",
+                  "active_us": 198.72,
+                  "core_task_us": 198.72,
+                  "tasks": 48
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_page_scan_aic",
+                  "category": "attention",
+                  "active_us": 155.78,
+                  "core_task_us": 606.62,
+                  "tasks": 64
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_pack",
+                  "category": "attention",
+                  "active_us": 115.32,
+                  "core_task_us": 446.84,
+                  "tasks": 64
+                },
+                {
+                  "name": "model_fwd_qwen_q_norm_rope",
+                  "category": "attention",
+                  "active_us": 107.22,
+                  "core_task_us": 976.9,
+                  "tasks": 192
+                },
+                {
+                  "name": "orthrus_inline_verify_restore",
+                  "category": "other",
+                  "active_us": 96.16,
+                  "core_task_us": 2856.18,
+                  "tasks": 64
+                },
+                {
+                  "name": "model_fwd_qwen_zero_packed_tail_0",
+                  "category": "other",
+                  "active_us": 88.46,
+                  "core_task_us": 1369.56,
+                  "tasks": 512
+                },
+                {
+                  "name": "model_fwd_qwen_append_paged_kv",
+                  "category": "attention",
+                  "active_us": 73.2,
+                  "core_task_us": 142.52,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_greedy_local_merge",
+                  "category": "lm_output",
+                  "active_us": 69.72,
+                  "core_task_us": 1721.66,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_k_norm_rope",
+                  "category": "attention",
+                  "active_us": 66.32,
+                  "core_task_us": 127.54,
+                  "tasks": 32
+                },
+                {
+                  "name": "qwen_orthrus_verify_query_groups",
+                  "category": "other",
+                  "active_us": 48.68,
+                  "core_task_us": 48.68,
+                  "tasks": 16
+                },
+                {
+                  "name": "model_fwd_qwen_rms128_7",
+                  "category": "other",
+                  "active_us": 40.48,
+                  "core_task_us": 40.48,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_qwen_rms128_0",
+                  "category": "other",
+                  "active_us": 35.24,
+                  "core_task_us": 35.24,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_qwen_zero_packed_tail_3",
+                  "category": "other",
+                  "active_us": 17.1,
+                  "core_task_us": 369.7,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_pack_local_decision",
+                  "category": "other",
+                  "active_us": 8.76,
+                  "core_task_us": 194.52,
+                  "tasks": 32
+                },
+                {
+                  "name": "qwen_verify_reduce",
+                  "category": "other",
+                  "active_us": 6.86,
+                  "core_task_us": 6.86,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_qwen_compact_logit_input",
+                  "category": "lm_output",
+                  "active_us": 5.76,
+                  "core_task_us": 42.42,
+                  "tasks": 16
+                },
+                {
+                  "name": "model_fwd_qwen_embed",
+                  "category": "other",
+                  "active_us": 5.64,
+                  "core_task_us": 64.84,
+                  "tasks": 16
+                },
+                {
+                  "name": "qwen_verify_publish",
+                  "category": "other",
+                  "active_us": 4.18,
+                  "core_task_us": 4.18,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_inline_verify_accept",
+                  "category": "other",
+                  "active_us": 2.68,
+                  "core_task_us": 2.68,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_ready",
+                  "category": "other",
+                  "active_us": 2.3,
+                  "core_task_us": 2.3,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_release",
+                  "category": "other",
+                  "active_us": 1.84,
+                  "core_task_us": 1.84,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_tp_clear_credits_0",
+                  "category": "collective",
+                  "active_us": 1.74,
+                  "core_task_us": 1.74,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_reuse",
+                  "category": "other",
+                  "active_us": 1.56,
+                  "core_task_us": 1.56,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_wait",
+                  "category": "other",
+                  "active_us": 1.32,
+                  "core_task_us": 1.32,
+                  "tasks": 1
+                }
+              ]
+            }
+          ]
+        },
+        "orth8-draft": {
+          "rows": [
+            8
+          ],
+          "main_dispatches": [
+            {
+              "trace": "B1-orth8-draft-1.json",
+              "sha256": "0a52af3a892532cfb760e12af3f0ca1e4af5d447cec9601a44d78f3d7cfb7a44",
+              "program": "predict",
+              "duration_us": 40529.88,
+              "intervals_us": {
+                "idle": 2530.74,
+                "other": 1505.42,
+                "projection": 13905.0,
+                "collective+projection": 171.58,
+                "collective+other+projection": 2.34,
+                "gdn": 853.98,
+                "collective": 8650.56,
+                "other+projection": 44.86,
+                "collective+other": 26.78,
+                "ffn": 12278.9,
+                "attention+projection": 58.34,
+                "attention": 370.94,
+                "gdn+projection": 130.44
+              },
+              "named_kernels": 65,
+              "numeric_names_resolved": false,
+              "kernels": [
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_aiv_spmd",
+                  "category": "ffn",
+                  "active_us": 12278.9,
+                  "core_task_us": 447846.4,
+                  "tasks": 8192
+                },
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_aic_spmd",
+                  "category": "ffn",
+                  "active_us": 12203.52,
+                  "core_task_us": 223323.96,
+                  "tasks": 4096
+                },
+                {
+                  "name": "orthrus_tp_reduce_rows_spmd",
+                  "category": "collective",
+                  "active_us": 5550.3,
+                  "core_task_us": 43342.92,
+                  "tasks": 1024
+                },
+                {
+                  "name": "orthrus_m16_row_projection_3_spmd",
+                  "category": "projection",
+                  "active_us": 5078.74,
+                  "core_task_us": 90613.8,
+                  "tasks": 1280
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 3515.7,
+                  "core_task_us": 83560.7,
+                  "tasks": 3600
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_aic_spmd",
+                  "category": "projection",
+                  "active_us": 3497.98,
+                  "core_task_us": 41763.58,
+                  "tasks": 1800
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_0_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 2873.76,
+                  "core_task_us": 53599.62,
+                  "tasks": 2160
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_0_aic_spmd",
+                  "category": "projection",
+                  "active_us": 2839.7,
+                  "core_task_us": 26606.34,
+                  "tasks": 1080
+                },
+                {
+                  "name": "orthrus_tp2_recurrent_spmd",
+                  "category": "collective",
+                  "active_us": 1852.94,
+                  "core_task_us": 44404.34,
+                  "tasks": 2160
+                },
+                {
+                  "name": "qwen_rms128",
+                  "category": "other",
+                  "active_us": 1455.1,
+                  "core_task_us": 1455.1,
+                  "tasks": 64
+                },
+                {
+                  "name": "orthrus_m16_row_projection_spmd",
+                  "category": "projection",
+                  "active_us": 1391.02,
+                  "core_task_us": 24802.28,
+                  "tasks": 900
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_1_aiv",
+                  "category": "projection",
+                  "active_us": 1278.2,
+                  "core_task_us": 2532.72,
+                  "tasks": 90
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_13_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 1277.54,
+                  "core_task_us": 42496.08,
+                  "tasks": 128
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_13_aic_spmd",
+                  "category": "projection",
+                  "active_us": 1277.16,
+                  "core_task_us": 21330.14,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_2_aiv",
+                  "category": "projection",
+                  "active_us": 1253.5,
+                  "core_task_us": 2477.32,
+                  "tasks": 90
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_1_aic",
+                  "category": "projection",
+                  "active_us": 1245.82,
+                  "core_task_us": 1245.82,
+                  "tasks": 45
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_2_aic",
+                  "category": "projection",
+                  "active_us": 1218.7,
+                  "core_task_us": 1218.7,
+                  "tasks": 45
+                },
+                {
+                  "name": "orthrus_tp_reduce_rows_1_spmd",
+                  "category": "collective",
+                  "active_us": 1147.68,
+                  "core_task_us": 8009.06,
+                  "tasks": 1024
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_7_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 1129.8,
+                  "core_task_us": 33810.94,
+                  "tasks": 1440
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_7_aic_spmd",
+                  "category": "projection",
+                  "active_us": 1123.58,
+                  "core_task_us": 16868.54,
+                  "tasks": 720
+                },
+                {
+                  "name": "orthrus_gdn_conv_qk_norm_spmd",
+                  "category": "gdn",
+                  "active_us": 555.04,
+                  "core_task_us": 12730.58,
+                  "tasks": 1800
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_8_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 511.1,
+                  "core_task_us": 3198.54,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_8_aic_spmd",
+                  "category": "projection",
+                  "active_us": 500.6,
+                  "core_task_us": 1580.16,
+                  "tasks": 60
+                },
+                {
+                  "name": "orthrus_m16_row_projection_1_spmd",
+                  "category": "projection",
+                  "active_us": 455.54,
+                  "core_task_us": 8240.78,
+                  "tasks": 300
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_9_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 433.96,
+                  "core_task_us": 3280.8,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_9_aic_spmd",
+                  "category": "projection",
+                  "active_us": 422.2,
+                  "core_task_us": 1617.72,
+                  "tasks": 60
+                },
+                {
+                  "name": "qwen_delta_gate_spmd",
+                  "category": "gdn",
+                  "active_us": 355.74,
+                  "core_task_us": 6426.22,
+                  "tasks": 1080
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_3_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 243.06,
+                  "core_task_us": 5473.88,
+                  "tasks": 240
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_3_aic_spmd",
+                  "category": "projection",
+                  "active_us": 242.16,
+                  "core_task_us": 2737.4,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_4_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 185.16,
+                  "core_task_us": 3609.02,
+                  "tasks": 144
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_4_aic_spmd",
+                  "category": "projection",
+                  "active_us": 183.72,
+                  "core_task_us": 1788.7,
+                  "tasks": 72
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_aiv_spmd",
+                  "category": "attention",
+                  "active_us": 165.18,
+                  "core_task_us": 2918.84,
+                  "tasks": 360
+                },
+                {
+                  "name": "orthrus_tp2_gdn_parameters",
+                  "category": "collective",
+                  "active_us": 164.22,
+                  "core_task_us": 164.22,
+                  "tasks": 45
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_aic_spmd",
+                  "category": "attention",
+                  "active_us": 148.52,
+                  "core_task_us": 1359.66,
+                  "tasks": 180
+                },
+                {
+                  "name": "orthrus_tp2_recurrent_0_spmd",
+                  "category": "collective",
+                  "active_us": 126.42,
+                  "core_task_us": 2989.24,
+                  "tasks": 144
+                },
+                {
+                  "name": "qwen_q_norm_rope_spmd",
+                  "category": "attention",
+                  "active_us": 107.96,
+                  "core_task_us": 1125.54,
+                  "tasks": 180
+                },
+                {
+                  "name": "orthrus_m16_row_projection_0_spmd",
+                  "category": "projection",
+                  "active_us": 89.92,
+                  "core_task_us": 1648.14,
+                  "tasks": 60
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_10_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 77.36,
+                  "core_task_us": 2374.0,
+                  "tasks": 96
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_10_aic_spmd",
+                  "category": "projection",
+                  "active_us": 76.9,
+                  "core_task_us": 1183.8,
+                  "tasks": 48
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_5_aiv",
+                  "category": "projection",
+                  "active_us": 74.52,
+                  "core_task_us": 147.12,
+                  "tasks": 6
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_6_aiv",
+                  "category": "projection",
+                  "active_us": 73.74,
+                  "core_task_us": 145.92,
+                  "tasks": 6
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_5_aic",
+                  "category": "projection",
+                  "active_us": 72.32,
+                  "core_task_us": 72.32,
+                  "tasks": 3
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_6_aic",
+                  "category": "projection",
+                  "active_us": 71.72,
+                  "core_task_us": 71.72,
+                  "tasks": 3
+                },
+                {
+                  "name": "qwen_k_norm_rope_spmd",
+                  "category": "attention",
+                  "active_us": 69.3,
+                  "core_task_us": 132.06,
+                  "tasks": 30
+                },
+                {
+                  "name": "orthrus_store_attention_block_spmd",
+                  "category": "attention",
+                  "active_us": 59.84,
+                  "core_task_us": 938.66,
+                  "tasks": 360
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_11_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 52.76,
+                  "core_task_us": 212.4,
+                  "tasks": 8
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_11_aic_spmd",
+                  "category": "projection",
+                  "active_us": 52.28,
+                  "core_task_us": 105.46,
+                  "tasks": 4
+                },
+                {
+                  "name": "orthrus_gdn_conv_qk_norm_0_spmd",
+                  "category": "gdn",
+                  "active_us": 48.86,
+                  "core_task_us": 1457.4,
+                  "tasks": 120
+                },
+                {
+                  "name": "orthrus_expand_paired_rows_spmd",
+                  "category": "other",
+                  "active_us": 43.9,
+                  "core_task_us": 354.94,
+                  "tasks": 20
+                },
+                {
+                  "name": "qwen_rms128_1",
+                  "category": "other",
+                  "active_us": 33.44,
+                  "core_task_us": 33.44,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_m16_row_projection_2_spmd",
+                  "category": "projection",
+                  "active_us": 32.24,
+                  "core_task_us": 595.9,
+                  "tasks": 20
+                },
+                {
+                  "name": "orthrus_l1_zero_source",
+                  "category": "other",
+                  "active_us": 29.06,
+                  "core_task_us": 29.06,
+                  "tasks": 15
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_12_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 28.32,
+                  "core_task_us": 215.18,
+                  "tasks": 8
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_12_aic_spmd",
+                  "category": "projection",
+                  "active_us": 27.86,
+                  "core_task_us": 106.36,
+                  "tasks": 4
+                },
+                {
+                  "name": "qwen_delta_gate_0_spmd",
+                  "category": "gdn",
+                  "active_us": 24.78,
+                  "core_task_us": 444.76,
+                  "tasks": 72
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_spmd",
+                  "category": "other",
+                  "active_us": 15.76,
+                  "core_task_us": 142.06,
+                  "tasks": 10
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_5_aiv_spmd",
+                  "category": "attention",
+                  "active_us": 12.14,
+                  "core_task_us": 234.88,
+                  "tasks": 24
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_5_aic_spmd",
+                  "category": "attention",
+                  "active_us": 11.08,
+                  "core_task_us": 112.08,
+                  "tasks": 12
+                },
+                {
+                  "name": "orthrus_tp2_gdn_parameters_0",
+                  "category": "collective",
+                  "active_us": 9.7,
+                  "core_task_us": 9.7,
+                  "tasks": 3
+                },
+                {
+                  "name": "qwen_q_norm_rope_0_spmd",
+                  "category": "attention",
+                  "active_us": 7.12,
+                  "core_task_us": 76.9,
+                  "tasks": 12
+                },
+                {
+                  "name": "qwen_k_norm_rope_0_spmd",
+                  "category": "attention",
+                  "active_us": 5.56,
+                  "core_task_us": 10.98,
+                  "tasks": 2
+                },
+                {
+                  "name": "orthrus_store_attention_block_0_spmd",
+                  "category": "attention",
+                  "active_us": 3.88,
+                  "core_task_us": 68.34,
+                  "tasks": 24
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_0",
+                  "category": "other",
+                  "active_us": 3.62,
+                  "core_task_us": 3.62,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_1",
+                  "category": "other",
+                  "active_us": 2.76,
+                  "core_task_us": 2.76,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_l1_zero_source_5",
+                  "category": "other",
+                  "active_us": 2.14,
+                  "core_task_us": 2.14,
+                  "tasks": 1
+                }
+              ]
+            },
+            {
+              "trace": "B1-orth8-draft-4.json",
+              "sha256": "b9b70e6784c8f366674650b003a02d7d7ffe0f036cb6fdbaf136c178de81639c",
+              "program": "predict",
+              "duration_us": 36282.36,
+              "intervals_us": {
+                "idle": 2546.84,
+                "other": 1516.88,
+                "projection": 13917.66,
+                "collective+projection": 162.16,
+                "collective+other+projection": 2.44,
+                "other+projection": 44.14,
+                "gdn": 856.92,
+                "collective": 4400.52,
+                "ffn": 12230.0,
+                "ffn+other": 15.66,
+                "collective+other": 4.04,
+                "attention+projection": 51.42,
+                "attention": 375.84,
+                "attention+other": 2.36,
+                "gdn+projection": 155.48
+              },
+              "named_kernels": 65,
+              "numeric_names_resolved": false,
+              "kernels": [
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_aiv_spmd",
+                  "category": "ffn",
+                  "active_us": 12245.36,
+                  "core_task_us": 448508.06,
+                  "tasks": 8192
+                },
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_aic_spmd",
+                  "category": "ffn",
+                  "active_us": 12171.8,
+                  "core_task_us": 223677.68,
+                  "tasks": 4096
+                },
+                {
+                  "name": "orthrus_m16_row_projection_3_spmd",
+                  "category": "projection",
+                  "active_us": 5069.54,
+                  "core_task_us": 90676.28,
+                  "tasks": 1280
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 3520.38,
+                  "core_task_us": 84080.64,
+                  "tasks": 3600
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_aic_spmd",
+                  "category": "projection",
+                  "active_us": 3500.72,
+                  "core_task_us": 42009.22,
+                  "tasks": 1800
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_0_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 2804.9,
+                  "core_task_us": 53506.84,
+                  "tasks": 2160
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_0_aic_spmd",
+                  "category": "projection",
+                  "active_us": 2771.88,
+                  "core_task_us": 26591.26,
+                  "tasks": 1080
+                },
+                {
+                  "name": "orthrus_tp2_recurrent_spmd",
+                  "category": "collective",
+                  "active_us": 1849.86,
+                  "core_task_us": 43791.98,
+                  "tasks": 2160
+                },
+                {
+                  "name": "qwen_rms128",
+                  "category": "other",
+                  "active_us": 1462.64,
+                  "core_task_us": 1462.64,
+                  "tasks": 64
+                },
+                {
+                  "name": "orthrus_m16_row_projection_spmd",
+                  "category": "projection",
+                  "active_us": 1383.88,
+                  "core_task_us": 24659.16,
+                  "tasks": 900
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_13_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 1275.28,
+                  "core_task_us": 42305.16,
+                  "tasks": 128
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_13_aic_spmd",
+                  "category": "projection",
+                  "active_us": 1274.86,
+                  "core_task_us": 21288.26,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_1_aiv",
+                  "category": "projection",
+                  "active_us": 1271.7,
+                  "core_task_us": 2517.28,
+                  "tasks": 90
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_2_aiv",
+                  "category": "projection",
+                  "active_us": 1258.86,
+                  "core_task_us": 2484.26,
+                  "tasks": 90
+                },
+                {
+                  "name": "orthrus_tp_reduce_rows_spmd",
+                  "category": "collective",
+                  "active_us": 1258.22,
+                  "core_task_us": 9036.2,
+                  "tasks": 1024
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_1_aic",
+                  "category": "projection",
+                  "active_us": 1238.48,
+                  "core_task_us": 1238.48,
+                  "tasks": 45
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_2_aic",
+                  "category": "projection",
+                  "active_us": 1221.3,
+                  "core_task_us": 1221.3,
+                  "tasks": 45
+                },
+                {
+                  "name": "orthrus_tp_reduce_rows_1_spmd",
+                  "category": "collective",
+                  "active_us": 1167.18,
+                  "core_task_us": 8202.02,
+                  "tasks": 1024
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_7_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 1133.98,
+                  "core_task_us": 34036.76,
+                  "tasks": 1440
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_7_aic_spmd",
+                  "category": "projection",
+                  "active_us": 1127.94,
+                  "core_task_us": 16971.1,
+                  "tasks": 720
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_8_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 580.48,
+                  "core_task_us": 3117.16,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_8_aic_spmd",
+                  "category": "projection",
+                  "active_us": 571.34,
+                  "core_task_us": 1543.54,
+                  "tasks": 60
+                },
+                {
+                  "name": "orthrus_gdn_conv_qk_norm_spmd",
+                  "category": "gdn",
+                  "active_us": 570.12,
+                  "core_task_us": 12865.72,
+                  "tasks": 1800
+                },
+                {
+                  "name": "orthrus_m16_row_projection_1_spmd",
+                  "category": "projection",
+                  "active_us": 466.36,
+                  "core_task_us": 8231.94,
+                  "tasks": 300
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_9_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 429.18,
+                  "core_task_us": 3293.7,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_9_aic_spmd",
+                  "category": "projection",
+                  "active_us": 420.82,
+                  "core_task_us": 1627.98,
+                  "tasks": 60
+                },
+                {
+                  "name": "qwen_delta_gate_spmd",
+                  "category": "gdn",
+                  "active_us": 369.56,
+                  "core_task_us": 6675.78,
+                  "tasks": 1080
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_3_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 216.84,
+                  "core_task_us": 5511.24,
+                  "tasks": 240
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_3_aic_spmd",
+                  "category": "projection",
+                  "active_us": 215.9,
+                  "core_task_us": 2761.66,
+                  "tasks": 120
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_aiv_spmd",
+                  "category": "attention",
+                  "active_us": 164.4,
+                  "core_task_us": 2915.42,
+                  "tasks": 360
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_4_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 157.8,
+                  "core_task_us": 3671.06,
+                  "tasks": 144
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_4_aic_spmd",
+                  "category": "projection",
+                  "active_us": 156.64,
+                  "core_task_us": 1816.34,
+                  "tasks": 72
+                },
+                {
+                  "name": "orthrus_tp2_gdn_parameters",
+                  "category": "collective",
+                  "active_us": 154.5,
+                  "core_task_us": 154.5,
+                  "tasks": 45
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_aic_spmd",
+                  "category": "attention",
+                  "active_us": 150.38,
+                  "core_task_us": 1356.68,
+                  "tasks": 180
+                },
+                {
+                  "name": "orthrus_tp2_recurrent_0_spmd",
+                  "category": "collective",
+                  "active_us": 129.3,
+                  "core_task_us": 3191.78,
+                  "tasks": 144
+                },
+                {
+                  "name": "qwen_q_norm_rope_spmd",
+                  "category": "attention",
+                  "active_us": 106.64,
+                  "core_task_us": 1103.18,
+                  "tasks": 180
+                },
+                {
+                  "name": "orthrus_m16_row_projection_0_spmd",
+                  "category": "projection",
+                  "active_us": 89.9,
+                  "core_task_us": 1643.44,
+                  "tasks": 60
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_10_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 77.4,
+                  "core_task_us": 2246.14,
+                  "tasks": 96
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_10_aic_spmd",
+                  "category": "projection",
+                  "active_us": 77.02,
+                  "core_task_us": 1120.84,
+                  "tasks": 48
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_5_aiv",
+                  "category": "projection",
+                  "active_us": 76.48,
+                  "core_task_us": 151.36,
+                  "tasks": 6
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_6_aiv",
+                  "category": "projection",
+                  "active_us": 75.62,
+                  "core_task_us": 149.24,
+                  "tasks": 6
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_5_aic",
+                  "category": "projection",
+                  "active_us": 74.68,
+                  "core_task_us": 74.68,
+                  "tasks": 3
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_6_aic",
+                  "category": "projection",
+                  "active_us": 73.3,
+                  "core_task_us": 73.3,
+                  "tasks": 3
+                },
+                {
+                  "name": "orthrus_store_attention_block_spmd",
+                  "category": "attention",
+                  "active_us": 67.04,
+                  "core_task_us": 1017.52,
+                  "tasks": 360
+                },
+                {
+                  "name": "qwen_k_norm_rope_spmd",
+                  "category": "attention",
+                  "active_us": 66.02,
+                  "core_task_us": 125.34,
+                  "tasks": 30
+                },
+                {
+                  "name": "orthrus_gdn_conv_qk_norm_0_spmd",
+                  "category": "gdn",
+                  "active_us": 48.74,
+                  "core_task_us": 1525.82,
+                  "tasks": 120
+                },
+                {
+                  "name": "orthrus_l1_zero_source",
+                  "category": "other",
+                  "active_us": 37.24,
+                  "core_task_us": 37.24,
+                  "tasks": 15
+                },
+                {
+                  "name": "qwen_rms128_1",
+                  "category": "other",
+                  "active_us": 34.34,
+                  "core_task_us": 34.34,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_expand_paired_rows_spmd",
+                  "category": "other",
+                  "active_us": 34.18,
+                  "core_task_us": 507.0,
+                  "tasks": 20
+                },
+                {
+                  "name": "orthrus_m16_row_projection_2_spmd",
+                  "category": "projection",
+                  "active_us": 31.7,
+                  "core_task_us": 541.54,
+                  "tasks": 20
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_11_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 25.86,
+                  "core_task_us": 202.14,
+                  "tasks": 8
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_11_aic_spmd",
+                  "category": "projection",
+                  "active_us": 25.28,
+                  "core_task_us": 99.98,
+                  "tasks": 4
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_12_aiv_spmd",
+                  "category": "projection",
+                  "active_us": 24.94,
+                  "core_task_us": 192.88,
+                  "tasks": 8
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_12_aic_spmd",
+                  "category": "projection",
+                  "active_us": 24.46,
+                  "core_task_us": 95.08,
+                  "tasks": 4
+                },
+                {
+                  "name": "qwen_delta_gate_0_spmd",
+                  "category": "gdn",
+                  "active_us": 23.98,
+                  "core_task_us": 439.46,
+                  "tasks": 72
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_spmd",
+                  "category": "other",
+                  "active_us": 14.72,
+                  "core_task_us": 135.88,
+                  "tasks": 10
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_5_aiv_spmd",
+                  "category": "attention",
+                  "active_us": 12.62,
+                  "core_task_us": 195.36,
+                  "tasks": 24
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_5_aic_spmd",
+                  "category": "attention",
+                  "active_us": 11.84,
+                  "core_task_us": 94.06,
+                  "tasks": 12
+                },
+                {
+                  "name": "orthrus_tp2_gdn_parameters_0",
+                  "category": "collective",
+                  "active_us": 10.1,
+                  "core_task_us": 10.1,
+                  "tasks": 3
+                },
+                {
+                  "name": "qwen_q_norm_rope_0_spmd",
+                  "category": "attention",
+                  "active_us": 6.82,
+                  "core_task_us": 71.18,
+                  "tasks": 12
+                },
+                {
+                  "name": "qwen_k_norm_rope_0_spmd",
+                  "category": "attention",
+                  "active_us": 5.12,
+                  "core_task_us": 9.94,
+                  "tasks": 2
+                },
+                {
+                  "name": "orthrus_store_attention_block_0_spmd",
+                  "category": "attention",
+                  "active_us": 3.72,
+                  "core_task_us": 60.4,
+                  "tasks": 24
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_1",
+                  "category": "other",
+                  "active_us": 2.7,
+                  "core_task_us": 2.7,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_l1_zero_source_5",
+                  "category": "other",
+                  "active_us": 2.36,
+                  "core_task_us": 2.36,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_0",
+                  "category": "other",
+                  "active_us": 2.34,
+                  "core_task_us": 2.34,
+                  "tasks": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "2": {
+        "orth8-target": {
+          "rows": [
+            8,
+            8
+          ],
+          "main_dispatches": [
+            {
+              "trace": "B2-orth8-target-0.json",
+              "sha256": "4c794f21d3054d6fe18c29293f048c37a26b71950e115eff409b37c181c49a1d",
+              "program": "model_fwd",
+              "duration_us": 42344.52,
+              "intervals_us": {
+                "idle": 2734.88,
+                "other": 2124.48,
+                "projection": 11130.9,
+                "gdn+projection": 195.32,
+                "other+projection": 3.2,
+                "gdn": 5506.56,
+                "gdn+other": 2.44,
+                "attention": 2823.1,
+                "collective": 5201.54,
+                "collective+other": 39.4,
+                "ffn": 11765.58,
+                "norm": 433.2,
+                "lm_output": 383.92
+              },
+              "named_kernels": 44,
+              "numeric_names_resolved": true,
+              "kernels": [
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_9_aiv",
+                  "category": "ffn",
+                  "active_us": 11765.58,
+                  "core_task_us": 408192.48,
+                  "tasks": 2560
+                },
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_9_aic",
+                  "category": "ffn",
+                  "active_us": 11691.24,
+                  "core_task_us": 203567.64,
+                  "tasks": 1280
+                },
+                {
+                  "name": "orthrus_m16_row_projection",
+                  "category": "projection",
+                  "active_us": 5073.74,
+                  "core_task_us": 91010.54,
+                  "tasks": 1280
+                },
+                {
+                  "name": "qwen_gdn_qz_decode_fixpipe",
+                  "category": "projection",
+                  "active_us": 4594.14,
+                  "core_task_us": 71605.36,
+                  "tasks": 1920
+                },
+                {
+                  "name": "tp_sum_short",
+                  "category": "collective",
+                  "active_us": 3659.04,
+                  "core_task_us": 52117.94,
+                  "tasks": 1024
+                },
+                {
+                  "name": "gdn_serial_prefix_resident_qkv_0",
+                  "category": "gdn",
+                  "active_us": 3338.82,
+                  "core_task_us": 82539.78,
+                  "tasks": 3072
+                },
+                {
+                  "name": "qwen_decode_qkv_wide",
+                  "category": "other",
+                  "active_us": 1788.64,
+                  "core_task_us": 32841.0,
+                  "tasks": 320
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_10_aiv",
+                  "category": "projection",
+                  "active_us": 1621.12,
+                  "core_task_us": 53803.66,
+                  "tasks": 128
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_10_aic",
+                  "category": "projection",
+                  "active_us": 1620.7,
+                  "core_task_us": 26897.38,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_decode_attention_out_wide",
+                  "category": "attention",
+                  "active_us": 1606.72,
+                  "core_task_us": 28117.18,
+                  "tasks": 1920
+                },
+                {
+                  "name": "tp_sum_short_0",
+                  "category": "collective",
+                  "active_us": 1579.8,
+                  "core_task_us": 17784.98,
+                  "tasks": 1024
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_4_aiv",
+                  "category": "projection",
+                  "active_us": 1571.8,
+                  "core_task_us": 3120.54,
+                  "tasks": 96
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_4_aic",
+                  "category": "projection",
+                  "active_us": 1543.02,
+                  "core_task_us": 1543.02,
+                  "tasks": 48
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_5_aiv",
+                  "category": "projection",
+                  "active_us": 1538.38,
+                  "core_task_us": 3056.74,
+                  "tasks": 96
+                },
+                {
+                  "name": "qwen_conv_prefix4",
+                  "category": "gdn",
+                  "active_us": 1538.36,
+                  "core_task_us": 31688.36,
+                  "tasks": 2880
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_5_aic",
+                  "category": "projection",
+                  "active_us": 1508.22,
+                  "core_task_us": 1508.22,
+                  "tasks": 48
+                },
+                {
+                  "name": "qwen_decode_attention_out_wide_7",
+                  "category": "attention",
+                  "active_us": 532.68,
+                  "core_task_us": 9307.54,
+                  "tasks": 640
+                },
+                {
+                  "name": "qwen_residual_rms_norm_0",
+                  "category": "norm",
+                  "active_us": 433.2,
+                  "core_task_us": 3500.38,
+                  "tasks": 1008
+                },
+                {
+                  "name": "qwen_delta_gate",
+                  "category": "gdn",
+                  "active_us": 400.24,
+                  "core_task_us": 7311.42,
+                  "tasks": 1152
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_page_scan_aiv",
+                  "category": "attention",
+                  "active_us": 326.22,
+                  "core_task_us": 4621.78,
+                  "tasks": 512
+                },
+                {
+                  "name": "model_fwd_qwen_greedy_local_chunks_0",
+                  "category": "lm_output",
+                  "active_us": 308.46,
+                  "core_task_us": 9341.9,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_delta_qk_norm",
+                  "category": "gdn",
+                  "active_us": 231.58,
+                  "core_task_us": 1607.84,
+                  "tasks": 384
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_page_scan_aic",
+                  "category": "attention",
+                  "active_us": 228.78,
+                  "core_task_us": 1762.3,
+                  "tasks": 256
+                },
+                {
+                  "name": "orthrus_inline_verify_restore",
+                  "category": "other",
+                  "active_us": 206.08,
+                  "core_task_us": 6454.16,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_gdn_parameters_1",
+                  "category": "gdn",
+                  "active_us": 195.32,
+                  "core_task_us": 195.32,
+                  "tasks": 48
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_pack",
+                  "category": "attention",
+                  "active_us": 164.7,
+                  "core_task_us": 1272.04,
+                  "tasks": 256
+                },
+                {
+                  "name": "model_fwd_qwen_q_norm_rope",
+                  "category": "attention",
+                  "active_us": 102.24,
+                  "core_task_us": 989.54,
+                  "tasks": 192
+                },
+                {
+                  "name": "model_fwd_qwen_append_paged_kv",
+                  "category": "attention",
+                  "active_us": 83.22,
+                  "core_task_us": 453.14,
+                  "tasks": 128
+                },
+                {
+                  "name": "model_fwd_qwen_greedy_local_merge",
+                  "category": "lm_output",
+                  "active_us": 70.12,
+                  "core_task_us": 1872.04,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_k_norm_rope",
+                  "category": "attention",
+                  "active_us": 65.92,
+                  "core_task_us": 128.62,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_rms128_0",
+                  "category": "other",
+                  "active_us": 41.84,
+                  "core_task_us": 41.84,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_orthrus_verify_query_groups",
+                  "category": "other",
+                  "active_us": 41.32,
+                  "core_task_us": 41.32,
+                  "tasks": 16
+                },
+                {
+                  "name": "model_fwd_qwen_rms128_7",
+                  "category": "other",
+                  "active_us": 37.64,
+                  "core_task_us": 37.64,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_reduce",
+                  "category": "other",
+                  "active_us": 21.44,
+                  "core_task_us": 21.44,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_publish",
+                  "category": "other",
+                  "active_us": 9.8,
+                  "core_task_us": 9.8,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_qwen_pack_local_decision",
+                  "category": "other",
+                  "active_us": 7.04,
+                  "core_task_us": 177.84,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_embed",
+                  "category": "other",
+                  "active_us": 6.34,
+                  "core_task_us": 71.56,
+                  "tasks": 16
+                },
+                {
+                  "name": "model_fwd_qwen_compact_logit_input",
+                  "category": "lm_output",
+                  "active_us": 5.34,
+                  "core_task_us": 39.74,
+                  "tasks": 16
+                },
+                {
+                  "name": "orthrus_inline_verify_accept",
+                  "category": "other",
+                  "active_us": 2.5,
+                  "core_task_us": 2.5,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_release",
+                  "category": "other",
+                  "active_us": 2.28,
+                  "core_task_us": 2.28,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_tp_clear_credits_0",
+                  "category": "collective",
+                  "active_us": 2.1,
+                  "core_task_us": 2.1,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_ready",
+                  "category": "other",
+                  "active_us": 1.88,
+                  "core_task_us": 1.88,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_reuse",
+                  "category": "other",
+                  "active_us": 1.62,
+                  "core_task_us": 1.62,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_wait",
+                  "category": "other",
+                  "active_us": 1.1,
+                  "core_task_us": 1.1,
+                  "tasks": 1
+                }
+              ]
+            },
+            {
+              "trace": "B2-orth8-target-1.json",
+              "sha256": "8a74164b4a8ccc08474af5e58434813ff000074dcecb5a42cdbfcb866295ab96",
+              "program": "model_fwd",
+              "duration_us": 40397.64,
+              "intervals_us": {
+                "idle": 2737.0,
+                "other": 2160.74,
+                "projection": 11147.56,
+                "gdn+projection": 191.68,
+                "other+projection": 12.42,
+                "gdn": 5505.2,
+                "gdn+other": 5.88,
+                "attention": 2814.9,
+                "collective": 3182.58,
+                "ffn": 11788.3,
+                "ffn+other": 12.16,
+                "collective+other": 7.52,
+                "norm": 444.18,
+                "attention+other": 1.02,
+                "lm_output": 386.5
+              },
+              "named_kernels": 44,
+              "numeric_names_resolved": true,
+              "kernels": [
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_9_aiv",
+                  "category": "ffn",
+                  "active_us": 11800.12,
+                  "core_task_us": 409678.58,
+                  "tasks": 2560
+                },
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_9_aic",
+                  "category": "ffn",
+                  "active_us": 11727.84,
+                  "core_task_us": 204307.72,
+                  "tasks": 1280
+                },
+                {
+                  "name": "orthrus_m16_row_projection",
+                  "category": "projection",
+                  "active_us": 5086.46,
+                  "core_task_us": 91134.1,
+                  "tasks": 1280
+                },
+                {
+                  "name": "qwen_gdn_qz_decode_fixpipe",
+                  "category": "projection",
+                  "active_us": 4616.46,
+                  "core_task_us": 71446.66,
+                  "tasks": 1920
+                },
+                {
+                  "name": "gdn_serial_prefix_resident_qkv_0",
+                  "category": "gdn",
+                  "active_us": 3323.38,
+                  "core_task_us": 81912.62,
+                  "tasks": 3072
+                },
+                {
+                  "name": "qwen_decode_qkv_wide",
+                  "category": "other",
+                  "active_us": 1799.4,
+                  "core_task_us": 32992.92,
+                  "tasks": 320
+                },
+                {
+                  "name": "tp_sum_short",
+                  "category": "collective",
+                  "active_us": 1655.94,
+                  "core_task_us": 19799.7,
+                  "tasks": 1024
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_10_aiv",
+                  "category": "projection",
+                  "active_us": 1613.94,
+                  "core_task_us": 53392.04,
+                  "tasks": 128
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_10_aic",
+                  "category": "projection",
+                  "active_us": 1613.54,
+                  "core_task_us": 26690.44,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_decode_attention_out_wide",
+                  "category": "attention",
+                  "active_us": 1594.3,
+                  "core_task_us": 28213.42,
+                  "tasks": 1920
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_4_aiv",
+                  "category": "projection",
+                  "active_us": 1574.06,
+                  "core_task_us": 3125.0,
+                  "tasks": 96
+                },
+                {
+                  "name": "qwen_conv_prefix4",
+                  "category": "gdn",
+                  "active_us": 1549.52,
+                  "core_task_us": 32359.24,
+                  "tasks": 2880
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_4_aic",
+                  "category": "projection",
+                  "active_us": 1546.46,
+                  "core_task_us": 1546.46,
+                  "tasks": 48
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_5_aiv",
+                  "category": "projection",
+                  "active_us": 1539.96,
+                  "core_task_us": 3057.64,
+                  "tasks": 96
+                },
+                {
+                  "name": "tp_sum_short_0",
+                  "category": "collective",
+                  "active_us": 1531.98,
+                  "core_task_us": 16949.92,
+                  "tasks": 1024
+                },
+                {
+                  "name": "model_fwd_qwen_batched_linear_bf16_m16_5_aic",
+                  "category": "projection",
+                  "active_us": 1510.28,
+                  "core_task_us": 1510.28,
+                  "tasks": 48
+                },
+                {
+                  "name": "qwen_decode_attention_out_wide_7",
+                  "category": "attention",
+                  "active_us": 531.18,
+                  "core_task_us": 9464.36,
+                  "tasks": 640
+                },
+                {
+                  "name": "qwen_residual_rms_norm_0",
+                  "category": "norm",
+                  "active_us": 444.18,
+                  "core_task_us": 3657.5,
+                  "tasks": 1008
+                },
+                {
+                  "name": "qwen_delta_gate",
+                  "category": "gdn",
+                  "active_us": 406.02,
+                  "core_task_us": 7499.2,
+                  "tasks": 1152
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_page_scan_aiv",
+                  "category": "attention",
+                  "active_us": 320.24,
+                  "core_task_us": 4631.88,
+                  "tasks": 512
+                },
+                {
+                  "name": "model_fwd_qwen_greedy_local_chunks_0",
+                  "category": "lm_output",
+                  "active_us": 311.58,
+                  "core_task_us": 9305.38,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_delta_qk_norm",
+                  "category": "gdn",
+                  "active_us": 232.16,
+                  "core_task_us": 1631.86,
+                  "tasks": 384
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_page_scan_aic",
+                  "category": "attention",
+                  "active_us": 226.22,
+                  "core_task_us": 1786.96,
+                  "tasks": 256
+                },
+                {
+                  "name": "orthrus_inline_verify_restore",
+                  "category": "other",
+                  "active_us": 210.32,
+                  "core_task_us": 6323.38,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_gdn_parameters_1",
+                  "category": "gdn",
+                  "active_us": 191.68,
+                  "core_task_us": 191.68,
+                  "tasks": 48
+                },
+                {
+                  "name": "model_fwd_qwen_gqa_decode_pack",
+                  "category": "attention",
+                  "active_us": 166.06,
+                  "core_task_us": 1296.56,
+                  "tasks": 256
+                },
+                {
+                  "name": "model_fwd_qwen_q_norm_rope",
+                  "category": "attention",
+                  "active_us": 105.2,
+                  "core_task_us": 1002.96,
+                  "tasks": 192
+                },
+                {
+                  "name": "model_fwd_qwen_append_paged_kv",
+                  "category": "attention",
+                  "active_us": 85.52,
+                  "core_task_us": 460.9,
+                  "tasks": 128
+                },
+                {
+                  "name": "model_fwd_qwen_k_norm_rope",
+                  "category": "attention",
+                  "active_us": 70.04,
+                  "core_task_us": 135.18,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_greedy_local_merge",
+                  "category": "lm_output",
+                  "active_us": 69.2,
+                  "core_task_us": 1854.38,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_rms128_0",
+                  "category": "other",
+                  "active_us": 47.72,
+                  "core_task_us": 47.72,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_orthrus_verify_query_groups",
+                  "category": "other",
+                  "active_us": 45.96,
+                  "core_task_us": 45.96,
+                  "tasks": 16
+                },
+                {
+                  "name": "model_fwd_qwen_rms128_7",
+                  "category": "other",
+                  "active_us": 37.44,
+                  "core_task_us": 37.44,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_reduce",
+                  "category": "other",
+                  "active_us": 22.16,
+                  "core_task_us": 22.16,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_publish",
+                  "category": "other",
+                  "active_us": 10.62,
+                  "core_task_us": 10.62,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_qwen_pack_local_decision",
+                  "category": "other",
+                  "active_us": 7.48,
+                  "core_task_us": 124.16,
+                  "tasks": 32
+                },
+                {
+                  "name": "model_fwd_qwen_embed",
+                  "category": "other",
+                  "active_us": 6.5,
+                  "core_task_us": 71.08,
+                  "tasks": 16
+                },
+                {
+                  "name": "model_fwd_qwen_compact_logit_input",
+                  "category": "lm_output",
+                  "active_us": 5.72,
+                  "core_task_us": 41.94,
+                  "tasks": 16
+                },
+                {
+                  "name": "qwen_verify_wait",
+                  "category": "other",
+                  "active_us": 4.2,
+                  "core_task_us": 4.2,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_inline_verify_accept",
+                  "category": "other",
+                  "active_us": 2.66,
+                  "core_task_us": 2.66,
+                  "tasks": 1
+                },
+                {
+                  "name": "model_fwd_tp_clear_credits_0",
+                  "category": "collective",
+                  "active_us": 2.18,
+                  "core_task_us": 2.18,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_ready",
+                  "category": "other",
+                  "active_us": 2.08,
+                  "core_task_us": 2.08,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_release",
+                  "category": "other",
+                  "active_us": 1.78,
+                  "core_task_us": 1.78,
+                  "tasks": 1
+                },
+                {
+                  "name": "qwen_verify_reuse",
+                  "category": "other",
+                  "active_us": 1.42,
+                  "core_task_us": 1.42,
+                  "tasks": 1
+                }
+              ]
+            }
+          ]
+        },
+        "orth8-draft": {
+          "rows": [
+            8,
+            8
+          ],
+          "main_dispatches": [
+            {
+              "trace": "B2-orth8-draft-1.json",
+              "sha256": "61b2f369d341272a9897840357b72c222ff9ac8850c91d3bf0aadc1fe247641e",
+              "program": "predict",
+              "duration_us": 42245.78,
+              "intervals_us": {
+                "idle": 2732.2,
+                "other": 3121.88,
+                "projection": 14126.98,
+                "collective+projection": 161.06,
+                "other+projection": 70.12,
+                "gdn": 1155.38,
+                "gdn+other": 2.08,
+                "collective": 7942.16,
+                "collective+other": 51.92,
+                "ffn": 12319.56,
+                "attention": 454.24,
+                "gdn+projection": 108.2
+              },
+              "named_kernels": 64,
+              "numeric_names_resolved": true,
+              "kernels": [
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_aiv",
+                  "category": "ffn",
+                  "active_us": 12319.56,
+                  "core_task_us": 449922.66,
+                  "tasks": 8192
+                },
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_aic",
+                  "category": "ffn",
+                  "active_us": 12244.3,
+                  "core_task_us": 224339.52,
+                  "tasks": 4096
+                },
+                {
+                  "name": "orthrus_m16_row_projection_3",
+                  "category": "projection",
+                  "active_us": 5079.78,
+                  "core_task_us": 90709.16,
+                  "tasks": 1280
+                },
+                {
+                  "name": "orthrus_tp_reduce_rows",
+                  "category": "collective",
+                  "active_us": 3660.72,
+                  "core_task_us": 50626.94,
+                  "tasks": 1024
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_aiv",
+                  "category": "projection",
+                  "active_us": 3482.84,
+                  "core_task_us": 83671.64,
+                  "tasks": 3600
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_aic",
+                  "category": "projection",
+                  "active_us": 3465.56,
+                  "core_task_us": 41840.84,
+                  "tasks": 1800
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_0_aiv",
+                  "category": "projection",
+                  "active_us": 2864.24,
+                  "core_task_us": 56412.0,
+                  "tasks": 2160
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_0_aic",
+                  "category": "projection",
+                  "active_us": 2829.84,
+                  "core_task_us": 27994.72,
+                  "tasks": 1080
+                },
+                {
+                  "name": "orthrus_tp2_recurrent",
+                  "category": "collective",
+                  "active_us": 2529.74,
+                  "core_task_us": 77321.1,
+                  "tasks": 2880
+                },
+                {
+                  "name": "orthrus_tp_reduce_rows_0",
+                  "category": "collective",
+                  "active_us": 1637.56,
+                  "core_task_us": 18552.6,
+                  "tasks": 1024
+                },
+                {
+                  "name": "qwen_rms128",
+                  "category": "other",
+                  "active_us": 1447.14,
+                  "core_task_us": 1447.14,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_rms128_0",
+                  "category": "other",
+                  "active_us": 1446.62,
+                  "core_task_us": 1446.62,
+                  "tasks": 64
+                },
+                {
+                  "name": "orthrus_m16_row_projection",
+                  "category": "projection",
+                  "active_us": 1406.08,
+                  "core_task_us": 25129.44,
+                  "tasks": 900
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_1_aiv",
+                  "category": "projection",
+                  "active_us": 1355.86,
+                  "core_task_us": 2685.08,
+                  "tasks": 90
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_1_aic",
+                  "category": "projection",
+                  "active_us": 1322.54,
+                  "core_task_us": 1322.54,
+                  "tasks": 45
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_2_aiv",
+                  "category": "projection",
+                  "active_us": 1294.64,
+                  "core_task_us": 2559.44,
+                  "tasks": 90
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_13_aiv",
+                  "category": "projection",
+                  "active_us": 1276.78,
+                  "core_task_us": 42630.16,
+                  "tasks": 128
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_13_aic",
+                  "category": "projection",
+                  "active_us": 1276.36,
+                  "core_task_us": 21359.52,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_2_aic",
+                  "category": "projection",
+                  "active_us": 1259.84,
+                  "core_task_us": 1259.84,
+                  "tasks": 45
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_7_aiv",
+                  "category": "projection",
+                  "active_us": 1142.84,
+                  "core_task_us": 33809.86,
+                  "tasks": 1440
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_7_aic",
+                  "category": "projection",
+                  "active_us": 1136.86,
+                  "core_task_us": 16867.04,
+                  "tasks": 720
+                },
+                {
+                  "name": "orthrus_gdn_conv_qk_norm",
+                  "category": "gdn",
+                  "active_us": 812.04,
+                  "core_task_us": 15460.6,
+                  "tasks": 2700
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_8_aiv",
+                  "category": "projection",
+                  "active_us": 532.24,
+                  "core_task_us": 3098.58,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_8_aic",
+                  "category": "projection",
+                  "active_us": 521.74,
+                  "core_task_us": 1528.04,
+                  "tasks": 60
+                },
+                {
+                  "name": "orthrus_m16_row_projection_1",
+                  "category": "projection",
+                  "active_us": 461.82,
+                  "core_task_us": 8350.74,
+                  "tasks": 300
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_9_aiv",
+                  "category": "projection",
+                  "active_us": 416.62,
+                  "core_task_us": 3171.44,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_9_aic",
+                  "category": "projection",
+                  "active_us": 405.9,
+                  "core_task_us": 1562.58,
+                  "tasks": 60
+                },
+                {
+                  "name": "qwen_delta_gate",
+                  "category": "gdn",
+                  "active_us": 372.6,
+                  "core_task_us": 6570.26,
+                  "tasks": 1080
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_aiv",
+                  "category": "attention",
+                  "active_us": 292.88,
+                  "core_task_us": 6933.26,
+                  "tasks": 720
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_aic",
+                  "category": "attention",
+                  "active_us": 280.72,
+                  "core_task_us": 3254.1,
+                  "tasks": 360
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_3_aiv",
+                  "category": "projection",
+                  "active_us": 247.04,
+                  "core_task_us": 5649.24,
+                  "tasks": 240
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_3_aic",
+                  "category": "projection",
+                  "active_us": 245.8,
+                  "core_task_us": 2822.32,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_4_aiv",
+                  "category": "projection",
+                  "active_us": 183.12,
+                  "core_task_us": 3547.12,
+                  "tasks": 144
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_4_aic",
+                  "category": "projection",
+                  "active_us": 181.66,
+                  "core_task_us": 1762.12,
+                  "tasks": 72
+                },
+                {
+                  "name": "orthrus_prepare_heads_padded",
+                  "category": "other",
+                  "active_us": 167.32,
+                  "core_task_us": 1892.5,
+                  "tasks": 210
+                },
+                {
+                  "name": "orthrus_tp2_recurrent_0",
+                  "category": "collective",
+                  "active_us": 166.06,
+                  "core_task_us": 5131.28,
+                  "tasks": 192
+                },
+                {
+                  "name": "orthrus_tp2_gdn_parameters",
+                  "category": "collective",
+                  "active_us": 150.82,
+                  "core_task_us": 150.82,
+                  "tasks": 45
+                },
+                {
+                  "name": "orthrus_store_attention_block",
+                  "category": "attention",
+                  "active_us": 127.5,
+                  "core_task_us": 2027.18,
+                  "tasks": 720
+                },
+                {
+                  "name": "orthrus_m16_row_projection_0",
+                  "category": "projection",
+                  "active_us": 92.04,
+                  "core_task_us": 1678.08,
+                  "tasks": 60
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_5_aiv",
+                  "category": "projection",
+                  "active_us": 78.76,
+                  "core_task_us": 154.88,
+                  "tasks": 6
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_10_aiv",
+                  "category": "projection",
+                  "active_us": 77.32,
+                  "core_task_us": 2346.28,
+                  "tasks": 96
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_10_aic",
+                  "category": "projection",
+                  "active_us": 76.88,
+                  "core_task_us": 1169.52,
+                  "tasks": 48
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_5_aic",
+                  "category": "projection",
+                  "active_us": 75.7,
+                  "core_task_us": 75.7,
+                  "tasks": 3
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_6_aiv",
+                  "category": "projection",
+                  "active_us": 73.52,
+                  "core_task_us": 145.28,
+                  "tasks": 6
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_6_aic",
+                  "category": "projection",
+                  "active_us": 71.4,
+                  "core_task_us": 71.4,
+                  "tasks": 3
+                },
+                {
+                  "name": "orthrus_expand_paired_rows",
+                  "category": "other",
+                  "active_us": 71.06,
+                  "core_task_us": 468.04,
+                  "tasks": 64
+                },
+                {
+                  "name": "orthrus_gdn_conv_qk_norm_0",
+                  "category": "gdn",
+                  "active_us": 58.62,
+                  "core_task_us": 1677.94,
+                  "tasks": 180
+                },
+                {
+                  "name": "orthrus_l1_zero_source",
+                  "category": "other",
+                  "active_us": 55.88,
+                  "core_task_us": 55.88,
+                  "tasks": 30
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_11_aiv",
+                  "category": "projection",
+                  "active_us": 52.48,
+                  "core_task_us": 225.46,
+                  "tasks": 8
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_11_aic",
+                  "category": "projection",
+                  "active_us": 52.18,
+                  "core_task_us": 112.68,
+                  "tasks": 4
+                },
+                {
+                  "name": "qwen_rms128_1",
+                  "category": "other",
+                  "active_us": 34.22,
+                  "core_task_us": 34.22,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_m16_row_projection_2",
+                  "category": "projection",
+                  "active_us": 31.78,
+                  "core_task_us": 578.84,
+                  "tasks": 20
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_12_aiv",
+                  "category": "projection",
+                  "active_us": 28.42,
+                  "core_task_us": 217.3,
+                  "tasks": 8
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_12_aic",
+                  "category": "projection",
+                  "active_us": 27.96,
+                  "core_task_us": 107.28,
+                  "tasks": 4
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_5_aiv",
+                  "category": "attention",
+                  "active_us": 25.62,
+                  "core_task_us": 358.42,
+                  "tasks": 48
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_5_aic",
+                  "category": "attention",
+                  "active_us": 24.78,
+                  "core_task_us": 171.16,
+                  "tasks": 24
+                },
+                {
+                  "name": "qwen_delta_gate_0",
+                  "category": "gdn",
+                  "active_us": 22.4,
+                  "core_task_us": 392.16,
+                  "tasks": 72
+                },
+                {
+                  "name": "orthrus_prepare_heads_padded_0",
+                  "category": "other",
+                  "active_us": 10.32,
+                  "core_task_us": 98.86,
+                  "tasks": 14
+                },
+                {
+                  "name": "orthrus_tp2_gdn_parameters_0",
+                  "category": "collective",
+                  "active_us": 10.24,
+                  "core_task_us": 10.24,
+                  "tasks": 3
+                },
+                {
+                  "name": "orthrus_pack_paired_rows",
+                  "category": "other",
+                  "active_us": 9.6,
+                  "core_task_us": 138.04,
+                  "tasks": 20
+                },
+                {
+                  "name": "orthrus_store_attention_block_0",
+                  "category": "attention",
+                  "active_us": 8.42,
+                  "core_task_us": 143.46,
+                  "tasks": 48
+                },
+                {
+                  "name": "orthrus_l1_zero_source_5",
+                  "category": "other",
+                  "active_us": 3.84,
+                  "core_task_us": 3.84,
+                  "tasks": 2
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_0",
+                  "category": "other",
+                  "active_us": 3.3,
+                  "core_task_us": 6.02,
+                  "tasks": 2
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_1",
+                  "category": "other",
+                  "active_us": 2.68,
+                  "core_task_us": 5.02,
+                  "tasks": 2
+                }
+              ]
+            },
+            {
+              "trace": "B2-orth8-draft-4.json",
+              "sha256": "1ce23b2c9d4a9c26c54593e0b7758ae7329aac95a5578c89a416933675c2e902",
+              "program": "predict",
+              "duration_us": 40193.66,
+              "intervals_us": {
+                "idle": 2710.68,
+                "other": 3148.18,
+                "projection": 14049.2,
+                "collective+projection": 162.52,
+                "gdn": 1086.76,
+                "collective": 5943.76,
+                "collective+other": 5.98,
+                "ffn": 12360.24,
+                "ffn+other": 17.52,
+                "other+projection": 102.1,
+                "gdn+other": 5.46,
+                "attention": 443.32,
+                "attention+other": 2.1,
+                "gdn+projection": 155.84
+              },
+              "named_kernels": 64,
+              "numeric_names_resolved": true,
+              "kernels": [
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_aiv",
+                  "category": "ffn",
+                  "active_us": 12377.48,
+                  "core_task_us": 451844.34,
+                  "tasks": 8192
+                },
+                {
+                  "name": "qwen_ffn_gate_up_nz_m16_aic",
+                  "category": "ffn",
+                  "active_us": 12303.86,
+                  "core_task_us": 225324.42,
+                  "tasks": 4096
+                },
+                {
+                  "name": "orthrus_m16_row_projection_3",
+                  "category": "projection",
+                  "active_us": 5065.7,
+                  "core_task_us": 90884.58,
+                  "tasks": 1280
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_aiv",
+                  "category": "projection",
+                  "active_us": 3343.42,
+                  "core_task_us": 83372.92,
+                  "tasks": 3600
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_aic",
+                  "category": "projection",
+                  "active_us": 3327.72,
+                  "core_task_us": 41694.54,
+                  "tasks": 1800
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_0_aiv",
+                  "category": "projection",
+                  "active_us": 2746.68,
+                  "core_task_us": 57506.44,
+                  "tasks": 2160
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_0_aic",
+                  "category": "projection",
+                  "active_us": 2714.66,
+                  "core_task_us": 28542.28,
+                  "tasks": 1080
+                },
+                {
+                  "name": "orthrus_tp2_recurrent",
+                  "category": "collective",
+                  "active_us": 2565.78,
+                  "core_task_us": 78587.14,
+                  "tasks": 2880
+                },
+                {
+                  "name": "orthrus_tp_reduce_rows",
+                  "category": "collective",
+                  "active_us": 1624.94,
+                  "core_task_us": 17949.3,
+                  "tasks": 1024
+                },
+                {
+                  "name": "orthrus_tp_reduce_rows_0",
+                  "category": "collective",
+                  "active_us": 1592.1,
+                  "core_task_us": 17514.46,
+                  "tasks": 1024
+                },
+                {
+                  "name": "qwen_rms128",
+                  "category": "other",
+                  "active_us": 1462.22,
+                  "core_task_us": 1462.22,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_rms128_0",
+                  "category": "other",
+                  "active_us": 1450.3,
+                  "core_task_us": 1450.3,
+                  "tasks": 64
+                },
+                {
+                  "name": "orthrus_m16_row_projection",
+                  "category": "projection",
+                  "active_us": 1398.54,
+                  "core_task_us": 24995.52,
+                  "tasks": 900
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_1_aiv",
+                  "category": "projection",
+                  "active_us": 1378.5,
+                  "core_task_us": 2724.96,
+                  "tasks": 90
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_2_aiv",
+                  "category": "projection",
+                  "active_us": 1363.48,
+                  "core_task_us": 2693.6,
+                  "tasks": 90
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_1_aic",
+                  "category": "projection",
+                  "active_us": 1340.98,
+                  "core_task_us": 1340.98,
+                  "tasks": 45
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_2_aic",
+                  "category": "projection",
+                  "active_us": 1325.88,
+                  "core_task_us": 1325.88,
+                  "tasks": 45
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_13_aiv",
+                  "category": "projection",
+                  "active_us": 1264.38,
+                  "core_task_us": 41406.62,
+                  "tasks": 128
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_13_aic",
+                  "category": "projection",
+                  "active_us": 1263.96,
+                  "core_task_us": 20814.02,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_7_aiv",
+                  "category": "projection",
+                  "active_us": 1144.62,
+                  "core_task_us": 33936.48,
+                  "tasks": 1440
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_7_aic",
+                  "category": "projection",
+                  "active_us": 1138.44,
+                  "core_task_us": 16923.32,
+                  "tasks": 720
+                },
+                {
+                  "name": "orthrus_gdn_conv_qk_norm",
+                  "category": "gdn",
+                  "active_us": 799.9,
+                  "core_task_us": 17045.14,
+                  "tasks": 2700
+                },
+                {
+                  "name": "orthrus_m16_row_projection_1",
+                  "category": "projection",
+                  "active_us": 466.38,
+                  "core_task_us": 8398.82,
+                  "tasks": 300
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_8_aiv",
+                  "category": "projection",
+                  "active_us": 452.46,
+                  "core_task_us": 3125.8,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_8_aic",
+                  "category": "projection",
+                  "active_us": 444.02,
+                  "core_task_us": 1544.4,
+                  "tasks": 60
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_9_aiv",
+                  "category": "projection",
+                  "active_us": 423.72,
+                  "core_task_us": 3213.86,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_9_aic",
+                  "category": "projection",
+                  "active_us": 413.52,
+                  "core_task_us": 1586.66,
+                  "tasks": 60
+                },
+                {
+                  "name": "qwen_delta_gate",
+                  "category": "gdn",
+                  "active_us": 364.38,
+                  "core_task_us": 6488.42,
+                  "tasks": 1080
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_aiv",
+                  "category": "attention",
+                  "active_us": 278.4,
+                  "core_task_us": 6564.46,
+                  "tasks": 720
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_aic",
+                  "category": "attention",
+                  "active_us": 266.86,
+                  "core_task_us": 3069.36,
+                  "tasks": 360
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_3_aiv",
+                  "category": "projection",
+                  "active_us": 204.16,
+                  "core_task_us": 5575.9,
+                  "tasks": 240
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_3_aic",
+                  "category": "projection",
+                  "active_us": 203.24,
+                  "core_task_us": 2792.02,
+                  "tasks": 120
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_4_aiv",
+                  "category": "projection",
+                  "active_us": 168.0,
+                  "core_task_us": 3776.6,
+                  "tasks": 144
+                },
+                {
+                  "name": "orthrus_tp2_recurrent_0",
+                  "category": "collective",
+                  "active_us": 166.92,
+                  "core_task_us": 5163.14,
+                  "tasks": 192
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_4_aic",
+                  "category": "projection",
+                  "active_us": 165.24,
+                  "core_task_us": 1870.12,
+                  "tasks": 72
+                },
+                {
+                  "name": "orthrus_prepare_heads_padded",
+                  "category": "other",
+                  "active_us": 164.8,
+                  "core_task_us": 1995.2,
+                  "tasks": 210
+                },
+                {
+                  "name": "orthrus_tp2_gdn_parameters",
+                  "category": "collective",
+                  "active_us": 151.52,
+                  "core_task_us": 151.52,
+                  "tasks": 45
+                },
+                {
+                  "name": "orthrus_store_attention_block",
+                  "category": "attention",
+                  "active_us": 142.38,
+                  "core_task_us": 2254.36,
+                  "tasks": 720
+                },
+                {
+                  "name": "orthrus_m16_row_projection_0",
+                  "category": "projection",
+                  "active_us": 93.28,
+                  "core_task_us": 1659.18,
+                  "tasks": 60
+                },
+                {
+                  "name": "orthrus_expand_paired_rows",
+                  "category": "other",
+                  "active_us": 88.28,
+                  "core_task_us": 638.74,
+                  "tasks": 64
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_5_aiv",
+                  "category": "projection",
+                  "active_us": 83.24,
+                  "core_task_us": 165.08,
+                  "tasks": 6
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_6_aiv",
+                  "category": "projection",
+                  "active_us": 81.68,
+                  "core_task_us": 161.46,
+                  "tasks": 6
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_5_aic",
+                  "category": "projection",
+                  "active_us": 81.58,
+                  "core_task_us": 81.58,
+                  "tasks": 3
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_6_aic",
+                  "category": "projection",
+                  "active_us": 79.36,
+                  "core_task_us": 79.36,
+                  "tasks": 3
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_10_aiv",
+                  "category": "projection",
+                  "active_us": 76.3,
+                  "core_task_us": 2305.06,
+                  "tasks": 96
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_10_aic",
+                  "category": "projection",
+                  "active_us": 75.88,
+                  "core_task_us": 1149.5,
+                  "tasks": 48
+                },
+                {
+                  "name": "orthrus_l1_zero_source",
+                  "category": "other",
+                  "active_us": 61.78,
+                  "core_task_us": 72.9,
+                  "tasks": 30
+                },
+                {
+                  "name": "orthrus_gdn_conv_qk_norm_0",
+                  "category": "gdn",
+                  "active_us": 59.02,
+                  "core_task_us": 1474.14,
+                  "tasks": 180
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_11_aiv",
+                  "category": "projection",
+                  "active_us": 51.22,
+                  "core_task_us": 214.9,
+                  "tasks": 8
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_11_aic",
+                  "category": "projection",
+                  "active_us": 50.66,
+                  "core_task_us": 107.0,
+                  "tasks": 4
+                },
+                {
+                  "name": "qwen_rms128_1",
+                  "category": "other",
+                  "active_us": 34.48,
+                  "core_task_us": 34.48,
+                  "tasks": 1
+                },
+                {
+                  "name": "orthrus_m16_row_projection_2",
+                  "category": "projection",
+                  "active_us": 31.58,
+                  "core_task_us": 587.06,
+                  "tasks": 20
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_12_aiv",
+                  "category": "projection",
+                  "active_us": 28.2,
+                  "core_task_us": 212.28,
+                  "tasks": 8
+                },
+                {
+                  "name": "qwen_batched_linear_bf16_m16_12_aic",
+                  "category": "projection",
+                  "active_us": 27.76,
+                  "core_task_us": 105.04,
+                  "tasks": 4
+                },
+                {
+                  "name": "qwen_delta_gate_0",
+                  "category": "gdn",
+                  "active_us": 24.76,
+                  "core_task_us": 447.44,
+                  "tasks": 72
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_5_aiv",
+                  "category": "attention",
+                  "active_us": 16.36,
+                  "core_task_us": 402.8,
+                  "tasks": 48
+                },
+                {
+                  "name": "orthrus_direct_paged_attention_5_aic",
+                  "category": "attention",
+                  "active_us": 15.54,
+                  "core_task_us": 192.68,
+                  "tasks": 24
+                },
+                {
+                  "name": "orthrus_prepare_heads_padded_0",
+                  "category": "other",
+                  "active_us": 11.58,
+                  "core_task_us": 150.22,
+                  "tasks": 14
+                },
+                {
+                  "name": "orthrus_tp2_gdn_parameters_0",
+                  "category": "collective",
+                  "active_us": 11.0,
+                  "core_task_us": 11.0,
+                  "tasks": 3
+                },
+                {
+                  "name": "orthrus_pack_paired_rows",
+                  "category": "other",
+                  "active_us": 9.62,
+                  "core_task_us": 146.18,
+                  "tasks": 20
+                },
+                {
+                  "name": "orthrus_store_attention_block_0",
+                  "category": "attention",
+                  "active_us": 9.0,
+                  "core_task_us": 148.48,
+                  "tasks": 48
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_0",
+                  "category": "other",
+                  "active_us": 4.22,
+                  "core_task_us": 8.2,
+                  "tasks": 2
+                },
+                {
+                  "name": "orthrus_l1_zero_source_5",
+                  "category": "other",
+                  "active_us": 3.92,
+                  "core_task_us": 3.92,
+                  "tasks": 2
+                },
+                {
+                  "name": "orthrus_pack_paired_rows_1",
+                  "category": "other",
+                  "active_us": 3.2,
+                  "core_task_us": 6.04,
+                  "tasks": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

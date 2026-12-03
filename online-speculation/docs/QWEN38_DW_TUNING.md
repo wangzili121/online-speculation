@@ -854,3 +854,16 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 两路的最终 greedy token、接受统计、84 行抽查的全词表 draft logits 和混合采样 RNG 一致。合批与单请求共用 16 行投影形状，两个物理八行输入进入这条融合。单请求控制组的吞吐波动为 −0.07 至 +0.04 tok/s。 [同进程数据](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-attention-rope-serving-tp2.json)
 
 发布版 `95c5e4c` 在构图时为双请求固定 K8 选择融合。21 项 CPU 回归通过。61 卡 2/4 的发布图与对照图的 greedy 输出、接受统计及 84 行全词表 draft logits 一致，固定种子的混合采样重跑也一致。独立编译覆盖 K8／1024 和 K32／8192 的 draft 与回滚图，吞吐对比仍以上述同进程数据为准。 [发布验证](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-attention-rope-release-tp2.json) · [部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/95c5e4c)
+
+### 发布图中各段的设备时间
+
+61 卡 2/4、同一 51-token 前缀、512 上下文、固定全层 head、K8 七候选。单／双请求各取一次完整设备窗口，双请求 verifier 两条都处理八行。采集前后生成与无 profiler 运行和 AR 一致。下表为 rank 0 的设备区间，区间内的 Cube/AIV 重叠去重。归约活跃时段包含跨 rank 等待，采样时 rank 0 的该时段高于 rank 1。 [两 rank 与各核的区间](validation/pypto-qwen38/tp2-round6-20261201/fixed-95c5e4c-device-attribution.json) · [采集校验](validation/pypto-qwen38/tp2-round6-20261201/fixed-95c5e4c-profile-check.json)
+
+| 请求和阶段 | 完整设备窗口 ms | FFN gate/up 独占 ms | TP 归约独占 ms |
+| --- | ---: | ---: | ---: |
+| 单请求起草 | 40.53 | 12.28 | 8.65 |
+| 单请求验证 | 40.73 | 11.66 | 5.66 |
+| 双请求起草 | 42.25 | 12.32 | 7.94 |
+| 双请求验证 | 42.34 | 11.77 | 5.20 |
+
+111 卡 7 的两个算子对照使用设备驻留输入。48 次真实 BF16 权重投影以原生 M16/N5120、K8704 或 K3072 运行，分别给 1／4／6／8 个有效行做掩码加载与写回。有效 FP32 输出逐位一致。K8704 在八行由 4.188 降至 4.145 ms，K3072 为 1.961→1.964 ms，端到端暂不采用。M8 原型被当前编译器的 Acc 与 Fixpipe 校验拒绝。128 次 RMSNorm 使用真实 gamma 和 `[16,5120]` 输入，10,485,760 个 BF16 元素逐位一致，逐行并行由 0.773 增至 1.071 ms，保留当前整 tile 调度。 [FFN Down](validation/pypto-qwen38/tp2-round6-20261201/fixed-draft-active-projection-8704-a2.json) · [GDN 输出投影](validation/pypto-qwen38/tp2-round6-20261201/fixed-draft-active-projection-3072-a2.json) · [RMSNorm](validation/pypto-qwen38/tp2-round6-20261201/fixed-draft-parallel-rms-a2.json)
