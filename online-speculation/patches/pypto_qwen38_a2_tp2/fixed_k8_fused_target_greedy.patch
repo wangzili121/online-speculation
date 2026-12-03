@@ -1,0 +1,162 @@
+From 08eb3bbb51017302721fe09cd16ed02b5ae43f6a Mon Sep 17 00:00:00 2001
+From: wangzili <wangzili14@huawei.com>
+Date: Thu, 3 Dec 2026 23:37:42 +0800
+Subject: [PATCH] Fuse fixed K8 verification projection and greedy selection
+
+---
+ pypto-serving-qwen3.8-27B/docs/orthrus.md     |  3 +++
+ pypto-serving-qwen3.8-27B/serving/model.py    | 23 ++++++++++++++-----
+ .../serving/orthrus/kernels/draft.py          |  2 +-
+ .../serving/orthrus/kernels/greedy.py         |  7 +++++-
+ pypto-serving-qwen3.8-27B/serving/runtime.py  |  6 +++--
+ 5 files changed, 31 insertions(+), 10 deletions(-)
+
+diff --git a/pypto-serving-qwen3.8-27B/docs/orthrus.md b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+index 61a69e6..3f5a981 100644
+--- a/pypto-serving-qwen3.8-27B/docs/orthrus.md
++++ b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+@@ -37,6 +37,9 @@ Each request's rows use two groups in the same paged attention kernel.
+ The M16 verifier uses the native decode projection schedule, per-row TP
+ synchronization, and a fused attention residual and RMS normalization for
+ both four- and eight-row verification layouts.
++For fixed K8 with one or two greedy requests, the M16 verifier fuses
++the vocabulary projection and rank-local top-1 selection. The logits
++retain the original BF16 rounding.
+ Sampled requests use four-row logical chunks and preserve the sampling
+ order. With fixed heads and eight-row verification, a final group of four
+ known candidates can include the bonus input in the same call. The sampler
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 2fef57c..2270e68 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -6,6 +6,7 @@ No runtime imports of reference repositories or host tensor implementations.
+ import pypto.language as pl
+ import pypto.language.distributed as pld
+ 
++from .orthrus.kernels.greedy import project_greedy_m16
+ from .orthrus.kernels.projection import orthrus_m16_partial_down, orthrus_m16_row_projection
+ 
+ HIDDEN = 5120
+@@ -4215,7 +4216,7 @@ def model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[248320,
+               decision_valid: pl.Tensor[[L], pl.INT32],
+               decision_out: pl.Out[pl.Tensor[[L, 16], pl.FP32]],
+               verify_mode: pl.Scalar[pl.INT32],
+-              qkv_mode: pl.Scalar[pl.INT32],
++              qkv_mode: pl.Scalar[pl.INT32], fuse_target_top1: pl.Scalar[pl.INT32],
+               verify_data: pld.DistributedTensor[[DECISION_ROWS, 8], pl.FP32],
+               projection_window: pld.DistributedTensor[[PROJECTION_WINDOW_ROWS, 5120], pl.BF16],
+               verify_signal: pld.DistributedTensor[[2, 1], pl.INT32],
+@@ -4686,7 +4687,16 @@ def model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[248320,
+         else:
+             rms_norm(hidden_out, final_gamma, hidden_out, 128)
+         zero_tail(hidden_out, counts, row_offsets)
+-        target_lm_head(hidden_out, counts, row_offsets, lm_head, logits_out, full_decode_qz, snapshot_mode)
++        if fuse_target_top1 != 0:
++            verifier_hidden = pl.create_tensor([16, HIDDEN], dtype=pl.BF16)
++            if snapshot_mode == 2:
++                compact_hidden(hidden_out, counts, row_offsets, verifier_hidden, 8)
++            else:
++                compact_hidden(hidden_out, counts, row_offsets, verifier_hidden, 4)
++            project_greedy_m16(verifier_hidden, lm_head, logits_out, decision_valid, decision_out,
++                               rank, clear_inactive_tail=True)
++        else:
++            target_lm_head(hidden_out, counts, row_offsets, lm_head, logits_out, full_decode_qz, snapshot_mode)
+         if scatter_small_mixed_tp == 1:
+             with pl.at(level=pl.Level.CORE_GROUP, name_hint='tp_gather_reset', allow_early_resolve=False):
+                 pld.system.wait(comm_signals, offsets=[1 - rank, 0], expected=64 * 2 * 4, cmp=pld.WaitCmp.Ge)
+@@ -4694,8 +4704,9 @@ def model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[248320,
+                                   op=pld.NotifyOp.AtomicAdd)
+         elif standard_tp == 1:
+             tp_finish(comm_signals, rank, 64 * tp_epochs_per_layer)
+-    with pl.scope():
+-        packed_greedy_inline(logits_out, decision_valid, decision_out, rank, 1, full_decode_qz)
++    if fuse_target_top1 == 0:
++        with pl.scope():
++            packed_greedy_inline(logits_out, decision_valid, decision_out, rank, 1, full_decode_qz)
+     if verify_mode != 0:
+         merged_rows = pl.cast(DECISION_ROWS, pl.INDEX)
+         if verify_mode == 3:
+@@ -5675,7 +5686,7 @@ def draft_after_verify(
+ 
+ 
+ @pl.jit.host
+-def model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2, 248320, 5120], pl.BF16], final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], lm_head: pl.Tensor[[2, 124160, 5120], pl.BF16], input_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], post_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[2, 64, 17408, 5120], pl.BF16], mlp_down: pl.Tensor[[2, 327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[2, 245760, 5120], pl.BF16], delta_z: pl.Tensor[[2, 147456, 5120], pl.BF16], delta_out: pl.Tensor[[2, 245760, 3072], pl.BF16], delta_a: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_b: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_conv: pl.Tensor[[2, 192, 5120], pl.BF16], delta_a_log: pl.Tensor[[2, 48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[2, 48, 32], pl.BF16], delta_norm: pl.Tensor[[2, 48, 128], pl.BF16], full_qkv: pl.Tensor[[2, 114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_k_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_out: pl.Tensor[[2, 81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[2, 5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_q: pl.Tensor[[2, 6144, 5120], pl.BF16], mtp_k: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_v: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_out: pl.Tensor[[2, 5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[2, 5120, 8704], pl.BF16], counts: pl.Tensor[[2, B], pl.INT32], row_offsets: pl.Tensor[[2, B], pl.INT32], row_sequences: pl.Tensor[[2, R], pl.INT32], positions: pl.Tensor[[2, B], pl.INT32], slot_ids: pl.Tensor[[2, B], pl.INT32], cos: pl.Tensor[[2, R, 64], pl.BF16], sin: pl.Tensor[[2, R, 64], pl.BF16], block_tables: pl.Tensor[[2, 32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[2, R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[2, L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], max_count: pl.Scalar[pl.INT32], decision_valid: pl.Tensor[[2, L], pl.INT32], decision_out: pl.Out[pl.Tensor[[2, L, 16], pl.FP32]], fused_mode: pl.Scalar[pl.INT32], cos_step1: pl.Tensor[[2, R, 64], pl.BF16], sin_step1: pl.Tensor[[2, R, 64], pl.BF16], cos_step2: pl.Tensor[[2, R, 64], pl.BF16], sin_step2: pl.Tensor[[2, R, 64], pl.BF16], cos_step3: pl.Tensor[[2, R, 64], pl.BF16], sin_step3: pl.Tensor[[2, R, 64], pl.BF16], accepted_counts: pl.Out[pl.Tensor[[2, B], pl.INT32]], accepted_tokens: pl.Out[pl.Tensor[[2, B, 4], pl.INT32]], proposal_tokens_out: pl.Out[pl.Tensor[[2, B, 3], pl.INT32]], proposal_scores_out: pl.Out[pl.Tensor[[2, B, 3], pl.FP32]], tails: pl.InOut[pl.Tensor[[2, 32, 5120], pl.BF16]], qkv_mode: pl.Scalar[pl.INT32]):
++def model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2, 248320, 5120], pl.BF16], final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], lm_head: pl.Tensor[[2, 124160, 5120], pl.BF16], input_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], post_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[2, 64, 17408, 5120], pl.BF16], mlp_down: pl.Tensor[[2, 327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[2, 245760, 5120], pl.BF16], delta_z: pl.Tensor[[2, 147456, 5120], pl.BF16], delta_out: pl.Tensor[[2, 245760, 3072], pl.BF16], delta_a: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_b: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_conv: pl.Tensor[[2, 192, 5120], pl.BF16], delta_a_log: pl.Tensor[[2, 48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[2, 48, 32], pl.BF16], delta_norm: pl.Tensor[[2, 48, 128], pl.BF16], full_qkv: pl.Tensor[[2, 114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_k_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_out: pl.Tensor[[2, 81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[2, 5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_q: pl.Tensor[[2, 6144, 5120], pl.BF16], mtp_k: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_v: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_out: pl.Tensor[[2, 5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[2, 5120, 8704], pl.BF16], counts: pl.Tensor[[2, B], pl.INT32], row_offsets: pl.Tensor[[2, B], pl.INT32], row_sequences: pl.Tensor[[2, R], pl.INT32], positions: pl.Tensor[[2, B], pl.INT32], slot_ids: pl.Tensor[[2, B], pl.INT32], cos: pl.Tensor[[2, R, 64], pl.BF16], sin: pl.Tensor[[2, R, 64], pl.BF16], block_tables: pl.Tensor[[2, 32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[2, R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[2, L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], max_count: pl.Scalar[pl.INT32], decision_valid: pl.Tensor[[2, L], pl.INT32], decision_out: pl.Out[pl.Tensor[[2, L, 16], pl.FP32]], fused_mode: pl.Scalar[pl.INT32], cos_step1: pl.Tensor[[2, R, 64], pl.BF16], sin_step1: pl.Tensor[[2, R, 64], pl.BF16], cos_step2: pl.Tensor[[2, R, 64], pl.BF16], sin_step2: pl.Tensor[[2, R, 64], pl.BF16], cos_step3: pl.Tensor[[2, R, 64], pl.BF16], sin_step3: pl.Tensor[[2, R, 64], pl.BF16], accepted_counts: pl.Out[pl.Tensor[[2, B], pl.INT32]], accepted_tokens: pl.Out[pl.Tensor[[2, B, 4], pl.INT32]], proposal_tokens_out: pl.Out[pl.Tensor[[2, B, 3], pl.INT32]], proposal_scores_out: pl.Out[pl.Tensor[[2, B, 3], pl.FP32]], tails: pl.InOut[pl.Tensor[[2, 32, 5120], pl.BF16]], qkv_mode: pl.Scalar[pl.INT32], fuse_target_top1: pl.Scalar[pl.INT32]):
+     # Target and verification execute sequentially, while the inlined MTP3
+     # drafter reuses the target data window after its final epoch. Keep a
+     # separate verification signal/data pair because verification uses a
+@@ -5694,7 +5705,7 @@ def model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2,
+         projection_window = pld.window(projection_window_buffer, [PROJECTION_WINDOW_ROWS, 5120], dtype=pl.BF16)
+         verify_signal = pld.window(verify_signal_buffer, [2, 1], dtype=pl.INT32)
+         short_signal = pld.window(short_signal_buffer, [2, 512], dtype=pl.INT32)
+-        model_fwd(input_ids[rank], embedding[rank], final_gamma[rank], lm_head[rank], input_gamma[rank], post_gamma[rank], mlp_gate_up[rank], mlp_down[rank], delta_qkv[rank], delta_z[rank], delta_out[rank], delta_a[rank], delta_b[rank], delta_conv[rank], delta_a_log[rank], delta_dt_bias[rank], delta_norm[rank], full_qkv[rank], full_q_gamma[rank], full_k_gamma[rank], full_out[rank], mtp_fc[rank], mtp_embedding_gamma[rank], mtp_hidden_gamma[rank], mtp_final_gamma[rank], mtp_input_gamma[rank], mtp_post_gamma[rank], mtp_q_gamma[rank], mtp_k_gamma[rank], mtp_q[rank], mtp_k[rank], mtp_v[rank], mtp_out[rank], mtp_mlp_gate[rank], mtp_mlp_up[rank], mtp_mlp_down[rank], counts[rank], row_offsets[rank], row_sequences[rank], positions[rank], slot_ids[rank], cos[rank], sin[rank], block_tables[rank], conv_states[rank], recurrent_states[rank], key_pool[rank], value_pool[rank], conv_snapshots[rank], recurrent_snapshots[rank], hidden_out[rank], logits_out[rank], snapshot_mode, data, signal, rank, max_count, decision_valid[rank], decision_out[rank], fused_mode, qkv_mode, verify_data, projection_window, verify_signal, short_signal,
++        model_fwd(input_ids[rank], embedding[rank], final_gamma[rank], lm_head[rank], input_gamma[rank], post_gamma[rank], mlp_gate_up[rank], mlp_down[rank], delta_qkv[rank], delta_z[rank], delta_out[rank], delta_a[rank], delta_b[rank], delta_conv[rank], delta_a_log[rank], delta_dt_bias[rank], delta_norm[rank], full_qkv[rank], full_q_gamma[rank], full_k_gamma[rank], full_out[rank], mtp_fc[rank], mtp_embedding_gamma[rank], mtp_hidden_gamma[rank], mtp_final_gamma[rank], mtp_input_gamma[rank], mtp_post_gamma[rank], mtp_q_gamma[rank], mtp_k_gamma[rank], mtp_q[rank], mtp_k[rank], mtp_v[rank], mtp_out[rank], mtp_mlp_gate[rank], mtp_mlp_up[rank], mtp_mlp_down[rank], counts[rank], row_offsets[rank], row_sequences[rank], positions[rank], slot_ids[rank], cos[rank], sin[rank], block_tables[rank], conv_states[rank], recurrent_states[rank], key_pool[rank], value_pool[rank], conv_snapshots[rank], recurrent_snapshots[rank], hidden_out[rank], logits_out[rank], snapshot_mode, data, signal, rank, max_count, decision_valid[rank], decision_out[rank], fused_mode, qkv_mode, fuse_target_top1, verify_data, projection_window, verify_signal, short_signal,
+                    global_tokens[rank], accepted_counts[rank], accepted_tokens[rank], device=rank)
+ 
+ 
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+index ca15802..6fed54e 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -467,7 +467,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                 rms_norm(hidden, final_gamma, hidden, 128)
+                 if fuse_draft_top1:
+                     if select_greedy != 0:
+-                        project_greedy_m16(hidden, lm_head, logits_storage, valid, decisions, rank)
++                        project_greedy_m16(hidden, lm_head, logits_storage, valid, decisions, rank, clear_inactive_tail=False)
+                     else:
+                         projection(hidden, lm_head, logits_storage)
+                 else:
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+index f46cf5b..f4a2f93 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+@@ -11,7 +11,7 @@ MISSING = 2 * VOCAB
+ @pl.jit.inline
+ def project_greedy_m16(x: pl.Tensor, weight: pl.Tensor, output: pl.Tensor,
+                        valid: pl.Tensor, decisions: pl.Tensor,
+-                       rank: pl.Scalar[pl.INT32]):
++                       rank: pl.Scalar[pl.INT32], clear_inactive_tail: pl.constexpr):
+     # One rank-local candidate per row and vocabulary panel.
+     best = pl.create_tensor([1024, 16], dtype=pl.FP32)
+     ids = pl.create_tensor([1024, 16], dtype=pl.INT32)
+@@ -88,3 +88,8 @@ def project_greedy_m16(x: pl.Tensor, weight: pl.Tensor, output: pl.Tensor,
+                     pl.write(record, [0, 1], pl.read(best, [token // 128, row]))
+                     pl.write(record, [0, 2], pl.cast(1., pl.FP32))
+         decisions[row:row + 1, :] = record
++        if clear_inactive_tail:
++            unused = pl.full([1, 16], dtype=pl.FP32, value=0.)
++            pl.write(unused, [0, 0], pl.cast(-1., pl.FP32))
++            for tail in pl.range(row + 16, pl.tensor.dim(decisions, 0), 16):
++                decisions[tail:tail + 1, :] = unused
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index c07b3ce..35c7a07 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -341,7 +341,7 @@ class TensorParallelRunner:
+             args += [meta((rows, 64), torch.bfloat16) for _ in range(6)]
+             args += [meta((batch,), torch.int32), meta((batch, 4), torch.int32),
+                      meta((batch, 3), torch.int32), meta((batch, 3), torch.float32),
+-                     meta((32, HIDDEN), torch.bfloat16), 0]
++                     meta((32, HIDDEN), torch.bfloat16), 0, 0]
+         return args
+ 
+     def compile_programs(self):
+@@ -781,11 +781,13 @@ class TensorParallelRunner:
+                 qkv_mode = 3 if snapshot_mode == 1 else 2
+                 if snapshot_mode == 1 and self.settings.orthrus_online_layers == 0:
+                     qkv_mode = 4
++            fuse_target_top1 = inline_restore and rows == ROWS and len(slots) <= 2 and getattr(
++                self, "_orthrus_fuse_target_top1", True)
+             # The unused inputs still have the declared row shape.
+             lookahead_rope = rope_buffers[1:] if steps else [rope_buffers[0]] * 3
+             args += [fused_mode, *(tensor for pair in lookahead_rope for tensor in pair),
+                      accepted_counts, accepted_tokens, proposal_tokens_out, proposal_scores_out,
+-                     self._resident_tails, qkv_mode]
++                     self._resident_tails, qkv_mode, int(fuse_target_top1)]
+         else:
+             packet_rows = 1 + decision_rows + SLOTS
+             packet = self._host_slabs['teacher_return'][:2 * packet_rows * 16].view(2, packet_rows, 16)
+-- 
+2.39.2 (Apple Git-143)
+
