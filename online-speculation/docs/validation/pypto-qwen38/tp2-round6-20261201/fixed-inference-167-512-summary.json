@@ -1,0 +1,46 @@
+{
+  "B1": {
+    "ar": 20.441649089081373,
+    "mtp3": 62.40789948543338,
+    "real": {
+      "tok_s": 24.000186380947397,
+      "accepted_per_round": 1.0980392156862746,
+      "vs_mtp_pct": -61.543031284766634,
+      "ms_per_target_call": 89.6351582464986,
+      "draft_ms_per_target_call": 41.824355050420166,
+      "verify_ms_per_target_call": 46.08487003081232,
+      "gap_ms_per_target_call": 55.16419348179271
+    },
+    "replayed": {
+      "tok_s": 57.70718197856114,
+      "accepted_per_round": 4.478260869565218,
+      "vs_mtp_pct": -7.5322475930622135,
+      "ms_per_target_call": 96.43890414492753,
+      "draft_ms_per_target_call": 42.69604666666667,
+      "verify_ms_per_target_call": 51.098769507246374,
+      "gap_ms_per_target_call": 7.264017036231882
+    }
+  },
+  "B2": {
+    "ar": 39.232317012752276,
+    "mtp3": 101.8841471144521,
+    "real": {
+      "tok_s": 42.907068619511904,
+      "accepted_per_round": 1.1045197740112995,
+      "vs_mtp_pct": -57.88641330892036,
+      "ms_per_target_call": 98.8903241160221,
+      "draft_ms_per_target_call": 45.697291154696124,
+      "verify_ms_per_target_call": 51.19462874033149,
+      "gap_ms_per_target_call": 57.2440617403315
+    },
+    "replayed": {
+      "tok_s": 100.30876407685635,
+      "accepted_per_round": 4.449275362318841,
+      "vs_mtp_pct": -1.5462494236969326,
+      "ms_per_target_call": 106.33833209722224,
+      "draft_ms_per_target_call": 45.4781335,
+      "verify_ms_per_target_call": 58.32985405555556,
+      "gap_ms_per_target_call": 1.6442558472222264
+    }
+  }
+}

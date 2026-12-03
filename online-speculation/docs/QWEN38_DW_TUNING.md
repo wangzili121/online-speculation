@@ -924,3 +924,16 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 批量版的独立选词收益没有转化为稳定吞吐增益。保留逐行路径。
 
 61 卡 5 另测 GDN value 维度切分，48 层、16 物理行、head dim 128，非零 FP32 初始状态。经 12 次驻留交错取中位，value tile 64→32 时单请求八行 2.992→3.455 ms，双请求 8+8 行 4.703→5.638 ms，另外三个混合行数组也同向。BF16 输出、FP32 最终状态和每个快照全部逐位一致。128 列候选的编译器 Vec 预算估算为 350,208 B，超过该目标允许的 188,416 B。64 列继续用于发布。 [原始记录](validation/pypto-qwen38/tp2-round6-20261201/fixed-verifier-gdn-state-tile-a2.json)
+
+### `a323a7a` 的 512 上下文三路对照
+
+167 卡 4/5、BF16、TP2、greedy、512 总上下文，预填上限和批 token 预算均为 128。AR、原生 MTP3、固定 Orthrus K8 七候选共享模型配置和 12 条 GSM8K，每条固定生成 64 token。AR 和 MTP3 独立启动，Orthrus 采用前述 A/B 的发布路径。三路所有生成 token 一致。Orthrus 的回放先运行完整草稿，再替换候选，平均每轮接受单／双 4.478／4.449。 [AR](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-167-512-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-167-512-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round6-20261201/fixed-greedy-selection-serving-tp2.json) · [汇总](validation/pypto-qwen38/tp2-round6-20261201/fixed-inference-167-512-summary.json)
+
+| 路径 | 单请求 tok/s | 双请求 tok/s |
+| --- | ---: | ---: |
+| AR | 20.44 | 39.23 |
+| 原生 MTP3 | 62.41 | 101.88 |
+| Orthrus，外网 head 实际约 1.10 接受 | 24.00 | 42.91 |
+| Orthrus，约 4.5 接受回放 | 57.71 | 100.31 |
+
+约 4.5 接受时，单／双请求分别落后 MTP3 7.53%／1.55%。固定输出及目标调用数，追平需每次目标调用少 7.26／1.64 ms。回放的起草和验证分别为 42.70＋51.10 ms／45.48＋58.33 ms，剩余墙钟摊销 2.64／2.53 ms。61 卡 3/5 的 1024 三路实验在其他作业入场后结束，保留已完成 AR 和已有四行／八行对照。此表采用完整的 167 三路数据。
