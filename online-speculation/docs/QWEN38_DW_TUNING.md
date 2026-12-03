@@ -712,3 +712,15 @@ K8 生产路径已推 fork 8da2359。61 卡 3/5、512 上下文、七候选，�
 单卡 A2 的精确压缩投影把解包和矩阵乘编进同一混合核。以 8 套独立 8,704×5,120 的模型 gate 权重轮转、16 个输入行、N32/K256 tile。每个 bank 的 FP32 输出逐位一致，32 次测量中位 0.904→1.191 ms。空闲 HBM 读约 0.044 GB/s，运算窗口内原版／候选的中位读 98.41／56.86 GB/s，按实际调用率折算约 85.2／65.7 MB/次。减少了约 23% 的实际读字节，但 A2 矢量解包和跨核交接带来更长的投影耗时。此结果针对已试混合核边界，现行模型继续用 BF16 投影。[A2 计时与精度](validation/pypto-qwen38/tp2-round6-20261201/draft-lossless-projection-eight-bank-a2-latency.json) · [硬件计数](validation/pypto-qwen38/tp2-round6-20261201/draft-lossless-projection-eight-bank-a2-hbm.json)
 
 167 卡 0/1 的 last-4 反向将单反馈块梯度预清零从 1,819,787,264 B 移到 11,264 B 的对齐尾部。512、K8 三候选、313-token 输入，预热后单／双的每步预清零中位 2.82→1.15／2.75→1.05 ms。5／11 次真实更新、2／5 次双 rank 发布均通过，token、RNG、非计时训练记录和最终权重一致。单／双端到端 21.13→20.88／21.34→21.73 tok/s。可稳定减少这段启动时间，短流墙钟的符号随并发而变。last-1 同路径单独复验后再决定部署。[在线实测](validation/pypto-qwen38/tp2-round6-20261201/online-last4-gradient-padding-ab.json)
+
+### Latest matched matrix and deployment checks
+
+61 卡 3/5 的 8da2359 完整 TP2 矩阵，512 上下文、12 条 GSM8K 各输出 64，全部路径与同并发 AR 逐 token 相同。候选数相同的 K4/3 为 34.58／63.01 tok/s，真实 head 的最佳 K8/5 为 37.32／64.04，原生 MTP3 为 64.58／108.43。K8/5 的约 4.5 接受回放仍执行完整起草，为 60.66／103.44，较 MTP3 分别慢 6.08%／4.60%。这次全部臂来自同一轮矩阵，替代之前跨服务窗口的预估。三、五、七、十五和三十一候选的原始统计均保留。[完整矩阵](validation/pypto-qwen38/tp2-round6-20261201/tp2-8da2359-matched-widths.json)
+
+61 卡 2/4 补测 100 和 7,999-token 两个提示。128-token 上限下错峰到达时，纯 AR 和 Orthrus 的第二条预填分别为 63 和 74 块，GDN 状态摘要不同，最终 greedy 输出一致。64-token 上限配合 128-token 总预算后，错峰、同时进批、串行以及单条 prefill 隔离四组均得到相同预填分块、末端 GDN 状态和输出。最新 8da2359 候选使用固定预填配置，同一对卡上的前三种调度再通过。8K 采样仍需合并验收。[分块干预](validation/pypto-qwen38/tp2-round6-20261201/8k-heterogeneous-prefill-scheduling.json) · [部署候选](validation/pypto-qwen38/tp2-round6-20261201/8k-fixed-prefill-deployment-candidate.json)
+
+紧凑快照与 K8 生产融合合用，167 卡 2/3 的物理 q8 快照从 9.234 降至 1.154 GiB/rank。固定 head 的实际和受控接受单／双请求逐 token 匹配，抽查 42 行 BF16 draft logits 逐位一致，提前结束、温度 1 和混合采样的 RNG 一致。last-4 在线的三组流也与旧布局逐 token、逐步训练记录和完整教师摘要匹配。四行／八行切换保持发布 7／7／11 次。这里的 8.08 GiB/rank 是分配差值，吞吐按同卡矩阵计算。[固定 head](validation/pypto-qwen38/tp2-round6-20261201/compact-state-k8-8da2359-serving.json) · [在线 last-4](validation/pypto-qwen38/tp2-round6-20261201/compact-state-online-last4-q8.json)
+
+单块反向只预清零对齐尾部在 last-1 也通过同卡实际更新和发布。167 卡 0/1，512、K8 三候选、313-token 输入。单／双的每步清零中位 1.41→0.90／1.35→0.94 ms，5／11 次更新、2／5 次发布，输出、随机数、各步训练值及最终两个 TP rank 的权重均一致。115 项 CPU 包含没有对齐尾部时跳过清零的用例。多块方向仍按原逻辑累加梯度。[last-1 实测](validation/pypto-qwen38/tp2-round6-20261201/online-last1-gradient-padding-ab.json)
+
+8 个真 gate 权重 bank 的压缩混合核进一步扫描 N16／N64。K256 均保持 FP32 逐位。N16 原版／压缩中位为 1.017／1.419 ms，N64 为 0.855／1.225 ms。三档都观察到当前 A2 解包与交接耗时超过读流量的节约。[N16](validation/pypto-qwen38/tp2-round6-20261201/draft-lossless-projection-n16.json) · [N64](validation/pypto-qwen38/tp2-round6-20261201/draft-lossless-projection-n64.json)
