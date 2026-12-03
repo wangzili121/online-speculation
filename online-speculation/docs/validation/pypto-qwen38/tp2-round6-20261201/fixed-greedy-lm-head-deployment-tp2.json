@@ -1,0 +1,141 @@
+{
+  "complete": true,
+  "release": "9d4b79f7a58b0164810c5e14e4f2ffcecba8c688",
+  "cards": "3,5",
+  "tp": 2,
+  "context": 512,
+  "head_sha256": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "cases": {
+    "B1/5/greedy": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": true,
+      "stats": {
+        "rounds": 38,
+        "proposed": 180,
+        "accepted": 85,
+        "verify_calls": 38,
+        "rejected_rounds": 34
+      }
+    },
+    "B1/5/sampled": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": false,
+      "stats": {
+        "rounds": 42,
+        "proposed": 164,
+        "accepted": 82,
+        "verify_calls": 46,
+        "rejected_rounds": 36
+      }
+    },
+    "B1/7/greedy": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": true,
+      "stats": {
+        "rounds": 38,
+        "proposed": 245,
+        "accepted": 85,
+        "verify_calls": 38,
+        "rejected_rounds": 35
+      }
+    },
+    "B1/7/sampled": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": false,
+      "stats": {
+        "rounds": 42,
+        "proposed": 174,
+        "accepted": 82,
+        "verify_calls": 46,
+        "rejected_rounds": 38
+      }
+    },
+    "B2/5/greedy": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": true,
+      "stats": {
+        "rounds": 38,
+        "proposed": 180,
+        "accepted": 85,
+        "verify_calls": 20,
+        "rejected_rounds": 34
+      }
+    },
+    "B2/5/sampled": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": false,
+      "stats": {
+        "rounds": 42,
+        "proposed": 163,
+        "accepted": 82,
+        "verify_calls": 25,
+        "rejected_rounds": 38
+      }
+    },
+    "B2/5/mixed": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": false,
+      "stats": {
+        "rounds": 39,
+        "proposed": 166,
+        "accepted": 84,
+        "verify_calls": 23,
+        "rejected_rounds": 35
+      }
+    },
+    "B2/7/greedy": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": true,
+      "stats": {
+        "rounds": 38,
+        "proposed": 245,
+        "accepted": 85,
+        "verify_calls": 20,
+        "rejected_rounds": 35
+      }
+    },
+    "B2/7/sampled": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": false,
+      "stats": {
+        "rounds": 43,
+        "proposed": 181,
+        "accepted": 79,
+        "verify_calls": 28,
+        "rejected_rounds": 41
+      }
+    },
+    "B2/7/mixed": {
+      "outputs_exact": true,
+      "rng_exact": true,
+      "tokens": 128,
+      "ar_exact": false,
+      "stats": {
+        "rounds": 40,
+        "proposed": 212,
+        "accepted": 81,
+        "verify_calls": 25,
+        "rejected_rounds": 39
+      }
+    }
+  },
+  "shutdown": true
+}
