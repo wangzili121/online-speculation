@@ -26,9 +26,9 @@ case "$profile" in
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
   fixed)
-    qwen_pin=ba2167db6473f5403b8ca67b8bfc44a0707f8880
+    qwen_pin=95c5e4c283c0aab9d8cea33ec64fe83ab89d1e48
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
-    default_image=orthrus-qwen38-company:ba2167d-fixed
+    default_image=orthrus-qwen38-company:95c5e4c-fixed
     verifier_rows=8;;
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
