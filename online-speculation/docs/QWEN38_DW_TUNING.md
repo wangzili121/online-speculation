@@ -744,3 +744,5 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 61 卡 2/4 发布版固定 K8/7 的 FFN 下投影通过 21 项 CPU、真实单／双 greedy 和混合采样。真实单／双吞吐为 37.20／63.68，约 4.5 接受回放为 60.05／103.40 tok/s。正常走八行内联还原且同批有足够的 16 个有效行时使用该算子。已推送 fork `6a83e58`。 [发布复验](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-down-release-tp2.json)
 
 167 采用另一份 hash 不同的 head，分别验证固定 K8/7 的草稿投影。Down 候选卡 0/1，实际单／双起草每调用 44.306→43.411／46.647→45.732ms，约 4.5 接受回放 43.434→43.278／46.260→46.398ms。GDN 与 Full Attention 输出投影候选卡 2/3，真实起草 45.888→45.640／48.408→48.131ms，受控起草 44.791→43.874／48.661→47.728ms。每组各 84 行 draft logits 全词表逐位一致，真实及受控输出和接受统计一致。两对卡绝对性能分开报告。合并版复用发布 verifier 的投影核，正在同一真实 head 上测试。 [FFN Down](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-draft-down-tp2.json) · [输出投影](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-draft-output-projection-tp2.json)
+
+三／四请求原型叠加紧凑快照后，61 卡 3/5 实测 K8 七候选、四行 verifier、512。B3 独立／合批验证 45.75／55.96 tok/s，B4 为 56.98／71.68，同批 AR 52.86／76.91。全部 greedy token 对 AR 一致。混合两种生成时输出、两个固定采样种子和验证统计一致。当前原型只合批验证，起草仍每两请求执行一次整网。该原型暂留研究路径。 [紧凑快照 TP2 实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-batch-three-four-compact-tp2.json)
