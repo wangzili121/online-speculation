@@ -1186,3 +1186,9 @@ K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。
 16 层合计节省约 0.29–0.38 ms。全模型候选仅在固定 K8 的两个请求选中同一历史容量时用这条路径。 [原始算子对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-gqa-query-packing-a2.json)
 
 在 61 卡 4/5 的同进程全模型对照中，TP2、BF16、1024 总上下文，固定 K8 七候选，12 个输入长 111–896 token，每请求生成 48 token。真实 head 中 73 次双请求起草进入候选、4 次因历史容量不同保留原计算。起草 43.35→42.91 ms/验证调用，吞吐 46.37→46.48 tok/s。平均接受 4.865 的受控回放中 47 次进入候选、1 次走原路径，起草 43.57→44.15 ms/验证调用，吞吐 68.42→65.99 tok/s。同轮目标侧含预填的计时也有波动，无法将端到端差异全部归于 Attention。所有 greedy 输出与 AR 一致，96 行 draft 全词表 logits、接受数、temperature 1 与混合批的输出和 RNG 一致。由于没有稳定的全模型收益，保持现有部署路径。 [全模型对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-gqa-query-packing-tp2.json)
+
+### 固定 K8 词表投影的任务数与主机选词合并
+
+111 卡 7，发布版 `08eb3bb`，rank 1 的真实 BF16 权重，M16/H5120、本地词表 124160，有效行数 1／4／7／8／12／16。分块宽度 128、K tile 512、两级流水下，将任务数由 64 调为 40 或 60。40 任务在六种形状节省 0.126–0.161 ms，60 任务节省 0.113–0.170 ms。16 行 BF16 logits 与 128 行选词记录在每种形状均逐位匹配，包含零值并列、NaN、Inf 和无效行。N160 未改善耗时，N256/K512 两级流水超出 A2 的 Mat 内存，改为单级后变慢。仅省略 greedy 全词表写回约节省 0.012–0.042 ms。[任务数对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-greedy-panel-schedule-a2.json) · [分块对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-greedy-panel-width-a2.json) · [编译容量记录](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-greedy-panel-width-capacity-a2.json)
+
+167 ARM 主机，在共享内存上对两 rank 选词记录做数组校验和并列归并。对 128 行验证缓冲，1／5／14／16 个有效行均省约 0.21–0.26 ms，16 行起草缓冲收益随形状变化。七种形状的有效输出、顺序及 595 个异常输入的处理均与发布版一致。两项候选的端到端吞吐还需实测。停止本轮时，双卡分阶段对照尚未完成，因此发布分支继续使用 `08eb3bb`。[主机原始数据](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-host-decision-merge-a2.json)
