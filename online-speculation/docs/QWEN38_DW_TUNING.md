@@ -1113,3 +1113,11 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 两路 logits 和所有决策逐位一致。候选只接固定 K8 的 M16 纯 greedy 验证，保持原来的目标 KV、接受判定和 GDN 回滚。22 项 CPU 回归通过，目标 host 两个形状编译通过。双卡服务对照另计收益。 [台架样本](validation/pypto-qwen38/tp2-round6-20261201/fixed-target-greedy-a2.json)
 
 在相同台架加入单独将选词扫描限制为 16 行的对照。6 档有效行下该改法只节省 0.10–0.12 ms，融合另节省约 0.35–0.53 ms，三种方案的 logits 和决策均逐位一致。 [扫描范围对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-target-greedy-limited-a2.json)
+
+K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。双卡验证由设备空闲检查准入，竞争轮退出并保留日志，未纳入吞吐。
+
+### 固定 head 评测的设备外编译
+
+61 的实验环境将 PTOAS 0.65 的 Python 包通过动态 entry point 启动，PyPTO 无法指纹化该入口，JIT 每次重新编译。用同一 wheel 的标准 console script 后，PyPTO 能识别编译器和依赖。按 K8、七候选、512 上下文的配置在设备外生成九个程序并准备全部二进制，编译耗时 426.37 秒。新进程以只读缓存复验，九个设备二进制全部命中，8.36 秒完成加载，无重新生成或编译。该数据仅衡量评测启动，解码吞吐单独统计。
+
+内网评测的 `inference` 和 `dspark` 入口切到已发布的 `9d4b79f`。GSM8K 和 SPoC 的单、双请求四组参数已核对，均用同一对卡、K8 七候选、greedy、关闭学习器。 [内网固定推理入口](https://github.com/wangzili121/online-speculation/commit/195062a)
