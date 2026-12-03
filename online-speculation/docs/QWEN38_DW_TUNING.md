@@ -746,3 +746,14 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 167 采用另一份 hash 不同的 head，分别验证固定 K8/7 的草稿投影。Down 候选卡 0/1，实际单／双起草每调用 44.306→43.411／46.647→45.732ms，约 4.5 接受回放 43.434→43.278／46.260→46.398ms。GDN 与 Full Attention 输出投影候选卡 2/3，真实起草 45.888→45.640／48.408→48.131ms，受控起草 44.791→43.874／48.661→47.728ms。每组各 84 行 draft logits 全词表逐位一致，真实及受控输出和接受统计一致。两对卡绝对性能分开报告。合并版复用发布 verifier 的投影核，正在同一真实 head 上测试。 [FFN Down](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-draft-down-tp2.json) · [输出投影](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-draft-output-projection-tp2.json)
 
 三／四请求原型叠加紧凑快照后，61 卡 3/5 实测 K8 七候选、四行 verifier、512。B3 独立／合批验证 45.75／55.96 tok/s，B4 为 56.98／71.68，同批 AR 52.86／76.91。全部 greedy token 对 AR 一致。混合两种生成时输出、两个固定采样种子和验证统计一致。当前原型只合批验证，起草仍每两请求执行一次整网。该原型暂留研究路径。 [紧凑快照 TP2 实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-batch-three-four-compact-tp2.json)
+
+### 固定 head 的 K8 起草投影
+
+61 卡 2/4、固定全层 head、TP2、BF16、K8 七候选、q8、512 上下文。12 条 GSM8K 每条生成 64 token。基线和候选均包含 `6a83e58` 的 verifier Down。两臂在同进程分别预热，与同并发 AR 逐 token 一致，接受、拒绝与调用数相同。84 行全词表起草 BF16 logits 逐位一致，混合 greedy 和 temperature=1 Top-K8 的输出和采样 RNG 一致。确认后默认启用，推送 `cc09b77`。
+
+| 流量 | 单请求 tok/s | 双请求 tok/s | 起草 ms/目标调用，单／双 |
+| --- | ---: | ---: | --- |
+| 真 head | 37.17 → 37.54 | 63.95 → 64.57 | 42.252 → 41.546 ／ 44.879 → 44.076 |
+| 约 4.5 接受回放 | 60.05 → 60.28 | 101.91 → 103.58 | 42.221 → 41.732 ／ 45.368 → 44.406 |
+
+[逐请求与分段实测](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-tiled-draft-projections-tp2.json)
