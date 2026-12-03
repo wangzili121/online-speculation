@@ -973,3 +973,32 @@ TP2 的三／四请求分组原型复验完成。61 卡 3/5、K4 三候选、512
 同卡既有 MTP3 双请求为 101.88 tok/s。回放的 A/B 提升较小，独立服务窗口的波动足以影响绝对胜负。动态原型的双请求真 head 43.07→43.79，约 4.45 接受、五／七候选分别为 102.06→102.91／101.46→102.62。部署比较采用编译时选择策略。22 项 CPU 测试通过，1K 与 8K 的固定 K8 起草/回滚四个程序分别编译通过。 [动态原型](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-prototype-tp2.json) · [原型汇总](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-prototype-summary.json) · [从 a323a7a 应用的制品补丁](../patches/pypto_qwen38_a2_tp2/fixed_k8_ffn_weight_streaming.patch) · [部署文件校验](validation/pypto-qwen38/tp2-round6-20261201/fixed-ffn-streaming-release.sha256)
 
 部署代码提交为 `1a2e8f2`。 [Qwen3.8-27B 部署提交](https://github.com/wangzili121/Qwen3.8-27B/commit/1a2e8f2be2996ea7a80efbc74d646560ff35c294)
+
+### 固定 K8 单请求的八行 FFN
+
+167 卡 4，TP2 rank0 的真实 BF16 权重，20 层 Gate/Up、SwiGLU、Down 串联。投影形状 M16／H5120／I8704，前八行有效，层间保留 BF16 转换与 checkpoint RMSNorm。各臂 14 次成对计时，有效行 FP32 和 BF16 输出均逐位一致。
+
+| 执行方式 | 中位数 ms |
+| --- | ---: |
+| 发布图的权重直读和全行计算 | 6.930 |
+| 现有有效行 Gate/Up 和 Down | 6.843 |
+| 权重直读、八行 SwiGLU 和 Down | 6.756 |
+| 保留缓存、八行 SwiGLU 和 Down | 7.303 |
+| 只缩短 Down 有效行 | 7.118 |
+
+最快臂保留 M16 Cube，缩短后处理和下投影输入，台架时长降 2.51%。第二步在真实 TP2 服务中与单请求 Attention 输出直连做同进程对照，共享相同 checkpoint、接受长度和目标验证路径。 [FFN 原始样本](validation/pypto-qwen38/tp2-round6-20261201/fixed-solo-eight-row-ffn-a2.json)
+
+167 卡 4/5 的真实 TP2 A/B，BF16、K8 七候选、512 上下文、12×64 GSM8K greedy。候选仅改变单请求起草图中的 Attention 输出和八行 FFN，双并发请求执行到单请求尾段时也会进入此图。完整输出、接受统计、84 行全词表 BF16 logits 及混合采样 RNG 一致，22 项 CPU 回归、8K 的 K8／K32 编译通过。
+
+| 请求与候选设置 | 起草 ms／目标调用 | 端到端 tok/s |
+| --- | ---: | ---: |
+| 单请求，真实 head，平均接受 1.10 | 41.820 → 40.912 | 23.83 → 24.29 |
+| 单请求，约 4.48 接受回放 | 40.912 → 40.661 | 60.20 → 59.86 |
+| 双请求，真实 head，平均接受 1.10 | 46.331 → 44.607 | 41.98 → 43.52 |
+| 双请求，约 4.45 接受回放 | 45.605 → 44.451 | 99.78 → 101.18 |
+
+单请求的两组起草均变短。高接受回放中，目标验证时间波动约 +0.65 ms／调用，大于起草省下的 0.25 ms，端到端暂未显示稳定收益。暂留研究候选。 [TP2 对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-solo-draft-ffn-attention-tp2.json)
+
+### 固定 K8 的 GDN 衰减参数准备
+
+111 卡 7，rank0 的 48 层真实权重，BF16，M16/H5120，每路仅计算前 32 列（实际 24 个 value head，其余为零）。对比两次原本的 128 列投影、复用基模的窄投影，以及把两路窄投影与 decay/beta 计算放进同一混合核。保留投影的 BF16 舍入、FP32 decay 和原始 beta 表达式，两个输出所有元素逐位一致。中位数分别为 0.989／0.913／0.860 ms。收益为每 48 层约 0.129 ms，整机是否受益待测。 [原始样本](validation/pypto-qwen38/tp2-round6-20261201/fixed-gdn-decay-projection-a2.json)
