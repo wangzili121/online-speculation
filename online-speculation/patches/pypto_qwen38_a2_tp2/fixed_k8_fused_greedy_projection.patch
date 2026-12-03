@@ -1,0 +1,201 @@
+From 9d4b79f7a58b0164810c5e14e4f2ffcecba8c688 Mon Sep 17 00:00:00 2001
+From: wangzili <wangzili14@huawei.com>
+Date: Thu, 3 Dec 2026 21:51:51 +0800
+Subject: [PATCH] Fuse fixed K8 draft vocabulary projection and greedy
+ selection
+
+---
+ pypto-serving-qwen3.8-27B/docs/orthrus.md     |  2 +
+ .../serving/orthrus/kernels/draft.py          | 20 ++++-
+ .../serving/orthrus/kernels/greedy.py         | 90 +++++++++++++++++++
+ .../serving/orthrus/runner.py                 |  3 +-
+ 4 files changed, 110 insertions(+), 5 deletions(-)
+ create mode 100644 pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+
+diff --git a/pypto-serving-qwen3.8-27B/docs/orthrus.md b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+index 862e9e3..61a69e6 100644
+--- a/pypto-serving-qwen3.8-27B/docs/orthrus.md
++++ b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+@@ -49,6 +49,8 @@ The draft block size controls proposal generation.
+ 
+ For fixed heads at draft block size eight, GDN convolution reads the target
+ history and produces the normalized draft Q and K in the same kernel.
++The draft computes greedy decisions during vocabulary projection and
++retains BF16 logits for sampling in mixed batches.
+ The greedy verifier restores the accepted GDN state inside the target call.
+ The runtime checks the committed prefix on both ranks and handles an earlier
+ stop boundary with its existing restore path. Sampled and online validation
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+index bc62b39..ca15802 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -12,7 +12,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                        batch_size=1, draft_convolution="parallel128",
+                        gdn_valid_rows=False, physical_block_rows=32, context=512,
+                        row_parallel_tp=True, capture_layer=None, skip_padding_reduce=False,
+-                       fuse_paired_attention=False, stream_ffn_weights=False):
++                       fuse_paired_attention=False, stream_ffn_weights=False, fuse_draft_top1=False):
+     if context not in CONTEXTS:
+         raise ValueError(f"draft context must be one of {CONTEXTS}")
+     from .row_layout import row_geometry, make_pack, make_expand, make_capture
+@@ -34,9 +34,12 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+         raise ValueError("Fused attention preparation requires two packed eight-row blocks")
+     signal_columns = 16 * rows_per_dispatch if use_row_sync else 1
+     use_fused_post_norm = use_row_sync and rows_per_dispatch == 16 and batch_size == 1
++    if fuse_draft_top1 and (rows_per_dispatch != 16 or group_layers != 64):
++        raise ValueError("Fused draft vocabulary selection requires a single M16 program")
+ 
+     import pypto.language as pl
+     import pypto.language.distributed as pld
++    from .greedy import project_greedy_m16
+     from .projection import orthrus_m16_row_projection
+     from serving.model import (
+         delta_gate, delta_normalize, embed, ffn_gate_up_nz_m16, ffn_gate_up_nz_m16_streaming,
+@@ -370,6 +373,9 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+         hidden_storage: pl.InOut[pl.Tensor[[external_rows, 5120], pl.BF16]],
+         logits_storage: pl.Out[pl.Tensor[[rows_per_dispatch, 124160], pl.BF16]],
+         feedback: pl.InOut[pl.Tensor[[32, 5120], pl.BF16]], feedback_row: pl.Scalar[pl.INT32],
++        valid: pl.Tensor[[rows_per_dispatch], pl.INT32],
++        decisions: pl.InOut[pl.Tensor[[rows_per_dispatch, 16], pl.FP32]],
++        select_greedy: pl.Scalar[pl.INT32],
+         slot: pl.Scalar[pl.INT32], past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32],
+         slot_second: pl.Scalar[pl.INT32], past_second: pl.Scalar[pl.INT32],
+         width_second: pl.Scalar[pl.INT32], begin: pl.Scalar[pl.INT32],
+@@ -459,7 +465,13 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                 reduce_and_add(partial, comm_data, comm_signals, residual, reduced, hidden, rank, offset * 2 + 2, width, width_second)
+             if begin == 64 - group_layers:
+                 rms_norm(hidden, final_gamma, hidden, 128)
+-                projection(hidden, lm_head, logits_storage)
++                if fuse_draft_top1:
++                    if select_greedy != 0:
++                        project_greedy_m16(hidden, lm_head, logits_storage, valid, decisions, rank)
++                    else:
++                        projection(hidden, lm_head, logits_storage)
++                else:
++                    projection(hidden, lm_head, logits_storage)
+             hidden_storage = expand_hidden(hidden, hidden_storage)
+             if not use_row_sync:
+                 tp_finish(comm_signals, rank, group_layers * 2)
+@@ -510,10 +522,10 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                 head_v[rank], head_q_gamma[rank], head_k_gamma[rank], head_o[rank],
+                 conv_state[rank], recurrent_state[rank], key_pool[rank], value_pool[rank],
+                 cos[rank], sin[rank], table[rank], bias[rank], hidden[rank], logits[rank],
+-                feedback[rank], feedback_row,
++                feedback[rank], feedback_row, valid[rank], decisions[rank], select_greedy,
+                 slot, past, width, slot_second, past_second, width_second, begin,
+                 fuse_conv_qk, window, signal, rank, device=rank)
+-            if begin == 64 - group_layers and select_greedy != 0:
++            if not fuse_draft_top1 and begin == 64 - group_layers and select_greedy != 0:
+                 select_draft(logits[rank], valid[rank], decisions[rank], rank, device=rank)
+ 
+     return draft_host
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+new file mode 100644
+index 0000000..f46cf5b
+--- /dev/null
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+@@ -0,0 +1,90 @@
++"""Vocabulary projection and rank-local greedy selection for M16 drafts."""
++
++import pypto.language as pl
++
++VOCAB = 124160
++MAX_VALUE = 3.3895313892515355e38
++MIN_SCORE = -3.4028234663852886e38
++MISSING = 2 * VOCAB
++
++
++@pl.jit.inline
++def project_greedy_m16(x: pl.Tensor, weight: pl.Tensor, output: pl.Tensor,
++                       valid: pl.Tensor, decisions: pl.Tensor,
++                       rank: pl.Scalar[pl.INT32]):
++    # One rank-local candidate per row and vocabulary panel.
++    best = pl.create_tensor([1024, 16], dtype=pl.FP32)
++    ids = pl.create_tensor([1024, 16], dtype=pl.INT32)
++    flags = pl.create_tensor([1024, 16], dtype=pl.FP32)
++    for worker in pl.spmd(64, name_hint="orth_vocab_candidates"):
++        for block in pl.range(worker, VOCAB // 128, 64):
++            column = block * 128
++            acc = pl.create_tensor([16, 128], dtype=pl.FP32)
++            for k in pl.pipeline(0, 10, stage=2):
++                lhs = pl.slice(x, [16, 512], [0, k * 512])
++                rhs = pl.slice(weight, [128, 512], [column, k * 512])
++                acc = pl.matmul_acc(acc, lhs, rhs, b_trans=True, init_cond=k == 0)
++            logits = pl.cast(acc, pl.BF16, mode="rint")
++            output[:16, column:column + 128] = logits
++            x32 = pl.cast(logits, pl.FP32)
++            ramp = pl.col_expand(pl.full([16, 128], dtype=pl.INT32, value=0),
++                                 pl.arange(0, [1, 128], dtype=pl.INT32))
++            ok = pl.row_min(pl.cmp(pl.abs(x32), MAX_VALUE, cmp_type=3))
++            s = pl.row_max(x32)
++            target = pl.row_expand_add(pl.full([16, 128], dtype=pl.FP32, value=0.), s)
++            hit = pl.cast(pl.cmp(x32, target, cmp_type=0), pl.INT32)
++            token = pl.row_min(pl.add(pl.mul(hit, pl.sub(ramp, MISSING)), MISSING))
++            best[block:block + 1, :] = pl.reshape(s, [1, 16])
++            ids[block:block + 1, :] = pl.reshape(token, [1, 16])
++            flags[block:block + 1, :] = pl.reshape(ok, [1, 16])
++    for pad in pl.spmd(54, name_hint="orth_vocab_candidates_pad"):
++        i = pad + VOCAB // 128
++        best[i:i + 1, :] = pl.full([1, 16], dtype=pl.FP32, value=MIN_SCORE)
++        ids[i:i + 1, :] = pl.full([1, 16], dtype=pl.INT32, value=MISSING)
++        flags[i:i + 1, :] = pl.full([1, 16], dtype=pl.FP32, value=1.)
++    score_groups = pl.create_tensor([8, 16], dtype=pl.FP32)
++    id_groups = pl.create_tensor([8, 16], dtype=pl.INT32)
++    flag_groups = pl.create_tensor([8, 16], dtype=pl.FP32)
++    # Reduce across panels before packing the rank-local decision records.
++    for group in pl.spmd(8, name_hint="orth_vocab_candidate_groups"):
++        values = pl.load(best, [group * 128, 0], [128, 16], target_memory=pl.MemorySpace.Vec)
++        tokens = pl.load(ids, [group * 128, 0], [128, 16], target_memory=pl.MemorySpace.Vec)
++        finite = pl.load(flags, [group * 128, 0], [128, 16], target_memory=pl.MemorySpace.Vec)
++        scores = pl.tile.col_max(values)
++        group_maxima = pl.tile.col_expand(values, scores)
++        group_matches = pl.tile.cmp(values, group_maxima, cmp_type=0)
++        panel = pl.tile.reshape(pl.tile.arange(0, [1, 128], dtype=pl.INT32), [128, 1])
++        group_tokens = pl.tile.row_expand_add(tokens, pl.tile.mul(panel, 128))
++        winners = pl.tile.col_min(pl.tile.select(group_matches, pl.cast(group_tokens, pl.FP32), 248320.0))
++        pl.tile.store(scores, [group, 0], score_groups)
++        pl.tile.store(pl.cast(winners, pl.INT32), [group, 0], id_groups)
++        pl.tile.store(pl.tile.col_min(finite), [group, 0], flag_groups)
++    for row in pl.spmd(16, name_hint="orth_vocab_pack_greedy"):
++        record = pl.full([1, 16], dtype=pl.FP32, value=0.)
++        pl.write(record, [0, 0], pl.cast(-1., pl.FP32))
++        if pl.read(valid, [row]) != 0:
++            score = pl.cast(MIN_SCORE, pl.FP32)
++            token = pl.cast(MISSING, pl.INT32)
++            bad = pl.cast(0, pl.INT32)
++            for group in pl.range(8):
++                new_score = pl.read(score_groups, [group, row])
++                local_token = pl.read(id_groups, [group, row])
++                new_token = pl.cast(MISSING, pl.INT32)
++                if local_token < 16384:
++                    new_token = pl.cast(group * 16384, pl.INT32) + local_token
++                if pl.read(flag_groups, [group, row]) != 1.0:
++                    bad = pl.cast(1, pl.INT32)
++                if new_score > score:
++                    score = new_score
++                    token = new_token
++                elif new_score == score:
++                    token = pl.min(token, new_token)
++            pl.write(record, [0, 2], pl.cast(2., pl.FP32))
++            if bad == 0:
++                if token < MISSING:
++                    global_token = pl.cast(token + rank * VOCAB, pl.INT32)
++                    pl.write(record, [0, 0], pl.cast(global_token, pl.FP32))
++                    # Use the winning panel's score to preserve signed zero.
++                    pl.write(record, [0, 1], pl.read(best, [token // 128, row]))
++                    pl.write(record, [0, 2], pl.cast(1., pl.FP32))
++        decisions[row:row + 1, :] = record
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index e7ddeb8..93be577 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -152,7 +152,8 @@ class OrthrusRunner(TensorParallelRunner):
+                                        and (self.learner is None or width == 4),
+                                        fuse_paired_attention=self.learner is None
+                                        and width == 8 and physical_rows == 8,
+-                                       stream_ffn_weights=self.learner is None and width == 8)
++                                       stream_ffn_weights=self.learner is None and width == 8,
++                                       fuse_draft_top1=self.learner is None and width == 8)
+             ids, row_ids, cos, sin, table, bias, valid, decisions = [
+                 torch.empty_like(value, device="meta") for value in self._draft_inputs(size)]
+             program = entry.compile(ids, row_ids, *banks, *suffix, *state, cos, sin, table, bias,
