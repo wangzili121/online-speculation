@@ -724,3 +724,13 @@ K8 生产路径已推 fork 8da2359。61 卡 3/5、512 上下文、七候选，�
 单块反向只预清零对齐尾部在 last-1 也通过同卡实际更新和发布。167 卡 0/1，512、K8 三候选、313-token 输入。单／双的每步清零中位 1.41→0.90／1.35→0.94 ms，5／11 次更新、2／5 次发布，输出、随机数、各步训练值及最终两个 TP rank 的权重均一致。115 项 CPU 包含没有对齐尾部时跳过清零的用例。多块方向仍按原逻辑累加梯度。[last-1 实测](validation/pypto-qwen38/tp2-round6-20261201/online-last1-gradient-padding-ab.json)
 
 8 个真 gate 权重 bank 的压缩混合核进一步扫描 N16／N64。K256 均保持 FP32 逐位。N16 原版／压缩中位为 1.017／1.419 ms，N64 为 0.855／1.225 ms。三档都观察到当前 A2 解包与交接耗时超过读流量的节约。[N16](validation/pypto-qwen38/tp2-round6-20261201/draft-lossless-projection-n16.json) · [N64](validation/pypto-qwen38/tp2-round6-20261201/draft-lossless-projection-n64.json)
+
+固定 head 的 8K 预填边界完成发布，fork `be013f6`。61 卡 3/5，TP2，输入 4,995／8,015 token，K32 四／三十一候选。每条采样请求使用固定种子，温度 1，分别覆盖 Top-K8 和 Top-P 0.95，以及 greedy 与采样混批。四行与八行设置下，三组的全部输出、采样 RNG、提案及接受计数一致；前两组验证调用 11→9。实际预填上限 64、全局 token 预算 128，20 项 serving CPU 通过。 [8K 实测](validation/pypto-qwen38/tp2-round6-20261201/8k-fixed-prefill-sampling-q4-q8.json)
+
+| 固定推理算子 | 输入与样本 | 基线 → 候选 | 数值 | 结论 |
+| --- | --- | ---: | --- | --- |
+| 八行 × 双请求目标验证的 FFN down | A2 卡 7、物理 M16、N5120、K8704、24 套模型权重，2.139 GB；N128/K512、两级流水，驻留计时 14 次 | 2.626 → 2.375 ms（−9.54%） | FP32 输出及 BF16 舍入逐位一致 | 双请求真实模型 A/B 运行中 |
+
+[原始计时与配置](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-down-a2.json)
+
+同卡合测完整 FFN（Gate/Up、SwiGLU 和 Down），20 套实际 checkpoint 权重，M16/H5120/I8704。原路径 4.642 ms。仅 Down 使用显式 Cube tile 为 4.509 ms（−2.86%），再合并 Gate/Up 权重 tile 为 4.500 ms（−3.05%）。复用起草 Gate/Up 或只调 Gate/Up 流水均无收益。七组 FP32 输出和 BF16 舍入逐位一致。优先用真实双请求验证测量仅改 Down 的效果。 [算子计时](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-verifier-ffn-a2.json)
