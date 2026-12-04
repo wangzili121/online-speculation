@@ -17,6 +17,8 @@ def summarize(root):
             or report["arm_settings"]["fixed"]["verify_rows"] != 8):
         raise ValueError("Expected a complete, paired DeepSpec K8 inference report")
 
+    pins = report["source_pins"]
+    native_pin = pins.get("native", pins["qwen"])
     rows = []
     phases = report["phases"]
     for name, expected_hash in DEEPSPEC_HASHES.items():
@@ -35,7 +37,8 @@ def summarize(root):
             speed = m["output_tok_s"]
             accepted = m["accepted_per_draft_round"]
             rows.append(dict(
-                dataset=name, arm=label, requests=m["requests"], output_tokens=m["output_tokens"],
+                dataset=name, arm=label, serving_sha=pins["qwen"] if arm == "fixed" else native_pin,
+                requests=m["requests"], output_tokens=m["output_tokens"],
                 tok_s=speed, vs_ar_pct=100 * (speed / ar - 1), vs_mtp_pct=100 * (speed / mtp - 1),
                 decode_rounds=rounds, accepted=c["accepted"], proposed=c["proposed"],
                 accepted_candidates_per_round=accepted, acceptance=m["candidate_acceptance"],
@@ -58,7 +61,7 @@ def summarize(root):
     lines = [
         "# Qwen3.8-27B · DeepSpec prompts",
         "",
-        f"Serving `{report['source_pins']['qwen']}` · TP{report['tp']} · cards {report['physical_devices']}.",
+        f"AR/MTP3 `{native_pin}` · Orthrus `{pins['qwen']}` · TP{report['tp']} · cards {report['physical_devices']}.",
         "Throughput uses the full request wall time. Decode timings exclude prefill and request scheduling.",
         "MTP3 target timing includes its fused shallow draft. Accepted counts exclude the target bonus token.",
         "",

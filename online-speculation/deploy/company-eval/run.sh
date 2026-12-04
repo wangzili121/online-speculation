@@ -14,6 +14,7 @@ export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
 profile="${ORTHRUS_EVAL_PROFILE:-baseline}"
 case "${1:-}" in inference|dspark) profile=fixed;; esac
+native_pin=
 case "$profile" in
   baseline)
     qwen_pin=de3a3358c6781cfeb79b748cfa03cae7188c673c
@@ -26,14 +27,15 @@ case "$profile" in
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
   fixed)
-    qwen_pin=08eb3bbb51017302721fe09cd16ed02b5ae43f6a
+    qwen_pin=421bba2a7f36e02b71f776b3add64025efa0905e
+    native_pin=3e5d21ce475a24d41d6ba933e0376cc6f5cee38a
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
-    default_image=orthrus-qwen38-company:08eb3bb-fixed
+    default_image=orthrus-qwen38-company:421bba2-3e5d21c-fixed
     verifier_rows=8;;
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
-if [[ "${1:-}" == dspark ]]; then image="orthrus-qwen38-company:08eb3bb-dspark"; fi
+if [[ "${1:-}" == dspark ]]; then image="orthrus-qwen38-company:421bba2-3e5d21c-dspark"; fi
 
 usage() {
   cat <<'EOF'
@@ -45,7 +47,7 @@ overnight    Compare AR, MTP3 and Orthrus K8/7 on the same TP2 pair
 overnight-optimized   Check the forward candidate on a short K8 run, then run the full K8 evaluation
 all          Prepare from public sources, run smoke, then all datasets
 prepare      Pull the public CANN image, build pinned PyPTO and evaluation images, download data and BF16 model
-sources      Fetch and verify the two GitHub source revisions used in the image
+sources      Fetch and verify the pinned GitHub sources used in the image
 smoke        Run a paired GSM8K sanity check on two assigned NPUs
 full         Run paired arms for each DATASETS entry and create summary.md and results.csv
 inspect-head Inspect tensor names/shapes inside HEAD_PT using the built container
@@ -56,7 +58,7 @@ Storage: STORAGE_ROOT (default: /workspace/models/wangzili), MODEL_ROOT, HEAD_PT
 Optional: BASELINE_REPORT, HEAD_META, DATASETS='bird cfbench gsm8k spoc', SAVE_IMAGE, EVAL_IMAGE_TAR
 Reuse: SKIP_RUNTIME_BUILD=1 for an existing runtime image, SKIP_MODEL_DOWNLOAD=1 for a complete base directory
 Model download: MODEL_SOURCE=modelscope|huggingface (default: modelscope), MODEL_DOWNLOAD_WORKERS=4
-Source overrides: QWEN_URL, LEARNER_URL
+Source overrides: QWEN_URL, QWEN_UPSTREAM_URL, LEARNER_URL
 EOF
 }
 
@@ -83,8 +85,17 @@ fetch() {
 sources() {
   local qwen_checkout="$state/qwen.git"
   local qwen=pypto-serving-qwen3.8-27B
+  local qwen_url="${QWEN_URL:-https://github.com/wangzili121/Qwen3.8-27B.git}"
   local learner_checkout
-  fetch "$qwen_checkout" "${QWEN_URL:-https://github.com/wangzili121/Qwen3.8-27B.git}" "$qwen_pin"
+  fetch "$qwen_checkout" "$qwen_url" "$qwen_pin"
+  if [[ -n "$native_pin" ]]; then
+    fetch "$qwen_checkout" "${QWEN_UPSTREAM_URL:-$qwen_url}" "$native_pin"
+    [[ "$(git -C "$qwen_checkout" show "$qwen_pin:$qwen/pypto.pin")" == \
+       "$(git -C "$qwen_checkout" show "$native_pin:$qwen/pypto.pin")" ]] || {
+      echo 'Orthrus and upstream require different PyPTO revisions' >&2; return 2;
+    }
+    printf 'Native AR/MTP3: %s\n' "$native_pin"
+  fi
   learner_checkout="$(git -C "$here" rev-parse --show-toplevel)"
   if ! git -C "$learner_checkout" cat-file -e "$learner_pin:online-speculation/src" 2>/dev/null; then
     learner_checkout="$state/learner.git"
@@ -96,6 +107,11 @@ sources() {
     mkdir -p "$ctx/learner"
     git -C "$qwen_checkout" archive "$qwen_pin" "$qwen" | tar xf - -C "$ctx"
     mv "$ctx/$qwen" "$ctx/qwen"
+    mkdir "$ctx/native"
+    if [[ -n "$native_pin" ]]; then
+      git -C "$qwen_checkout" archive "$native_pin" "$qwen" | tar xf - -C "$ctx"
+      mv "$ctx/$qwen" "$ctx/native/qwen"
+    fi
     git -C "$learner_checkout" archive "$learner_pin:online-speculation" src | tar xf - -C "$ctx/learner"
     git -C "$learner_checkout" show "$learner_pin:online-speculation/scripts/reshard_qwen38_pypto_head.py" > "$ctx/learner/reshard_qwen38_pypto_head.py"
   fi
@@ -109,7 +125,7 @@ build() {
   sources "$ctx"
   docker build --network="${DOCKER_BUILD_NETWORK:-host}" \
     --build-arg "PYPTO_BASE_IMAGE=$PYPTO_BASE_IMAGE" --build-arg "QWEN_PIN=$qwen_pin" \
-    --build-arg "LEARNER_PIN=$learner_pin" --build-arg "VERIFIER_ROWS=$verifier_rows" -t "$image" "$ctx"
+    --build-arg "NATIVE_PIN=$native_pin" --build-arg "LEARNER_PIN=$learner_pin" --build-arg "VERIFIER_ROWS=$verifier_rows" -t "$image" "$ctx"
   if [[ -n "${SAVE_IMAGE:-}" ]]; then docker save -o "$SAVE_IMAGE" "$image"; fi
 }
 

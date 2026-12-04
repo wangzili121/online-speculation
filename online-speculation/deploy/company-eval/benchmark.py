@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -27,6 +28,7 @@ def arguments():
     parser.add_argument("--data", type=Path, default=Path("/data"))
     parser.add_argument("--output", type=Path, default=Path("/output"))
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--native-baselines", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--mtp", action="store_true", help="Include native greedy MTP3")
     parser.add_argument("--baseline-report", type=Path, help="Reuse compatible native AR/MTP results")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
@@ -76,7 +78,8 @@ def init_report(args, tokenizer, head_mode, mask):
     args.output.mkdir(parents=True, exist_ok=True)
     if (args.output / "report.json").exists():
         raise FileExistsError("Choose a new output directory for each run")
-    config = {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()}
+    config = {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()
+              if key != "native_baselines"}
     payload = ["manifest.json", "rank0.safetensors", "rank1.safetensors"]
     report = dict(complete=False, config=config, model_hashes={
         name: digest(args.model / name) for name in ("config.json", "model.safetensors.index.json")},
@@ -92,6 +95,8 @@ def init_report(args, tokenizer, head_mode, mask):
             learner=os.environ.get("ORTHRUS_EVAL_LEARNER_PIN", "51774d35e4b408c50bc54acaf1bc5b1a9983a3d8")),
         physical_devices=os.environ.get("ORTHRUS_EVAL_PHYSICAL_DEVICES"),
         host=os.environ.get("ORTHRUS_EVAL_HOST"), phases={})
+    if native_pin := os.environ.get("ORTHRUS_EVAL_NATIVE_PIN"):
+        report["source_pins"]["native"] = native_pin
     for name in ("business", "exclude"):
         path = getattr(args, name)
         if path is not None:
@@ -113,8 +118,9 @@ def reuse_baselines(path, report, workload, names):
             raise ValueError(f"Baseline identity differs: {key}")
     if source.get("host") and source["host"] != report["host"]:
         raise ValueError("Baseline was measured on a different host")
-    if source["source_pins"]["qwen"] != report["source_pins"]["qwen"]:
-        raise ValueError("Baseline Qwen serving revision differs")
+    old_pins, new_pins = source["source_pins"], report["source_pins"]
+    if old_pins.get("native", old_pins["qwen"]) != new_pins.get("native", new_pins["qwen"]):
+        raise ValueError("Baseline native Qwen serving revision differs")
     for key in ("domain", "context", "max_tokens", "concurrency", "temperature", "top_k"):
         if source["config"][key] != report["config"][key]:
             raise ValueError(f"Baseline generation setting differs: {key}")
@@ -372,8 +378,79 @@ def add_comparisons(report):
         report["comparisons_pct"][label] = {domain: (x / y - 1) * 100 for domain, (x, y) in series.items()}
 
 
+def common_config(args):
+    return dict(model_root=args.model, devices=(0, 1), max_model_len=args.context,
+                max_num_batched_tokens=256, max_num_seqs=args.concurrency, prefix_cache=False,
+                long_prefill_token_threshold=128, async_scheduling=False)
+
+
+def run_arm(name, config, args, report, workload, save):
+    from serving.engine import InferenceEngine
+
+    engine = InferenceEngine(config)
+    try:
+        print(f"Starting {name} on TP2 (model load and PyPTO compilation)", flush=True)
+        engine.start()
+        asyncio.run(run(engine, name, args, report, workload, save))
+    except Exception as error:
+        report["failure"] = dict(arm=name, error_type=type(error).__name__, error=str(error))
+        raise
+    finally:
+        try:
+            engine.stop()
+            report["shutdown"][name] = True
+        finally:
+            save()
+
+
+def native_root():
+    return Path(__file__).resolve().parent / "native" / "qwen"
+
+
+def launch_native():
+    # Each checkout provides a package named serving. Import native only in a fresh process.
+    py_path = [str(native_root())]
+    qwen_root = native_root().parent.parent / "qwen"
+    for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep):
+        if entry and Path(entry).resolve() != qwen_root:
+            py_path.append(entry)
+    subprocess.run([sys.executable, __file__, *sys.argv[1:], "--native-baselines"],
+                   env=dict(os.environ, PYTHONPATH=os.pathsep.join(py_path)), check=True)
+
+
+def run_native(args):
+    from serving import api, engine
+    from serving.distributed import ServingConfig
+
+    native_pin = os.environ.get("ORTHRUS_EVAL_NATIVE_PIN")
+    if not native_pin or not Path(engine.__file__).resolve().is_relative_to(native_root()):
+        raise RuntimeError("Native serving did not load from the pinned upstream checkout")
+    # Upstream catches built-in TimeoutError in its polling loop. Python 3.10
+    # asyncio.wait_for raises a distinct exception for the same polling timeout.
+    if asyncio.TimeoutError is not TimeoutError:
+        api.TimeoutError = asyncio.TimeoutError
+    arms = {"ar": ServingConfig(**common_config(args), speculative_tokens=0)}
+    if args.mtp:
+        arms["mtp"] = ServingConfig(**common_config(args), speculative_tokens=3)
+    if args.preflight:
+        print(f"Native AR/MTP preflight passed at {native_pin}", flush=True)
+        return
+
+    report_path = args.output / "report.json"
+    report = json.loads(report_path.read_text())
+    if report["source_pins"].get("native") != native_pin or report["complete"] or report["phases"]:
+        raise ValueError("Native baselines require a fresh report with the matching upstream pin")
+    workload = json.loads((args.output / "workload.json").read_text())
+    for name, config in arms.items():
+        run_arm(name, config, args, report, workload, lambda: atomic_json(report_path, report))
+
+
 def main():
     args = arguments()
+    if args.native_baselines:
+        run_native(args)
+        return
+    has_native = bool(os.environ.get("ORTHRUS_EVAL_NATIVE_PIN"))
     from serving.orthrus.checkpoint import load_manifest
     from serving.weight import verify_model_identity
     verify_model_identity(args.model)
@@ -395,22 +472,19 @@ def main():
         workload = tokenize_workload(args, tokenizer)
         for split, batches in workload.items():
             print(split, sum(map(len, batches)), "eligible requests", flush=True)
+        if has_native:
+            launch_native()
         return
     if args.device_probe:
-        import sys
         subprocess.run([sys.executable, str(Path(__file__).with_name("device_probe.py")), "0", "1"],
                        check=True, timeout=180)
     from serving.distributed import ServingConfig
-    from serving.engine import InferenceEngine
-
     from transformers import AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True, trust_remote_code=False)
     report, workload = init_report(args, tokenizer, mode, mask)
     save = lambda: atomic_json(args.output / "report.json", report)
-    common = dict(model_root=args.model, devices=(0, 1), max_model_len=args.context,
-                  max_num_batched_tokens=256, max_num_seqs=args.concurrency, prefix_cache=False,
-                  long_prefill_token_threshold=128, async_scheduling=False)
+    common = common_config(args)
     arms = [("ar", ServingConfig(**common, speculative_method="qwen3_5_mtp", speculative_tokens=0))]
     if args.mtp:
         arms.append(("mtp", ServingConfig(**common, speculative_method="qwen3_5_mtp", speculative_tokens=3)))
@@ -434,18 +508,13 @@ def main():
         arms = [(name, config) for name, config in arms if name == "fixed"]
         save()
         print("Reusing paired native baselines:", ", ".join(native), flush=True)
+    elif has_native:
+        save()
+        launch_native()
+        report = json.loads((args.output / "report.json").read_text())
+        arms = [(name, config) for name, config in arms if name == "fixed"]
     for name, config in arms:
-        engine = InferenceEngine(config)
-        try:
-            print(f"Starting {name} on TP2 (model load and PyPTO compilation)", flush=True)
-            engine.start()
-            asyncio.run(run(engine, name, args, report, workload, save))
-        finally:
-            try:
-                engine.stop()
-                report["shutdown"][name] = True
-            finally:
-                save()
+        run_arm(name, config, args, report, workload, save)
     add_comparisons(report)
     report["complete"] = True
     save()
