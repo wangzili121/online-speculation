@@ -1,0 +1,234 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+index 9c0351e..3c65531 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+@@ -12,7 +12,7 @@ def capacity_for(total):
+     return next(size for size in (128, 256, *CONTEXTS) if total <= size)
+ 
+ 
+-def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_full_history_zero, one_pass=False, partition_tokens=None):
++def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_full_history_zero, one_pass=False, partition_tokens=None, batch_size=1):
+     import pypto.language as pl
+ 
+     K, HQ, HK, D = shape.block_size, shape.q_heads, shape.kv_heads, shape.head_dim
+@@ -23,12 +23,13 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+     SPAN = min(C, 256 if M == 32 else 128)
+     PAGE_ROWS = min(PAGE, SPAN)
+     ROWS = pool_layers * HK * physical_pages * PAGE
++    BLOCK_ROWS = batch_size * K
+     SLOTS = 1 if M == 32 else 2
+ 
+     @pl.jit.inline
+-    def gather(pool: pl.Tensor, block: pl.Tensor, zero: pl.Tensor, table: pl.Tensor,
++    def gather(pool: pl.Tensor[[ROWS, D], pl.BF16], block: pl.Tensor[[BLOCK_ROWS, HK * D], pl.BF16], zero: pl.Tensor[[SPAN, D], pl.BF16], table: pl.Tensor[[batch_size * TABLE_COLUMNS], pl.INT32],
+                layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
++               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32], block_start: pl.Scalar[pl.INT32]):
+         local = pl.create_l1([SPAN, D], pl.BF16)
+         if skip_full_history_zero:
+             # A complete history span writes all L1 rows from cache pages below.
+@@ -42,22 +43,23 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+             begin = start + page * PAGE_ROWS
+             if begin < past:
+                 count = pl.min(PAGE_ROWS, past - begin)
+-                physical = pl.read(table, [begin // PAGE])
++                # Read the physical page from its GM table, including when a task grid covers multiple requests.
++                physical = pl.read(table, [block_start // K * TABLE_COLUMNS + begin // PAGE])
+                 source = ((layer * HK + head) * physical_pages + physical) * PAGE
+                 local = pl.gather_row(local, pool, [page * PAGE_ROWS, 0], [source, 0], [PAGE_ROWS, D],
+                                       valid_shape=[count, D])
+             lo = pl.max(begin, past)
+             hi = pl.min(begin + PAGE_ROWS, past + width)
+             if hi > lo:
+-                local = pl.gather_row(local, block, [lo - start, 0], [lo - past, head * D], [PAGE_ROWS, D],
++                local = pl.gather_row(local, block, [lo - start, 0], [block_start + lo - past, head * D], [PAGE_ROWS, D],
+                                       valid_shape=[hi - lo, D])
+         return local
+ 
+     @pl.jit.inline
+-    def scores(q: pl.Tensor, block: pl.Tensor, pool: pl.Tensor, zero: pl.Tensor,
+-               table: pl.Tensor, bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
+-        keys = gather(pool, block, zero, table, layer, head, past, width, start)
++    def scores(q: pl.Tensor[[M, D], pl.BF16], block: pl.Tensor[[BLOCK_ROWS, HK * D], pl.BF16], pool: pl.Tensor[[ROWS, D], pl.BF16], zero: pl.Tensor[[SPAN, D], pl.BF16],
++               table: pl.Tensor[[batch_size * TABLE_COLUMNS], pl.INT32], bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
++               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32], block_start: pl.Scalar[pl.INT32]):
++        keys = gather(pool, block, zero, table, layer, head, past, width, start, block_start)
+         product = pl.matmul(q, keys, b_trans=True, out_dtype=pl.FP32)
+         rounded = pl.cast(product, pl.BF16, mode="rint")
+         scaled = pl.cast(pl.mul(pl.cast(rounded, pl.FP32), D ** -.5), pl.BF16, mode="rint")
+@@ -65,31 +67,87 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+         return result
+ 
+     @pl.jit.inline
+-    def pair(q: pl.Tensor, block: pl.Tensor, pool: pl.Tensor, zero: pl.Tensor,
+-             table: pl.Tensor, bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-             past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
+-        first = scores(q, block, pool, zero, table, bias, layer, head, past, width, start)
+-        second = scores(q, block, pool, zero, table, bias, layer, head, past, width, start + SPAN)
++    def pair(q: pl.Tensor[[M, D], pl.BF16], block: pl.Tensor[[BLOCK_ROWS, HK * D], pl.BF16], pool: pl.Tensor[[ROWS, D], pl.BF16], zero: pl.Tensor[[SPAN, D], pl.BF16],
++             table: pl.Tensor[[batch_size * TABLE_COLUMNS], pl.INT32], bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
++             past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32], block_start: pl.Scalar[pl.INT32]):
++        first = scores(q, block, pool, zero, table, bias, layer, head, past, width, start, block_start)
++        second = scores(q, block, pool, zero, table, bias, layer, head, past, width, start + SPAN, block_start)
+         return pl.concat(first, second)
+ 
+     @pl.jit.inline
+-    def quad(q: pl.Tensor, block: pl.Tensor, pool: pl.Tensor, zero: pl.Tensor,
+-             table: pl.Tensor, bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-             past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
+-        first = pair(q, block, pool, zero, table, bias, layer, head, past, width, start)
+-        second = pair(q, block, pool, zero, table, bias, layer, head, past, width, start + 2 * SPAN)
++    def quad(q: pl.Tensor[[M, D], pl.BF16], block: pl.Tensor[[BLOCK_ROWS, HK * D], pl.BF16], pool: pl.Tensor[[ROWS, D], pl.BF16], zero: pl.Tensor[[SPAN, D], pl.BF16],
++             table: pl.Tensor[[batch_size * TABLE_COLUMNS], pl.INT32], bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
++             past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32], block_start: pl.Scalar[pl.INT32]):
++        first = pair(q, block, pool, zero, table, bias, layer, head, past, width, start, block_start)
++        second = pair(q, block, pool, zero, table, bias, layer, head, past, width, start + 2 * SPAN, block_start)
+         return pl.concat(first, second)
+ 
+     @pl.jit.inline
+-    def octet(q: pl.Tensor, block: pl.Tensor, pool: pl.Tensor, zero: pl.Tensor,
+-              table: pl.Tensor, bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-              past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
+-        first = quad(q, block, pool, zero, table, bias, layer, head, past, width, start)
+-        second = quad(q, block, pool, zero, table, bias, layer, head, past, width, start + 4 * SPAN)
++    def octet(q: pl.Tensor[[M, D], pl.BF16], block: pl.Tensor[[BLOCK_ROWS, HK * D], pl.BF16], pool: pl.Tensor[[ROWS, D], pl.BF16], zero: pl.Tensor[[SPAN, D], pl.BF16],
++              table: pl.Tensor[[batch_size * TABLE_COLUMNS], pl.INT32], bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
++              past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32], block_start: pl.Scalar[pl.INT32]):
++        first = quad(q, block, pool, zero, table, bias, layer, head, past, width, start, block_start)
++        second = quad(q, block, pool, zero, table, bias, layer, head, past, width, start + 4 * SPAN, block_start)
+         return pl.concat(first, second)
+ 
+     score_kernel = scores if streaming else {1: scores, 2: pair, 4: quad, 8: octet}[C // SPAN]
+ 
++    @pl.jit.inline
++    def fixed_values(q: pl.Tensor[[M, D], pl.BF16], key: pl.Tensor, value: pl.Tensor,
++                     key_flat: pl.Tensor, value_flat: pl.Tensor, zero: pl.Tensor[[SPAN, D], pl.BF16],
++                     table: pl.Tensor[[batch_size * TABLE_COLUMNS], pl.INT32], bias: pl.Tensor, layer: pl.Scalar[pl.INT32],
++                     kv: pl.Scalar[pl.INT32], past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32],
++                     block_start: pl.Scalar[pl.INT32]):
++        score = score_kernel(q, key, key_flat, zero, table, bias, layer, kv, past, width, 0, block_start)
++        exponential = pl.exp(pl.row_expand_sub(score, pl.row_max(score)))
++        probability = pl.cast(pl.row_expand_div(exponential, pl.row_sum(exponential)), pl.BF16, mode="rint")
++        total = pl.create_tensor([M, D], dtype=pl.FP32)
++        for part in pl.range(C // SPAN):
++            start = part * SPAN
++            values = gather(value_flat, value, zero, table, layer, kv, past, width, start, block_start)
++            p = pl.slice(probability, [M, SPAN], [0, start])
++            total = pl.matmul_acc(total, p, values, init_cond=(part == 0))
++        return total
++
++    if batch_size > 1:
++        # One grid for independent request/head pairs. Each task reads only its own page table.
++        tasks = batch_size * HQ
++        blocks = min(tasks, 48)
++
++        @pl.jit.inline
++        def batched(query: pl.Tensor, key: pl.Tensor, value: pl.Tensor, gate: pl.Tensor,
++                    key_pool: pl.Tensor, value_pool: pl.Tensor, tables: pl.Tensor, biases: pl.Tensor,
++                    plan: pl.Tensor, output: pl.Tensor, layer: pl.Scalar[pl.INT32]):
++            complete_tables = pl.reshape(tables, [batch_size * TABLE_COLUMNS])
++            key_flat = pl.reshape(key_pool, [ROWS, D])
++            value_flat = pl.reshape(value_pool, [ROWS, D])
++            zero = pl.create_tensor([SPAN, D], dtype=pl.BF16)
++            with pl.spmd(1, name_hint="orthrus_batched_attention_zero"):
++                row = pl.tile.get_block_idx() * SPAN
++                zero[row:row + SPAN, 0:D] = pl.full([SPAN, D], dtype=pl.BF16, value=0.)
++            with pl.spmd(blocks, name_hint="orthrus_batched_paged_attention",
++                         optimizations=[pl.cross_core_slot(slot_num=SLOTS)]):
++                for task in pl.range(pl.tile.get_block_idx(), tasks, blocks):
++                    seq, head = task // HQ, task % HQ
++                    kv = head // (HQ // HK)
++                    first = seq * M
++                    past = pl.cast(pl.read(plan, [seq, 1]), pl.INDEX)
++                    width = pl.cast(pl.read(plan, [seq, 2]), pl.INDEX)
++                    bias = pl.slice(biases, [1, C], [seq, 0])
++                    q = pl.slice(query, [M, D], [first, head * D])
++                    total = fixed_values(q, key, value, key_flat, value_flat, zero,
++                                         complete_tables, bias, layer, kv, past, width, first)
++                    attended = pl.cast(total, pl.BF16, mode="rint")
++                    raw_gate = pl.cast(pl.slice(gate, [M, D], [first, head * D]), pl.FP32)
++                    sigmoid = pl.cast(pl.recip(pl.add(pl.exp(pl.neg(raw_gate)), 1.)), pl.BF16, mode="rint")
++                    result = pl.cast(pl.mul(pl.cast(attended, pl.FP32), pl.cast(sigmoid, pl.FP32)),
++                                     pl.BF16, mode="rint")
++                    row = seq * 8
++                    output[row:row + 8, head * D:(head + 1) * D] = pl.slice(result, [8, D], [0, 0])
++            return output
++
++        return batched, None
++
+     @pl.jit.inline
+     def paged(query: pl.Tensor, key: pl.Tensor, value: pl.Tensor, gate: pl.Tensor,
+               key_pool: pl.Tensor, value_pool: pl.Tensor, table: pl.Tensor[[TABLE_COLUMNS], pl.INT32], bias: pl.Tensor,
+@@ -117,14 +175,14 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+                 weighted = pl.full([M, D], dtype=pl.FP32, value=0.)
+                 for part in pl.range(parts):
+                     start = part * SPAN
+-                    score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
++                    score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start, 0)
+                     updated_maximum = pl.maximum(maximum, pl.reshape(pl.row_max(score), [1, M]))
+                     previous_scale = pl.exp(pl.sub(maximum, updated_maximum))
+                     probability_mass = pl.exp(pl.row_expand_sub(score, pl.reshape(updated_maximum, [M, 1])))
+                     normalizer = pl.add(pl.mul(normalizer, previous_scale), pl.reshape(pl.row_sum(probability_mass), [1, M]))
+                     if one_pass:
+                         p = pl.cast(probability_mass, pl.BF16, mode="rint")
+-                        values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
++                        values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start, 0)
+                         contribution = pl.matmul(p, values, out_dtype=pl.FP32)
+                         weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(previous_scale, [M, 1])), contribution)
+                     maximum = updated_maximum
+@@ -135,19 +193,19 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+                     # against all visible keys before casting the probabilities.
+                     for part in pl.range(parts):
+                         start = part * SPAN
+-                        score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
++                        score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start, 0)
+                         exponential = pl.exp(pl.row_expand_sub(score, pl.reshape(maximum, [M, 1])))
+                         p = pl.cast(pl.row_expand_div(exponential, pl.reshape(normalizer, [M, 1])), pl.BF16, mode="rint")
+-                        values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
++                        values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start, 0)
+                         total = pl.matmul_acc(total, p, values, init_cond=(part == 0))
+             else:
+-                fixed_score = score_kernel(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, 0)
++                fixed_score = score_kernel(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, 0, 0)
+                 fixed_exponential = pl.exp(pl.row_expand_sub(fixed_score, pl.row_max(fixed_score)))
+                 probability = pl.cast(pl.row_expand_div(fixed_exponential, pl.row_sum(fixed_exponential)), pl.BF16, mode="rint")
+                 # 先保持固定区间累加，避免跨 Cube/Vector 的条件输出携带状态。
+                 for part in pl.range(C // SPAN):
+                     start = part * SPAN
+-                    values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
++                    values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start, 0)
+                     p = pl.slice(probability, [M, SPAN], [0, start])
+                     total = pl.matmul_acc(total, p, values, init_cond=(part == 0))
+             attended = pl.cast(total, pl.BF16, mode="rint")
+@@ -194,13 +252,13 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+                 last = pl.min(first + group_tokens // SPAN, pages)
+                 for p in pl.range(first, last):
+                     start = p * SPAN
+-                    score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
++                    score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start, 0)
+                     next_peak = pl.maximum(peak, pl.reshape(pl.row_max(score), [1, M]))
+                     correction = pl.exp(pl.sub(peak, next_peak))
+                     exponent = pl.exp(pl.row_expand_sub(score, pl.reshape(next_peak, [M, 1])))
+                     mass = pl.add(pl.mul(mass, correction), pl.reshape(pl.row_sum(exponent), [1, M]))
+                     pbf = pl.cast(exponent, pl.BF16, mode="rint")
+-                    page_values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
++                    page_values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start, 0)
+                     contribution = pl.matmul(pbf, page_values, out_dtype=pl.FP32)
+                     weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(correction, [M, 1])), contribution)
+                     peak = next_peak
+@@ -330,3 +388,14 @@ def make_streaming_paged_attention(shape, *, physical_pages, pool_layers, one_pa
+     return _make_fixed_attention(shape, physical_pages=physical_pages, pool_layers=pool_layers,
+                                  capacity=None, skip_full_history_zero=True, one_pass=one_pass,
+                                  partition_tokens=partition_tokens)
++
++
++def make_batched_paged_attention(shape, *, physical_pages, pool_layers, batch_size):
++    if shape.block_size != 16 or shape.query_tile != 16 or shape.page_size != 128:
++        raise ValueError("Batched draft attention requires 16 compute rows and 128-token pages")
++    if shape.context not in (512, 1024) or batch_size not in (4, 8):
++        raise ValueError("Batched draft attention supports four or eight K8 requests up to 1024 positions")
++    attention, _ = _make_fixed_attention(shape, physical_pages=physical_pages, pool_layers=pool_layers,
++                                         capacity=shape.context, skip_full_history_zero=True,
++                                         batch_size=batch_size)
++    return attention
