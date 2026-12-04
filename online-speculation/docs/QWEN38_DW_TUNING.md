@@ -1209,3 +1209,18 @@ K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。
 | 双请求 temperature 1 | 19.93 → 19.80 | 858.50 → 857.64 |
 
 单请求 512／768／1024／1536 行的目标预填实测减少约 23%–25%。双请求预填沿用原有编排，未观察到稳定收益。此轮验证的是两项改动一起接入的效果，验证任务参数缓存的单独收益尚待单独测量。 [基线](validation/pypto-qwen38/tp2-round6-20261201/upstream-prefill-orthrus-base.json) · [优化候选](validation/pypto-qwen38/tp2-round6-20261201/upstream-prefill-orthrus-optimized.json)
+
+### 上游新版 AR／MTP3 与已验证 Orthrus 的同卡基线
+
+61 卡 5/6、TP2、BF16、最大上下文 1024、预填上限 128、总批预算 256。用上游原生 `3e5d21c` 运行 AR 和 MTP3，用已验证的 `08eb3bb` 运行 Orthrus。12 个跨页 GSM8K 输入为 511–896 token，每请求输出 64 token。各原生和 Orthrus 路径的 greedy 序列与同并发 AR 逐 token 一致。
+
+| 模式 | 单请求 tok/s | 双请求 tok/s |
+| --- | ---: | ---: |
+| 原生 AR | 18.98 | 32.91 |
+| 原生 MTP3 | 45.66 | 65.37 |
+| Orthrus 三候选，历史 head | 29.40 | 46.62 |
+| Orthrus 实测最快，历史 head | 30.82 | 47.54 |
+| Orthrus 受控约 4.48 接受，最快档 | 43.19 | 64.45 |
+| Orthrus 受控约 5.30 接受，七候选 | 46.65 | 69.27 |
+
+受控组实际执行 Orthrus 起草，再替换候选 ID 控制接受前缀。以七候选两点线性插值，追平当前 MTP3 约需平均接受 5.09／4.67 个候选。严格使用此请求流和配置解读该估算。正式三路对照与上节 2048／1536 预填优化 A/B 是两组独立实验。 [三路原始汇总](validation/pypto-qwen38/tp2-round6-20261201/upstream-3e5d21c-fixed-summary.json)
