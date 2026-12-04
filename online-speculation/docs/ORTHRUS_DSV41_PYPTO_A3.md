@@ -30,17 +30,17 @@ K16 last-1 在线短测的第 39 层反向缓存中，FFN 输入第 2、4、5 �
 | Simpler CPU 模拟，0.0.2 工具链 | K16，第 39 层反向，7 个教师位置 | 使用上一条前向保存的槽位和路由，运行原生 EP16 专家反向回传，38 个路由专家 ID，FP32 FFN 输入梯度相对 L2 为 0.224%。给定专家输入梯度的单独对照为 0.222%。CPU 模拟使用 180 秒调度等待，生产超时保持原值。 |
 | 0.0.2 编译器和运行时 | K16 last-1 / last-2、K8 冻结 | 当前 Lib 的 EP16 整图编译与 Draft manifest 校验均通过。云道原版 Lib 的最小修订通过 Serving `--prepare-only`，按 DP4/TP4/EP16 注册 Prefill、Decode、Draft 及在线更新共 33 张图、56 个 callable。 |
 
-`validate_dsv41_a3_ffn_boundary.py` 可用 `--last-layers 1/2` 复查 TP4 固定槽位。测试替换 Attention 投影和 MoE 输出，保留相关调度和写入路径。16 卡云道验收需使用原失败用例，检查 FFN 输入及归一化缓存、各 rank 梯度、更新版本递增和 greedy 对照。单卡和 CPU 模拟覆盖叶子和通信逻辑，真实云道运行仍待验收。
+`validate_dsv41_a3_ffn_boundary.py` 可用 `--last-layers 1/2` 复查 TP4 固定槽位。测试替换 Attention 投影和 MoE 输出，保留相关调度和写入路径。云道实测见下方的 16 卡短测记录。
 
 ### 0.0.2 在线短测补丁
 
-0.0.2 用的新版 TV 与首步零梯度保护已通过同镜像的 33 张图、56 个 callable 编译和宿主注册。111 真卡通过 Adam 可恢复序列，三张通信测试图和全词表 TV 交错执行 32 次并正常回收。EP16 CPU 重放通过真实第 39 层专家反向。云道短测脚本单次进程内做 AR、固定 Draft、三次在线更新及更新后留出请求，终端按 30 秒报告阶段。若清理失败，终端保留 Draft 或 Verify 的首错；若 loss 梯度全为零，则打印 FP64 参考在 BF16 上仍有多少非零元素。脚本和单层证据的指纹见 [验证记录](validation/dsv41/pypto-a3-online-layer-replay-20261203.json)。上次 p2:comm_d0 只留下窗口回收错误，真实 16 卡通信及完整短测仍待云道验收。
+0.0.2 用的新版 TV 与首步零梯度保护已通过同镜像的 33 张图、56 个 callable 编译和宿主注册。111 真卡通过 Adam 可恢复序列，三张通信测试图和全词表 TV 交错执行 32 次并正常回收。EP16 CPU 重放通过真实第 39 层专家反向。云道短测脚本单次进程内做 AR、固定 Draft、三次在线更新及更新后留出请求，终端按 30 秒报告阶段。若清理失败，终端保留 Draft 或 Verify 的首错；若 loss 梯度全为零，则打印 FP64 参考在 BF16 上仍有多少非零元素。较早的 p2:comm_d0 短测只留下窗口回收错误。[脚本和单层证据](validation/dsv41/pypto-a3-online-layer-replay-20261203.json)
 
 ### 云道整图零梯度定位
 
 K16 last-1 的云道短测捕获 3 次，每次 7 个教师位置。FFN 原始输入与归一化缓存全部为零。TV、LM Head、FFN 和 FFN mHC 的已检查梯度有限且非零，Attention Post 输出开始全零，Adam 跳过三次更新。权重切片诊断原先把内部地址传给了设备回读。用分配基址和切片字节偏移的修正通过 910B3 实卡验证。
 
-同环境在 111 上以真实第 39 层 W8A8 权重做 EP16 CPU 单层重放。交替运行普通 Draft 和捕获，DP0 与 DP2 的 Attention 后混合系数、FFN 输入、归一化缓存均非零。原生 Attention Post VJP 对照 FP64 的最大相对 L2 为 1.12e-7，TP4 广播逐位一致。主动将保存的 Attention post-mix 清零，可复现输入梯度非零而输出投影梯度全零。还原系数后梯度逐位恢复。云道全图实际从哪个输入开始异常仍待定位。验证脚本可用 `--a3 --simulator --block 16 --last-layers 1 --fixture-tp 4` 复跑该对照。[本轮证据](validation/dsv41/pypto-a3-cloud-gradient-boundary-20261203.json)
+同环境在 111 上以真实第 39 层 W8A8 权重做 EP16 CPU 单层重放。交替运行普通 Draft 和捕获，DP0 与 DP2 的 Attention 后混合系数、FFN 输入、归一化缓存均非零。原生 Attention Post VJP 对照 FP64 的最大相对 L2 为 1.12e-7，TP4 广播逐位一致。主动将保存的 Attention post-mix 清零，可复现输入梯度非零而输出投影梯度全零。还原系数后梯度逐位恢复。验证脚本可用 `--a3 --simulator --block 16 --last-layers 1 --fixture-tp 4` 复跑该对照。[本轮证据](validation/dsv41/pypto-a3-cloud-gradient-boundary-20261203.json)
 
 一次定位短测在 K16 last-1 的首个训练请求执行前为活跃捕获槽位打标记。终端的 FFN_TAPE 显示未写和已写为零的行数。FFN_ATTN_GRAD 对照捕获后与 VJP 入口的系数，并使用相同梯度输入在 CPU 上计算 Wo 梯度参考。标记的保留与覆盖在 910B3 上验证通过。0.0.2 镜像中的启动脚本也通过五种注入状态的终端输出验收。此短测用于确定修复位置。
 
@@ -48,7 +48,19 @@ K16 last-1 的云道短测捕获 3 次，每次 7 个教师位置。FFN 原始�
 
 Draft 原来在子进程启动后才分配共享的 `moe_num_tokens` 张量。旧版 0.0.2 工具链在 SIM 中从子进程复制该地址时段错误，随后只在退出处报告通信窗口回收异常。独立测试确认故障地址等于父进程新分配的计数地址。Serving 在启动 worker 前分配并登记这段共享内存，将原张量传给 Draft。0.0.2 既有 Prefill 和 Decode 产物的校验通过。
 
-111 用真实第 39 层 W8A8 权重按 EP16 回放原生 Draft 结尾，保留原生参数形状。修复前在冻结 Draft 复制输入时失败。修复后冻结与捕获的 7 个候选 token 相同，Attention 系数、FFN 输入及归一化缓存的 7 行全部写入且有限。随后执行一次普通 Draft，待反向的 79 个张量逐位一致。控制张量前置分配也在 910B3 上验证。用原生第 39 层捕获与 7 行构造教师反馈跑完整 reverse、Adam 和发布，梯度范数 74.0464，版本升到 1，实际执行的 FP32 sink 分片 16 个元素全部改变。真实 16 卡整模的更新结果仍需云道确认。[原始边界与证据](validation/dsv41/pypto-a3-draft-host-count-fix-20261203.json)
+111 用真实第 39 层 W8A8 权重按 EP16 回放原生 Draft 结尾，保留原生参数形状。修复前在冻结 Draft 复制输入时失败。修复后冻结与捕获的 7 个候选 token 相同，Attention 系数、FFN 输入及归一化缓存的 7 行全部写入且有限。随后执行一次普通 Draft，待反向的 79 个张量逐位一致。控制张量前置分配也在 910B3 上验证。用原生第 39 层捕获与 7 行构造教师反馈跑完整 reverse、Adam 和发布，梯度范数 74.0464，版本升到 1，实际执行的 FP32 sink 分片 16 个元素全部改变。[原始边界与证据](validation/dsv41/pypto-a3-draft-host-count-fix-20261203.json)
+
+### 2026-12-04 云道 16 卡短测
+
+0.0.2 镜像使用真实 W8A8 权重，K16 last-1，Verify 宽度 8。原失败用例的整模短测 `grad-smoke.2Vw6bU` 通过，三次更新均生效，版本依次升至 1、2、3。固定、在线和更新后冻结起草均通过同组 AR 的 greedy token 对照。
+
+| 更新版本 | 教师位置 | TV loss | 梯度范数 | Wo 梯度最大绝对误差 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 7 | 0.879939 | 34.213677 | 0 |
+| 2 | 7 | 0.855907 | 31.561707 | 0 |
+| 3 | 7 | 0.773681 | 39.123139 | 0 |
+
+三次更新均无异常梯度分片。每次捕获的 Attention 后混合系数、FFN 输入和归一化缓存都通过写入检查，未写、全零和非有限行计数均为 0。GSM8K 接受率和端到端吞吐待独立测量。[终端证据](validation/dsv41/pypto-a3-draft-host-count-fix-20261203.json)
 
 ## 准备
 

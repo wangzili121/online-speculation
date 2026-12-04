@@ -224,5 +224,28 @@
       }
     ],
     "clean_teardown": true
+  },
+  "yundao_16_device_smoke": {
+    "date": "2026-12-04",
+    "source": "user-reported terminal output",
+    "attempt": "grad-smoke.2Vw6bU",
+    "image_version": "0.0.2",
+    "graph": "80ded666f830",
+    "target_quantization": "W8A8",
+    "topology": {"devices": 16, "dp": 4, "tp": 4, "ep": 16},
+    "shape": {"draft_block": 16, "verify_width": 8, "online_last_layers": 1},
+    "passed": true,
+    "exit_code": 0,
+    "captures": 3,
+    "updates": [
+      {"version": 1, "applied": true, "teacher_rows": 7, "loss": 0.879939079284668, "gradient_norm": 34.213677005702294, "bad_shards": 0, "wo_grad_max_abs_diff": 0.0},
+      {"version": 2, "applied": true, "teacher_rows": 7, "loss": 0.8559074401855469, "gradient_norm": 31.56170657020359, "bad_shards": 0, "wo_grad_max_abs_diff": 0.0},
+      {"version": 3, "applied": true, "teacher_rows": 7, "loss": 0.7736812233924866, "gradient_norm": 39.12313850475967, "bad_shards": 0, "wo_grad_max_abs_diff": 0.0}
+    ],
+    "per_capture_tapes": {
+      "attention_post": {"unwritten": 0, "all_zero": 0, "nonfinite": 0},
+      "ffn_input": {"unwritten": 0, "all_zero": 0, "nonfinite": 0},
+      "ffn_normalized": {"unwritten": 0, "all_zero": 0, "nonfinite": 0}
+    }
   }
 }
