@@ -230,7 +230,7 @@ def tokenize_workload(args, tokenizer):
     # contamination require the training team's provenance or a separate audit.
     used_prompts, used_ids = set(excluded), set()
     pools = {}
-    max_input = args.context - args.max_tokens
+    max_input = args.max_input_tokens or args.context - args.max_tokens
     for split, count in (("holdout", args.holdout), ("stream", args.stream)):
         for domain in wanted:
             if not count:

@@ -37,7 +37,9 @@ def arguments():
     parser.add_argument("--exclude", type=Path)
     parser.add_argument("--stream", type=int, default=128, help="Requests per domain for online adaptation")
     parser.add_argument("--holdout", type=int, default=32, help="Independent requests per domain")
-    parser.add_argument("--context", type=int, choices=(512, 1024), default=1024)
+    parser.add_argument("--context", type=int, choices=(512, 1024, 2048), default=1024)
+    parser.add_argument("--max-input-tokens", type=int,
+                        help="Keep the same eligible prompt pool when comparing output budgets")
     parser.add_argument("--max-tokens", type=int, default=192)
     parser.add_argument("--width", type=int, default=8)
     parser.add_argument("--candidates", type=int, default=7)
@@ -54,6 +56,8 @@ def arguments():
     args = parser.parse_args()
     if min(args.stream, args.max_tokens) < 1 or args.holdout < 0 or args.max_tokens >= args.context:
         parser.error("Require a nonempty stream, a nonnegative holdout and 1 <= max-tokens < context")
+    if args.max_input_tokens is not None and not 1 <= args.max_input_tokens <= args.context - args.max_tokens:
+        parser.error("--max-input-tokens must fit in context after reserving max-tokens")
     if args.layers and not args.holdout:
         parser.error("Online updates require a holdout")
     if args.domain == "dspark" and (

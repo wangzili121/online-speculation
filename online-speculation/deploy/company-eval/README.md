@@ -39,7 +39,9 @@ Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `de3a3358c6781cfeb79b
 
 `bash run.sh dspark` 用上游原生 serving `3e5d21c` 跑 AR 和 MTP3，用 `421bba2` 跑固定 head 的 Orthrus。两个源码版本来自同一个 Qwen3.8-27B fork，使用相同的 PyPTO 运行时和基模。测试用 DeepSpec 发布的 GSM8K、MATH500、AIME25、MBPP、HumanEval、LiveCodeBench、MT-Bench、Alpaca 和 Arena-Hard-v2 提示词。每套取 24 条能放进上下文预算的首轮提示，统一使用 TP2、单请求、greedy、1024 总上下文和最多 192 个输出 token。三种模式各加载一次模型，Orthrus 使用固定 head 和 K8 七候选。可传 `--stream 1 --max-tokens 48` 检查链路。
 
-结果目录中的 `summary.md` 和 `results.csv` 按数据集给出各组的 serving 提交、吞吐、每轮平均接受数、起草和目标调用的墙钟耗时。MTP3 的目标调用包含融合的浅层起草。完整请求流和纯解码轮耗时分开记录。
+结果目录中的 `summary.md` 和 `results.csv` 按数据集给出各组的 serving 提交、端到端吞吐、相对 AR 和 MTP3 的收益、纯解码吞吐、输出长度和触及上限的请求数。每轮实际产出包含主模型补出的 token，排除 prefill 的首 token，另记 draft 接受数与起草／验证耗时。MTP3 的目标调用包含融合的浅层起草。与对应基线输出分叉的数据集保留原始指标，加速比留空。
+
+已有完整 `report.json` 时，在评测目录执行 `python3 summary_dspark.py "$RUN_DIR"` 即可重出汇总。对照 192 和 512 两档输出预算时，两组均加 `--context 2048 --max-input-tokens 832` 并使用同一 seed 和 `--stream`，分别设 `--max-tokens 192` 与 `--max-tokens 512`。结果保存在不同的运行目录。
 
 `inference` 使用同一对卡和同一请求流比较 AR、原生 MTP3 和固定 head 的 Orthrus。使用与 `dspark` 相同的两份源码。Orthrus 默认 K8、七个候选、greedy，启动时关闭学习器，启用固定 head 专用的起草与验证路径。用 `--concurrency 2` 可另测双请求。
 
