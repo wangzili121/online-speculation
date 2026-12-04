@@ -1265,3 +1265,16 @@ Orthrus 将该配对读权重路径扩展到仅有一个 128 行尾块的单请�
 | temperature 1 | 16.64 → 17.09 | 247.13 → 218.78 | 376.22 → 314.26 | 56.28 → 55.15 | 58.69 → 58.45 |
 
 收益以预填为主。greedy 中三个 384 行预填合计 642.62→536.04 ms，两个 640 行合计 658.37→534.05 ms。部署源码为 `01532e2`。 [基线](validation/pypto-qwen38/tp2-round6-20261201/single-prefill-coverage-base.json) · [优化](validation/pypto-qwen38/tp2-round6-20261201/single-prefill-coverage-optimized.json)
+
+### 单请求将起草 FFN 归约与下一层 RMSNorm 合并
+
+固定 K8 单请求起草在 FFN 逐行 TP 归约和残差加法之后直接计算下一层的输入 RMSNorm。保留原有 BF16 舍入位置和 40 组归约顺序。第一层输入与最后一层输出保持原路径。
+
+61 A2 卡 2/4、BF16 TP2、2048 上下文、1536 预填上限和 token 预算、K8 七候选。两路同实例并用已发布的预填优化，固定同一 head。greedy 为六条 113–768 token 输入，每条固定输出 48。temperature 1 Top-K8 用其中三条。两路输出、接受数和采样随机状态完全一致，同一前缀和状态下抽查 7 行完整 BF16 draft logits 逐位一致。
+
+| 单请求 | 起草 ms/验证调用 | tok/s | TPOT P50 ms | TPOT P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| greedy | 40.06 → 38.71 | 35.29 → 35.75 | 25.38 → 24.95 | 28.84 → 28.47 |
+| temperature 1 | 79.75 → 78.66 | 18.16 → 18.26 | 52.44 → 52.21 | 54.59 → 54.22 |
+
+起草统计包括采样提案阶段，按验证调用摊销。该次 greedy 的 TTFT P50 160.56→161.35 ms，变化小于 1%。部署提交 `bcee7c8`。 [原始数据](validation/pypto-qwen38/tp2-round6-20261201/single-draft-next-norm-tp2.json)
