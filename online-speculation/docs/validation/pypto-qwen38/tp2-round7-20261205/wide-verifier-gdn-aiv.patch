@@ -1,0 +1,20 @@
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -4366,7 +4366,7 @@
+     counts: pl.Tensor, row_offsets: pl.Tensor, slots: pl.Tensor,
+     states: pl.Tensor, snapshots: pl.Tensor, out: pl.Tensor,
+     layer: pl.Scalar[pl.INT32], snapshot_mode: pl.Scalar[pl.INT32], resume_counts: pl.Tensor,
+-    tile_rows: pl.constexpr,
++    tile_rows: pl.constexpr, full_aiv: pl.constexpr = False,
+ ):
+     batch = pl.tensor.dim(counts, 0)
+     bank_rows = pl.tensor.dim(snapshots, 1) * 48 * 3072
+@@ -4374,7 +4374,7 @@
+     state_rows = pl.reshape(states, [32 * 48 * 3072, 128])
+     logical = batch * 24
+     physical = pl.min(logical, 64)
+-    if tile_rows == 4:
++    if tile_rows == 4 or full_aiv:
+         if snapshot_mode > 0:
+             # Keep verification in one AIV wave and spread all heads across it.
+             physical = pl.min(logical, pl.system.available_aiv_count())
