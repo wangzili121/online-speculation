@@ -1250,3 +1250,18 @@ K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。
 | 2 | 32.91 | 65.37 | 3.50 → 62.67；4.48 → 68.38；5.30 → 75.96 | 3.96 |
 
 接受数按请求的验证轮次统计，只计被接受的 draft 候选。每轮实际执行 draft、验证与提交，通过回放 AR token ID 控制接受数。交叉点由吞吐最接近且分居 MTP3 两侧的实测点线性插值得到。结果适用于本次请求形状和并发，训练 head 的自然接受分布仍需单独端到端复测。 [原始 Orthrus 输出](validation/pypto-qwen38/tp2-round6-20261201/upstream-421bba2-fixed-orth8.json) · [三路汇总](validation/pypto-qwen38/tp2-round6-20261201/upstream-421bba2-fixed-summary.json) · [插值记录](validation/pypto-qwen38/tp2-round6-20261201/upstream-421bba2-crossover.json)
+
+### 单请求预填补齐最后一个 128 行 tile
+
+Orthrus 将该配对读权重路径扩展到仅有一个 128 行尾块的单请求预填，以及最后一个不足 128 行、物理分配仍为 128 行的场景。GDN Q/Z 使用已有的成对投影和尾 tile，FFN 下投影补算最后一个 128 行 tile。验证回读对较大的共享记录缓冲进行向量化检查，异常记录交回原有校验。
+
+111 A2 卡 7 上使用真实 rank 0 BF16 权重，四层连续运行。384 行的 Q/Z 为 3.651→1.613 ms，FFN 为 4.883→2.939 ms。640 行的 Q/Z 为 5.269→1.965 ms，FFN 为 7.796→4.397 ms。四组的 Q/Z BF16、FFN 中间 BF16 及下投影 FP32 全部逐位一致。 [单卡原始数据](validation/pypto-qwen38/tp2-round6-20261201/single-prefill-384-640-a2.json)
+
+61 A2 卡 2/6、BF16、TP2、2048 上下文、1536 预填上限和 token 预算、K8 七候选，冻结同一 head。greedy 13 条 113–896 token 输入，各输出 48 token。temperature 1 Top-K8 取其中四条。两臂输出、接受数和采样随机状态完全一致。P95 描述本组请求的样本分位数。
+
+| 单请求 | tok/s | TTFT P50 ms | TTFT P95 ms | TPOT P50 ms | TPOT P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| greedy | 34.63 → 35.84 | 216.76 → 181.33 | 446.67 → 357.93 | 25.32 → 24.80 | 27.52 → 27.16 |
+| temperature 1 | 16.64 → 17.09 | 247.13 → 218.78 | 376.22 → 314.26 | 56.28 → 55.15 | 58.69 → 58.45 |
+
+收益以预填为主。greedy 中三个 384 行预填合计 642.62→536.04 ms，两个 640 行合计 658.37→534.05 ms。部署源码为 `01532e2`。 [基线](validation/pypto-qwen38/tp2-round6-20261201/single-prefill-coverage-base.json) · [优化](validation/pypto-qwen38/tp2-round6-20261201/single-prefill-coverage-optimized.json)
