@@ -1,4 +1,4 @@
-"""Write paired, per-dataset inference results for the pinned DeepSpec prompts."""
+"""Summarize paired DeepSpec runs by dataset, concurrency, and repeat."""
 
 from collections import defaultdict
 import csv
@@ -7,109 +7,176 @@ from pathlib import Path
 from statistics import median
 import sys
 
+from benchmark import metrics
 from prepare_data import DEEPSPEC_HASHES, DEEPSPEC_REV
 
 
-def summarize(root):
+ARMS = {"ar": "AR", "mtp": "MTP3", "fixed": "Orthrus K8"}
+
+
+def load_run(root):
     report = json.loads((root / "report.json").read_text())
     config = report["config"]
+    concurrency = config["concurrency"]
     if (not report["complete"] or report.get("deepspec_revision") != DEEPSPEC_REV
             or not config["mtp"] or config["layers"] or config["temperature"]
-            or config["concurrency"] != 1 or (config["width"], config["candidates"]) != (8, 7)
+            or concurrency not in (1, 2, 4) or (config["width"], config["candidates"]) != (8, 7)
             or report["arm_settings"]["fixed"]["verify_rows"] != 8):
         raise ValueError("Expected a complete, paired DeepSpec K8 inference report")
-
-    pins = report["source_pins"]
-    native_pin = pins.get("native", pins["qwen"])
-    arms = (("ar", "AR"), ("mtp", "MTP3"), ("fixed", "Orthrus K8"))
-    phases = report["phases"]
-    by_arm = {}
-    for arm, _ in arms:
-        by_domain = defaultdict(list)
-        for batch in phases[f"{arm}_stream"]["batches"]:
-            by_domain[batch["domain"]].extend(batch["requests"])
-        by_arm[arm] = by_domain
-
-    rows = []
+    workload = json.loads((root / "workload.json").read_text())
+    prompts = defaultdict(list)
+    for wave in workload["stream"]:
+        if len(wave) != concurrency or any(row["domain"] != wave[0]["domain"] for row in wave):
+            raise ValueError("Expected homogeneous, complete request waves")
+        prompts[wave[0]["domain"]].append(wave)
     for name, expected_hash in DEEPSPEC_HASHES.items():
         if report["dataset_hashes"][f"deepspec-{name}.jsonl"] != expected_hash:
             raise ValueError(f"Unexpected {name} prompt revision")
-        ar = phases["ar_stream"]["by_domain"][name]["output_tok_s"]
-        mtp = phases["mtp_stream"]["by_domain"][name]["output_tok_s"]
-        reference = by_arm["ar"][name]
-        request_ids = [request["id"] for request in reference]
-        if len(request_ids) != config["stream"] or len(set(request_ids)) != len(request_ids):
-            raise ValueError(f"Incomplete {name}/ar request coverage")
-        mismatches = {}
-        for arm, _ in arms:
-            requests = by_arm[arm][name]
-            if [request["id"] for request in requests] != request_ids:
-                raise ValueError(f"Unpaired request coverage for {name}/{arm}")
-            mismatches[arm] = sum(a["tokens"] != b["tokens"] for a, b in zip(reference, requests, strict=True))
+    flattened = {name: [row for wave in waves for row in wave] for name, waves in prompts.items()}
+    if (flattened.keys() != DEEPSPEC_HASHES.keys()
+            or any(len(rows) != config["stream"] or len({row["id"] for row in rows}) != len(rows)
+                   for rows in flattened.values())):
+        raise ValueError("Incomplete or duplicate DeepSpec prompt coverage")
 
-        for arm, label in arms:
-            m = phases[f"{arm}_stream"]["by_domain"][name]
-            c = m["counters"]
-            rounds = c["decode_rounds"]
-            requests = by_arm[arm][name]
-            lengths = [len(request["tokens"]) for request in requests]
-            if m["requests"] != len(requests) or m["output_tokens"] != sum(lengths):
-                raise ValueError(f"Inconsistent request totals for {name}/{arm}")
-            # Prefill produces the first output before any decode round. Using
-            # emitted tokens also accounts for EOS and the final budget limit.
-            decode_tokens = sum(max(0, length - 1) for length in lengths)
-            committed_per_round = decode_tokens / rounds if rounds else None
-            speed = m["output_tok_s"]
-            rows.append(dict(
-                dataset=name, arm=label, serving_sha=pins["qwen"] if arm == "fixed" else native_pin,
-                requests=len(requests), output_tokens=m["output_tokens"],
-                output_tokens_p50=median(lengths),
-                output_cap_hits=sum(request["finish_reason"] == "length" for request in requests),
-                tok_s=speed, vs_ar_pct=None if mismatches[arm] else 100 * (speed / ar - 1),
-                vs_mtp_pct=None if mismatches[arm] or mismatches["mtp"] else 100 * (speed / mtp - 1),
-                decode_rounds=rounds, decode_output_tokens=decode_tokens, accepted=c["accepted"], proposed=c["proposed"],
-                accepted_candidates_per_round=m["accepted_per_draft_round"], acceptance=m["candidate_acceptance"],
-                accepted_length_including_bonus=committed_per_round if arm != "ar" else None,
-                decode_output_tok_s=decode_tokens / (c["decode_round_ns"] / 1e9) if c["decode_round_ns"] else None,
-                draft_ms_per_decode_round=c["decode_draft_ns"] / rounds / 1e6 if c["decode_draft_ns"] else None,
-                target_ms_per_decode_round=c["decode_target_ns"] / rounds / 1e6 if rounds else None,
-                decode_ms_per_round=c["decode_round_ns"] / rounds / 1e6 if rounds else None,
-                flow_ms_per_decode_round=m["seconds"] * 1000 / rounds if rounds else None,
-                verify_calls_per_draft_round=m.get("verify_calls_per_draft_round"), greedy_mismatches=mismatches[arm],
-                ttft_p95_ms=m["ttft_p95_ms"], tpot_p95_ms=m["tpot_p95_ms"]))
+    repeats = [report, *report.get("repeats", [])]
+    if len(repeats) != config.get("repeats", 1):
+        raise ValueError("Incomplete DeepSpec repeats")
+    measured = []
+    for repeat in repeats:
+        arms = {}
+        for arm in ARMS:
+            phase = repeat["phases"][f"{arm}_stream"]
+            if [[req["id"] for req in wave["requests"]] for wave in phase["batches"]] != [
+                    [row["id"] for row in wave] for wave in workload["stream"]]:
+                raise ValueError(f"Unpaired request waves for {arm}")
+            by_domain = defaultdict(list)
+            for wave in phase["batches"]:
+                by_domain[wave["domain"]].append(wave)
+            arms[arm] = by_domain
+        measured.append(arms)
+    return report, flattened, measured
 
+
+def dataset_rows(report, measured, name, repeat):
+    batches = {arm: [wave for run in measured for wave in run[arm][name]] for arm in ARMS}
+    totals = {arm: metrics(waves) for arm, waves in batches.items()}
+    requests = {arm: [req for wave in waves for req in wave["requests"]] for arm, waves in batches.items()}
+    mismatches = {arm: sum(a["tokens"] != b["tokens"] for a, b in zip(requests["ar"], values, strict=True))
+                  for arm, values in requests.items()}
+    pins = report["source_pins"]
+    native_pin = pins.get("native", pins["qwen"])
+    rows = []
+    for arm, label in ARMS.items():
+        m = totals[arm]
+        c = m["counters"]
+        rounds = c["decode_rounds"]
+        request_rounds = c.get("decode_request_rounds", rounds)
+        lengths = [len(request["tokens"]) for request in requests[arm]]
+        decode_tokens = sum(max(0, length - 1) for length in lengths)
+        speed = m["output_tok_s"]
+        vs_ar = None if mismatches[arm] else 100 * (speed / totals["ar"]["output_tok_s"] - 1)
+        vs_mtp = None if mismatches[arm] or mismatches["mtp"] else 100 * (speed / totals["mtp"]["output_tok_s"] - 1)
+        conc = report["config"]["concurrency"]
+        rows.append(dict(
+            concurrency=conc, repeat=repeat, dataset=name, arm=label,
+            serving_sha=pins["qwen"] if arm == "fixed" else native_pin,
+            requests=m["requests"], output_tokens=m["output_tokens"], wall_seconds=m["seconds"],
+            output_tokens_p50=median(lengths),
+            output_cap_hits=sum(request["finish_reason"] == "length" for request in requests[arm]),
+            tok_s=speed, vs_ar_pct=vs_ar, vs_mtp_pct=vs_mtp,
+            decode_rounds=rounds, decode_request_rounds=request_rounds,
+            decode_output_tokens=decode_tokens, accepted=c["accepted"], proposed=c["proposed"],
+            accepted_candidates_per_round=c["accepted"] / request_rounds if arm != "ar" and request_rounds else None,
+            acceptance=m["candidate_acceptance"],
+            accepted_length_including_bonus=decode_tokens / request_rounds if arm != "ar" and request_rounds else None,
+            decode_output_tok_s=decode_tokens / (c["decode_round_ns"] / 1e9) if c["decode_round_ns"] else None,
+            draft_ms_per_decode_round=c["decode_draft_ns"] / rounds / 1e6 if c["decode_draft_ns"] and rounds else None,
+            target_ms_per_decode_round=c["decode_target_ns"] / rounds / 1e6 if rounds else None,
+            decode_ms_per_round=c["decode_round_ns"] / rounds / 1e6 if rounds else None,
+            flow_ms_per_decode_round=m["seconds"] * 1000 / rounds if rounds else None,
+            mixed_decode_steps=c.get("mixed_decode_steps"),
+            full_decode_batches=c.get(f"decode_batch_{conc}"),
+            full_draft_batches=c.get(f"draft_batch_{conc}") if arm == "fixed" else None,
+            verify_calls_per_draft_round=m.get("verify_calls_per_draft_round"), greedy_mismatches=mismatches[arm],
+            ttft_p95_ms=m["ttft_p95_ms"], tpot_p95_ms=m["tpot_p95_ms"]))
+    return rows
+
+
+def fmt(value):
+    return "—" if value is None else f"{value:.2f}"
+
+
+def render(report, measured):
+    config = report["config"]
+    conc = config["concurrency"]
+    pins = report["source_pins"]
+    input_cap = config.get("max_input_tokens") or config["context"] - config["max_tokens"]
+    lines = [
+        f"## Concurrency {conc}",
+        "",
+        f"AR/MTP3 `{pins.get('native', pins['qwen'])}` · Orthrus `{pins['qwen']}` "
+        f"· TP{report['tp']} · cards {report['physical_devices']}.",
+        f"Context {config['context']} · input cap {input_cap} · output cap {config['max_tokens']} "
+        f"· {config['stream']} prompts per dataset · {len(measured)} repeat(s) · greedy.",
+        "End-to-end tok/s divides total emitted tokens by total request-wave wall time, including prefill.",
+        "Decode-active measurements include mixed steps when prefill and decode share a batch.",
+        "Accepted candidates per round and committed tokens per round use request decode rounds.",
+        "MTP3 target execution includes fused drafting. Detailed timing and batch counters are in results.csv.",
+        "",
+        "| Dataset | Arm | E2E tok/s by repeat | E2E tok/s | vs AR % | vs MTP3 % | "
+        "Draft accepted/request round | TTFT p95 ms | TPOT p95 ms | Cap hits | AR mismatches |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    rows = []
+    for name in DEEPSPEC_HASHES:
+        individual = [dataset_rows(report, [run], name, i) for i, run in enumerate(measured, 1)]
+        pooled = dataset_rows(report, measured, name, "all")
+        rows.extend(pooled)
+        if len(measured) > 1:
+            for repeat in individual:
+                rows.extend(repeat)
+        for index, row in enumerate(pooled):
+            speeds = " / ".join(fmt(repeat[index]["tok_s"]) for repeat in individual)
+            lines.append(f"| {name} | {row['arm']} | {speeds} | {fmt(row['tok_s'])} | "
+                         f"{fmt(row['vs_ar_pct'])} | {fmt(row['vs_mtp_pct'])} | "
+                         f"{fmt(row['accepted_candidates_per_round'])} | {fmt(row['ttft_p95_ms'])} | "
+                         f"{fmt(row['tpot_p95_ms'])} | {row['output_cap_hits']}/{row['requests']} | "
+                         f"{row['greedy_mismatches']} |")
+    if any(row["greedy_mismatches"] for row in rows):
+        lines += ["", "Speedups are omitted for pairs with divergent greedy outputs."]
+    return rows, lines
+
+
+def summarize(root, matrix=False):
+    runs = [load_run(root / f"c{size}") for size in (1, 2, 4)] if matrix else [load_run(root)]
+    reference, prompts, _ = runs[0]
+    rows, lines = [], ["# Qwen3.8-27B · DeepSpec prompts", ""]
+    for index, (report, workload, measured) in enumerate(runs):
+        if matrix and report["config"]["concurrency"] != (1, 2, 4)[index]:
+            raise ValueError("Report concurrency differs from its matrix directory")
+        for key in ("model_hashes", "head_hashes", "tp", "source_pins", "packages", "host", "physical_devices",
+                    "image_id", "scheduler"):
+            expected = reference.get(key)
+            actual = report.get(key)
+            if key == "scheduler" and expected and actual:
+                expected = {k: v for k, v in expected.items() if k != "max_num_seqs"}
+                actual = {k: v for k, v in actual.items() if k != "max_num_seqs"}
+            if actual != expected:
+                raise ValueError(f"Matrix has different {key}")
+        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats"):
+            if reference["config"].get(key) != report["config"].get(key):
+                raise ValueError(f"Matrix has different {key}")
+        if workload != prompts:
+            raise ValueError("Matrix has different input tokens or per-dataset order")
+        current_rows, current_lines = render(report, measured)
+        rows.extend(current_rows)
+        lines.extend([*current_lines, ""])
     with (root / "results.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-
-    def fmt(value):
-        return "—" if value is None else f"{value:.2f}"
-
-    input_cap = config.get("max_input_tokens") or (config["context"] - config["max_tokens"])
-    lines = [
-        "# Qwen3.8-27B · DeepSpec prompts",
-        "",
-        f"AR/MTP3 `{native_pin}` · Orthrus `{pins['qwen']}` · TP{report['tp']} · cards {report['physical_devices']}.",
-        f"Context {config['context']} · input cap {input_cap} · output cap {config['max_tokens']} "
-        f"· concurrency {config['concurrency']} · greedy.",
-        "End-to-end throughput includes prefill. Decode throughput uses runner wall time after the first token.",
-        "Committed tokens per decode round include target tokens actually emitted, excluding the first prefill token.",
-        "MTP3 target time includes fused drafting. Stage timing and acceptance counters are in results.csv.",
-        "",
-        "| Dataset | Arm | E2E tok/s | vs AR % | vs MTP3 % | Decode tok/s | Committed/round | Draft accepted/round | Output tokens p50 | Cap hits | AR mismatches |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    for row in rows:
-        lines.append(f"| {row['dataset']} | {row['arm']} | {fmt(row['tok_s'])} | "
-                     f"{fmt(row['vs_ar_pct'])} | {fmt(row['vs_mtp_pct'])} | {fmt(row['decode_output_tok_s'])} | "
-                     f"{fmt(row['accepted_length_including_bonus'])} | {fmt(row['accepted_candidates_per_round'])} | "
-                     f"{fmt(row['output_tokens_p50'])} | {row['output_cap_hits']}/{row['requests']} | "
-                     f"{row['greedy_mismatches']} |")
-    if any(row["greedy_mismatches"] for row in rows):
-        lines += ["", "Speedups are omitted for pairs with divergent greedy outputs."]
-    (root / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (root / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    summarize(Path(sys.argv[1]))
+    summarize(Path(sys.argv[1]), matrix="--matrix" in sys.argv[2:])

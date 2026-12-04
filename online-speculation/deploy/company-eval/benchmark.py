@@ -43,7 +43,8 @@ def arguments():
     parser.add_argument("--max-tokens", type=int, default=192)
     parser.add_argument("--width", type=int, default=8)
     parser.add_argument("--candidates", type=int, default=7)
-    parser.add_argument("--concurrency", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--concurrency", type=int, choices=(1, 2, 4), default=1)
+    parser.add_argument("--repeats", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--layers", type=int, choices=(0, 1, 4), default=1, help="0 runs the offline-head comparison only")
     parser.add_argument("--stride", type=int, default=32)
     parser.add_argument("--publish-every", type=int, default=4)
@@ -61,10 +62,12 @@ def arguments():
     if args.layers and not args.holdout:
         parser.error("Online updates require a holdout")
     if args.domain == "dspark" and (
-        args.holdout or args.layers or args.concurrency != 1 or args.temperature
+        args.holdout or args.layers or args.temperature or args.stream % args.concurrency
         or not args.mtp or (args.width, args.candidates) != (8, 7) or args.baseline_report
     ):
-        parser.error("The DSpark workload requires freshly paired AR, MTP3 and fixed K8/7, greedy, concurrency 1")
+        parser.error("DeepSpec requires freshly paired greedy AR, MTP3 and fixed K8/7, with complete request waves")
+    if args.domain != "dspark" and (args.repeats != 1 or args.concurrency == 4):
+        parser.error("Repeated or four-request comparisons require the DeepSpec workload")
     if not 1 <= args.candidates < args.width <= 32 or args.stride < args.concurrency or args.publish_every < 1:
         parser.error("Invalid draft width, candidate count or update cadence")
     if (args.export_head or args.replay_seen) and not args.layers:
@@ -107,6 +110,7 @@ def init_report(args, tokenizer, head_mode, mask):
             report[name + "_sha256"] = digest(path)
     if args.domain == "dspark":
         report["deepspec_revision"] = DEEPSPEC_REV
+        report["repeats"] = [{"phases": {}} for _ in range(args.repeats - 1)]
     if (args.head / "conversion.json").is_file():
         report["source_checkpoint_sha256"] = json.loads((args.head / "conversion.json").read_text())["checkpoint_sha256"]
     workload = tokenize_workload(args, tokenizer)
@@ -154,32 +158,40 @@ def reuse_baselines(path, report, workload, names):
 
 
 def install_decode_timers(runner):
-    """Record only steady decode work, using the same runner boundary for all arms."""
+    """Measure decode-active steps and the number of decoding requests in each."""
     step = runner._run_batch
     target = runner._execute_model
     proposal = getattr(runner, "_propose", None)
     stats = runner.spec_stats
-    stats.update(decode_rounds=0, decode_round_ns=0, decode_target_ns=0, decode_draft_ns=0)
+    stats.update(decode_rounds=0, decode_request_rounds=0, mixed_decode_steps=0,
+                 decode_round_ns=0, decode_target_ns=0, decode_draft_ns=0)
+    for size in range(1, 5):
+        stats[f"decode_batch_{size}"] = stats[f"draft_batch_{size}"] = 0
 
     def timed_step(slots, *args, **kwargs):
+        decoding = sum(slot.phase == "decode" for slot in slots)
         started = time.monotonic_ns()
         result = step(slots, *args, **kwargs)
-        if slots and all(slot.phase == "decode" for slot in slots):
+        if decoding:
             stats["decode_rounds"] += 1
+            stats["decode_request_rounds"] += decoding
+            stats["mixed_decode_steps"] += int(decoding != len(slots))
+            stats[f"decode_batch_{decoding}"] += 1
             stats["decode_round_ns"] += time.monotonic_ns() - started
         return result
 
     def timed_target(kind, slots, *args, **kwargs):
         started = time.monotonic_ns()
         result = target(kind, slots, *args, **kwargs)
-        if kind == "target" and slots and all(slot.phase == "decode" for slot in slots):
+        if kind == "target" and any(slot.phase == "decode" for slot in slots):
             stats["decode_target_ns"] += time.monotonic_ns() - started
         return result
 
-    def timed_proposal(*args, **kwargs):
+    def timed_proposal(requests, *args, **kwargs):
         started = time.monotonic_ns()
-        result = proposal(*args, **kwargs)
+        result = proposal(requests, *args, **kwargs)
         stats["decode_draft_ns"] += time.monotonic_ns() - started
+        stats[f"draft_batch_{len(requests)}"] += 1
         return result
 
     runner._run_batch = timed_step
@@ -188,8 +200,17 @@ def install_decode_timers(runner):
         runner._propose = timed_proposal
 
 
+def p95(values):
+    ordered = sorted(value for value in values if value is not None)
+    if not ordered:
+        return None
+    position = .95 * (len(ordered) - 1)
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+
+
 def metrics(batches):
-    from serving.engine import percentile
     seconds = sum(group["elapsed_s"] for group in batches)
     rows = [req for group in batches for req in group["requests"]]
     stats = defaultdict(int)
@@ -197,12 +218,12 @@ def metrics(batches):
         for name, count in group["delta"].items():
             stats[name] += count
     proposed, accepted = stats["proposed"], stats["accepted"]
-    rounds = stats.get("rounds", stats.get("decode_rounds", 0) if proposed else 0)
+    rounds = stats.get("rounds", stats.get("decode_request_rounds", 0) if proposed else 0)
     verify_calls = stats.get("verify_calls")
     return dict(requests=len(rows), output_tokens=sum(len(req["tokens"]) for req in rows),
                 seconds=seconds, output_tok_s=sum(len(req["tokens"]) for req in rows) / seconds,
-                ttft_p95_ms=percentile([req["ttft_ms"] for req in rows if req["ttft_ms"] is not None], .95),
-                tpot_p95_ms=percentile([req["tpot_ms"] for req in rows if req["tpot_ms"] is not None], .95),
+                ttft_p95_ms=p95(req["ttft_ms"] for req in rows),
+                tpot_p95_ms=p95(req["tpot_ms"] for req in rows),
                 accepted_per_draft_round=accepted / rounds if rounds else None,
                 draft_ms_per_draft_round=stats["draft_ns"] / rounds / 1e6 if rounds else None,
                 verify_calls_per_draft_round=verify_calls / rounds if verify_calls is not None and rounds else None,
@@ -235,13 +256,13 @@ async def run(engine, arm, args, report, workload, save):
             await asyncio.sleep(.002)
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
-        async def batch(items, warm=False):
+        async def batch(items, token_limit):
             await idle()
             before = runner.spec_stats.copy()
             started = time.monotonic()
             responses = await asyncio.gather(*(client.post("/v1/completions", json=dict(
                 model=engine.config.served_model_name, prompt=row["tokens"],
-                max_tokens=8 if warm else args.max_tokens, temperature=args.temperature, top_k=args.top_k,
+                max_tokens=token_limit, temperature=args.temperature, top_k=args.top_k,
                 seed=int.from_bytes(hashlib.sha256(f"{args.seed}:{row['id']}".encode()).digest()[:7],
                                     "big"))) for row in items))
             await idle()
@@ -258,16 +279,16 @@ async def run(engine, arm, args, report, workload, save):
             return dict(domain=items[0]["domain"], requests=results, elapsed_s=elapsed,
                         delta={key: value - before[key] for key, value in runner.spec_stats.items()})
 
-        async def phase(name, split, arm):
+        async def phase(name, split, arm, observation=report, repeat=1):
             await idle()
             if learner:
                 learner.stride = active_stride if arm == "online" else None
             batches = []
             groups = defaultdict(list)
             start_version = learner.published_version if learner else 0
-            print(f"{name} starting ({len(workload[split])} batches)", flush=True)
+            print(f"{name} round {repeat} starting ({len(workload[split])} batches)", flush=True)
             for index, items in enumerate(workload[split], 1):
-                group = await batch(items)
+                group = await batch(items, args.max_tokens)
                 batches.append(group)
                 groups[group["domain"]].append(group)
                 if index % 16 == 0:
@@ -276,12 +297,12 @@ async def run(engine, arm, args, report, workload, save):
                           start_version=start_version, end_version=learner.published_version if learner else 0,
                           batches=batches)
             if arm != "ar" and not args.temperature:
-                reference = report["phases"]["ar_" + split]["batches"]
+                reference = observation["phases"]["ar_" + split]["batches"]
                 result["greedy_mismatches"] = [
                     out["id"] for left, right in zip(reference, batches, strict=True)
                     for ref, out in zip(left["requests"], right["requests"], strict=True)
                     if ref["tokens"] != out["tokens"]]
-            report["phases"][name] = result
+            observation["phases"][name] = result
             save()
             print(name, round(result["total"]["output_tok_s"], 3), "tok/s", flush=True)
             if result.get("greedy_mismatches"):
@@ -291,12 +312,25 @@ async def run(engine, arm, args, report, workload, save):
                 print(message, flush=True)
             return result
 
-        await batch(workload["stream"][0], warm=True)
-        await phase(f"{arm}_stream", "stream", arm)
+        first = workload["stream"][0]
+        if args.domain == "dspark":
+            longest = max(workload["stream"], key=lambda items: sum(len(row["tokens"]) for row in items))
+            await batch(first, min(32, args.max_tokens))
+            if longest != first:
+                await batch(longest, min(32, args.max_tokens))
+        else:
+            await batch(first, 8)
+        for repeat, observation in enumerate([report, *report.get("repeats", [])], 1):
+            result = await phase(f"{arm}_stream", "stream", arm, observation, repeat)
+            if arm == "mtp" and not result["total"]["counters"]["proposed"]:
+                raise RuntimeError("Native MTP3 did not propose any candidates")
+            if args.domain == "dspark" and not result["total"]["counters"].get(f"decode_batch_{args.concurrency}"):
+                raise RuntimeError(f"{arm} did not execute a decode batch of {args.concurrency} requests")
+            if (args.domain == "dspark" and arm == "fixed"
+                    and not result["total"]["counters"].get(f"draft_batch_{args.concurrency}")):
+                raise RuntimeError(f"Orthrus did not draft for {args.concurrency} requests together")
         if workload["holdout"]:
             await phase(f"{arm}_holdout", "holdout", arm)
-        if arm == "mtp" and not report["phases"]["mtp_stream"]["total"]["counters"]["proposed"]:
-            raise RuntimeError("Native MTP3 did not propose any candidates")
         if learner:
             online = await phase("online_stream", "stream", "online")
             report["updates"] = list(learner.records)
@@ -383,9 +417,12 @@ def add_comparisons(report):
 
 
 def common_config(args):
+    # Four simultaneous chunks share the 256-token budget. A fixed chunk
+    # boundary prevents prefill shape from changing as other requests finish.
+    prefill_chunk = 64 if args.domain == "dspark" else 128
     return dict(model_root=args.model, devices=(0, 1), max_model_len=args.context,
                 max_num_batched_tokens=256, max_num_seqs=args.concurrency, prefix_cache=False,
-                long_prefill_token_threshold=128, async_scheduling=False)
+                long_prefill_token_threshold=prefill_chunk, async_scheduling=False)
 
 
 def run_arm(name, config, args, report, workload, save):
@@ -495,6 +532,10 @@ def main():
     wide = os.environ.get("ORTHRUS_EVAL_VERIFIER_ROWS") == "8" and args.candidates >= 4 and not args.temperature
     if args.domain == "dspark" and not wide:
         raise RuntimeError("The DSpark workload requires the eight-row verifier image")
+    if args.domain == "dspark":
+        report["scheduler"] = {key: common[key] for key in (
+            "max_model_len", "max_num_batched_tokens", "max_num_seqs", "prefix_cache",
+            "long_prefill_token_threshold", "async_scheduling")}
     verifier = {"orthrus_verify_rows": 8} if wide else {}
     arms.append(("fixed", ServingConfig(
         **common, **verifier, speculative_method="orthrus", speculative_tokens=args.candidates,

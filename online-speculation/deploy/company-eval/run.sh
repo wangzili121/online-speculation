@@ -13,7 +13,7 @@ export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
 profile="${ORTHRUS_EVAL_PROFILE:-baseline}"
-case "${1:-}" in inference|dspark) profile=fixed;; esac
+case "${1:-}" in inference|dspark|dspark-matrix) profile=fixed;; esac
 native_pin=
 case "$profile" in
   baseline)
@@ -27,7 +27,7 @@ case "$profile" in
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
   fixed)
-    qwen_pin=1c88b72cbef67320774ea824cf66699dcf3c6fc1
+    qwen_pin=e1a0f70776b90a8db2eb79a00a214b4ecfa92834
     native_pin=3e5d21ce475a24d41d6ba933e0376cc6f5cee38a
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
     default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-fixed"
@@ -35,12 +35,13 @@ case "$profile" in
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
-if [[ "${1:-}" == dspark ]]; then image="${default_image%-fixed}-dspark"; fi
+case "${1:-}" in dspark|dspark-matrix) image="${default_image%-fixed}-dspark";; esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
-dspark       Compare AR, MTP3 and fixed Orthrus K8/7 across the nine DeepSpec datasets
+Usage: run.sh {dspark|dspark-matrix|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
+dspark-matrix   Run the nine DeepSpec datasets at concurrency 1, 2 and 4, with three repeats
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 overnight    Compare AR, MTP3 and Orthrus K8/7 on the same TP2 pair
@@ -262,6 +263,7 @@ run() {
        -e "ORTHRUS_EVAL_PHYSICAL_DEVICES=$NPU_DEVICES" -e "ORTHRUS_EVAL_IMAGE_ID=$image_id"
        -e "ORTHRUS_EVAL_HOST=$(hostname)"
        -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}"
+       -e "PYPTO_RUNTIME_LOG=${PYPTO_RUNTIME_LOG:-warn}"
        -e ASCEND_PROCESS_LOG_PATH=/output/ascend-log
        -e ASCEND_RT_VISIBLE_DEVICES=0,1 -e PYPTO_CACHE=1 -e PYPTO_CACHE_DIR=/jit
        -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1
@@ -358,20 +360,33 @@ inference() {
   done
 }
 
-dspark() {
-  if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then run --help; return; fi
-  : "${NPU_DEVICES:?Set NPU_DEVICES to the two assigned physical card IDs}"
-  export DATASETS=dspark BASELINE_REPORT= EVAL_LOG_TO_CONSOLE=0
-  export RUN_DIR="${RUN_DIR:-$state/results/dspark-k8-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
-  local -a options=(--stream 24 --context 1024 --max-tokens 192 "$@"
-                    --domain dspark --width 8 --candidates 7 --temperature 0
-                    --concurrency 1 --layers 0 --holdout 0 --mtp)
-  prepare
-  ensure_head
+dspark_run() {
+  local -a options=("$@" --domain dspark --width 8 --candidates 7 --temperature 0 --layers 0 --holdout 0 --mtp)
   RUN_DIR="$RUN_DIR/preflight" run "${options[@]}" --preflight
   cat "$RUN_DIR/preflight/run.log"
   run "${options[@]}" --device-probe
   python3 "$here/summary_dspark.py" "$RUN_DIR"
+}
+
+dspark() {
+  local mode="$1"
+  shift
+  if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then run --help; return; fi
+  : "${NPU_DEVICES:?Set NPU_DEVICES to the two assigned physical card IDs}"
+  export DATASETS=dspark BASELINE_REPORT= EVAL_LOG_TO_CONSOLE=0
+  export RUN_DIR="${RUN_DIR:-$state/results/$mode-k8-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  prepare
+  ensure_head
+  if [[ "$mode" == dspark-matrix ]]; then
+    local concurrency
+    for concurrency in 1 2 4; do
+      RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream 24 --context 2048 --max-input-tokens 832 \
+        --max-tokens 512 --repeats 3 "$@" --concurrency "$concurrency"
+    done
+    python3 "$here/summary_dspark.py" "$RUN_DIR" --matrix
+  else
+    dspark_run --stream 24 --context 1024 --max-tokens 192 "$@"
+  fi
   cat "$RUN_DIR/summary.md"
 }
 
@@ -447,7 +462,7 @@ PY
 }
 
 case "${1:-}" in
-  dspark) shift; dspark "$@";;
+  dspark|dspark-matrix) mode="$1"; shift; dspark "$mode" "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
   overnight) shift; overnight "$@";;
