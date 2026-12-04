@@ -1,0 +1,84 @@
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -22,7 +22,7 @@
+ 
+ 
+ VERIFY_ROWS = 4
+-DRAFT_BATCHES = (1, 2, 4, 8)
++DRAFT_BATCHES = (1, 2, 4, 6, 8)
+ DRAFT_SCALAR_SLOTS = 4
+ 
+ 
+@@ -288,6 +288,8 @@
+     def _propose(self, requests, *, feedback_index=None, logit_buffer=0):
+         started = time.monotonic_ns()
+         size = draft_bucket(len(requests))
++        if size == 6 and getattr(self, "_orthrus_force_m64", False):
++            size = 8
+         physical_rows = self.draft_rows[size]
+         ids, rows, cos, sin, table, bias, valid, decisions, plan = self._draft_inputs(size)
+         ids.fill_(self.mask_token)
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -41,7 +41,7 @@
+     from .projection import orthrus_m16_row_projection
+     from serving.model import (
+         delta_gate, delta_normalize, embed, ffn_gate_up_nz_m16, ffn_gate_up_nz_m16_streaming,
+-        ffn_gate_up_nz_m32, ffn_gate_up_nz_m64,
++        ffn_gate_up_nz_m32, ffn_gate_up_nz_m64, ffn_gate_up_nz_m128,
+         linear_bf16_m16, linear_bf16_m32,
+         linear_partial_m16, linear_partial_m32, linear_partial_m64,
+         norm_rope, packed_greedy_inline, prepare_heads,
+@@ -53,20 +53,35 @@
+         return linear_bf16_m16(x, weight, out, True)
+ 
+     @pl.jit.inline
+-    def projection64(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
++    def project_wide(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor, partial: pl.constexpr):
+         width = pl.tensor.dim(weight, 0)
+         inner = pl.tensor.dim(weight, 1)
+         launch_blocks = pl.min(width // 128, 64)
+         with pl.spmd(launch_blocks, name_hint="orthrus_wide_projection_prefetch"):
+             for panel in pl.range(pl.tile.get_block_idx(), width // 128, launch_blocks):
+                 col = panel * 128
+-                acc = pl.create_tensor([64, 128], dtype=pl.FP32)
++                acc = pl.create_tensor([rows_per_dispatch, 128], dtype=pl.FP32)
+                 for k in pl.pipeline(0, inner // 512, stage=2):
+-                    activation = pl.slice(x, [64, 512], [0, k * 512])
++                    activation = pl.slice(x, [rows_per_dispatch, 512], [0, k * 512])
+                     coefficients = pl.slice(weight, [128, 512], [col, k * 512])
+                     acc = pl.matmul_acc(acc, activation, coefficients, b_trans=True, init_cond=k == 0)
+-                out[:64, col:col + 128] = pl.cast(acc, pl.BF16, mode="rint")
++                if partial:
++                    out[:rows_per_dispatch, col:col + 128] = acc
++                else:
++                    out[:rows_per_dispatch, col:col + 128] = pl.cast(acc, pl.BF16, mode="rint")
+         return out
++
++    @pl.jit.inline
++    def projection_wide(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
++        return project_wide(x, weight, out, False)
++
++    @pl.jit.inline
++    def partial48(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
++        return project_wide(x, weight, out, True)
++
++    @pl.jit.inline
++    def gate_up48(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
++        return ffn_gate_up_nz_m128(x, weight, out, 16, 64, 48, tail_only=False)
+ 
+     @pl.jit.inline
+     def partial16(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
+@@ -89,9 +104,9 @@
+     def gate_up32(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
+         return ffn_gate_up_nz_m32(x, weight, out, False)
+ 
+-    projection = {16: projection16, 32: linear_bf16_m32, 64: projection64}[rows_per_dispatch]
+-    row_projection = {16: partial16, 32: linear_partial_m32, 64: partial64}[rows_per_dispatch]
+-    mlp_gate_up = {16: gate_up16, 32: gate_up32, 64: ffn_gate_up_nz_m64}[rows_per_dispatch]
++    projection = {16: projection16, 32: linear_bf16_m32, 48: projection_wide, 64: projection_wide}[rows_per_dispatch]
++    row_projection = {16: partial16, 32: linear_partial_m32, 48: partial48, 64: partial64}[rows_per_dispatch]
++    mlp_gate_up = {16: gate_up16, 32: gate_up32, 48: gate_up48, 64: ffn_gate_up_nz_m64}[rows_per_dispatch]
+     pack_hidden = make_pack(batch_size, physical_block_rows, 5120)
+     pack_rope = make_pack(batch_size, physical_block_rows, 64)
+     expand_hidden = make_expand(batch_size, physical_block_rows, 5120)
