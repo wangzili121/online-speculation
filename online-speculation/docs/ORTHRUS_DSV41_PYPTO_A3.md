@@ -99,6 +99,12 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
 
 ## GSM8K 对照
 
+云道 0.0.2 镜像使用 [单命令启动脚本](../runtime/pypto_dsv41_a3/company/run-orthrus-gsm8k-fixed.sh)。它在临时目录应用已通过云道短测的修复，复用短测的 Prefill 和 Decode 产物，并编译配套的 Draft 和在线更新图。默认读 `/home/work/datasets/gsm8k/{train,test}.jsonl`，可用 `GSM8K_SOURCE` 指定原始文件目录。脚本上传至 `/home/work/wangzili` 后，从同一个 16 卡任务执行 `bash /home/work/wangzili/run-orthrus-gsm8k-fixed.sh`。
+
+默认并发为 1，每题固定生成 64 token。官方 train 的 64 道题用于 AR 和在线更新对照，官方 test 的 16 道题用于 AR、初始 head 和更新后冻结 head 对照。以主模型初始化的 K16 head 开始，Verify 宽度 8，仅更新最后一层 draft Attention，使用全词表 TV loss，每 16 个投机轮次触发一次反馈采集，最多监督 7 个位置。学习率前 8 次更新从低到高升到 `1e-5`。一题单独用于 AR 和固定 Draft 预热，首个实际更新计入在线吞吐。终端每 8 题打印进度，`GSM8K_ARM` 给出各组吞吐和接受率，`GSM8K_RESULT` 汇总配对比值及更新时间。详细报告保存在启动时打印的 `GSM8K_RUN` 目录。
+
+新版单仓镜像或自建环境可直接运行研究入口。
+
 ```bash
 export DATA_DIR=/workspace/orthrus-dsv41-a3/gsm8k
 export GRAPH_DIR=/path/from/A3_SERVING_GRAPH_DIR

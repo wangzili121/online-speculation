@@ -1,0 +1,370 @@
+#!/usr/bin/env bash
+# Paired GSM8K study on the YunDao 0.0.2 image using the validated smoke fixes.
+set -eo pipefail
+
+app=${ORTHRUS_APP_ROOT:-/opt/orthrus-a3}
+python=${ORTHRUS_PYTHON:-/opt/pypto/venv/bin/python}
+root=${ORTHRUS_RUN_ROOT:-/home/work/wangzili/orthrus-gsm8k}
+raw=${GSM8K_SOURCE:-/home/work/datasets/gsm8k}
+checkpoint=${CHECKPOINT:-/home/work/models/DeepSeek-V4.1-Flash-w8a8}
+head=${HEAD_DIR:-$root/initialized-head-k16}
+base=${1:-$root/smoke.JiGcCz/graphs-has1hcgs}
+devices=${TASK_DEVICE:-${DEVICES:-}}
+: "${devices:?TASK_DEVICE or DEVICES must list the 16 allocated cards}"
+
+train_count=${GSM8K_TRAIN_COUNT:-64}
+heldout_count=${GSM8K_HELDOUT_COUNT:-16}
+tokens=${GSM8K_TOKENS:-64}
+update_every=${GSM8K_UPDATE_EVERY:-16}
+
+if [[ -z "${ORTHRUS_PYTHON:-}" ]]; then
+  source /opt/pypto/bin/pypto-activate.sh
+fi
+set -u
+export PYTHONUNBUFFERED=1
+
+scripts="$app/study/online-speculation/scripts"
+for file in "$checkpoint/config.json" "$checkpoint/tokenizer.json" "$head/manifest.json" \
+    "$raw/train.jsonl" "$raw/test.jsonl" "$base/prefill/a3_manifest.json" "$base/decode/a3_manifest.json"; do
+  if [[ ! -r "$file" ]]; then
+    echo "GSM8K_ERROR missing=$file" >&2
+    exit 2
+  fi
+done
+
+mkdir -p "$root"
+run=$(mktemp -d "$root/gsm8k.XXXXXX")
+work=$(mktemp -d /tmp/orthrus-gsm8k.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+echo "GSM8K_RUN $run"
+export PYPTO_LIB_ROOT="$work/pypto-lib"
+mkdir "$PYPTO_LIB_ROOT" "$work/graphs" "$work/serving"
+cp -a "$app/pypto-lib/." "$PYPTO_LIB_ROOT/"
+cp -a "$app/DeepSeek-V4.1-Flash-A3/pypto-serving-deepseek-v4.1-flash-a3" "$work/serving/"
+base=$(cd -- "$base" && pwd -P)
+ln -s "$base/prefill" "$work/graphs/prefill"
+ln -s "$base/decode" "$work/graphs/decode"
+
+"$python" - "$work" <<'PY_PATCH'
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+work = Path(sys.argv[1])
+root = work / "pypto-lib/models/deepseek_v4_1_flash_a3/orthrus_draft"
+expected = "fb545da69f42619427b7d1829d51b4d38cf35f7c5401e5eab77ae5993f9f5f7a"
+if sha256((root / "forward.py").read_bytes()).hexdigest() != expected:
+    sys.exit("FFN_FIX_ERROR expected the Draft source from YunDao image 0.0.2")
+
+def replace_once(text, before, after):
+    if text.count(before) != 1:
+        sys.exit(f"FFN_FIX_ERROR unexpected source boundary: {before.splitlines()[0]}")
+    return text.replace(before,after,1)
+
+f = root / "forward.py"
+s = f.read_text()
+s = replace_once(s, "    from .. import decode_fwd as native\n","    from .. import decode_fwd as native\n    from ..hc import hc_head\n")
+s = replace_once(s, '    tape_routes = tape_shapes["ffn_tape_route_ids"][0]\n',
+    '    tape_routes = tape_shapes["ffn_tape_route_ids"][0]\n    layer_tape_rows = 2 * block + block // tp\n')
+s = replace_once(s, "    ffn_tape_vectors: pl.Out[pl.Tensor[tape_vectors, pl.BF16]],",
+    "    ffn_tape_vectors: pl.InOut[pl.Tensor[tape_vectors, pl.BF16]],")
+s = replace_once(s, "    ffn_tape_vectors: pl.Out[pl.Tensor[[ep, *tape_vectors], pl.BF16]],",
+    "    ffn_tape_vectors: pl.InOut[pl.Tensor[[ep, *tape_vectors], pl.BF16]],")
+s = replace_once(s, "                    h_attention, pre_attention = live_x, live_mix\n",
+    """                    h_attention, pre_attention = live_x, live_mix
+                if last_layers > 0:
+                    if count != 0 and group == ffn_capture_owner and layer >= first_saved_layer:
+                        # The MoE and backward read the same resident BF16 rows.
+                        start = (layer - first_saved_layer) * layer_tape_rows
+                        captured_input = pl.slice(ffn_tape_vectors, [block, hidden], [start, 0])
+                        hc_head(h_attention, pre_attention, captured_input)
+                        ffn_input = captured_input
+""")
+s = replace_once(s, "save_ffn(h_attention, pre_attention, ffn_post, ffn_residual, ffn_input, mixed,",
+    "save_ffn(h_attention, pre_attention, ffn_post, ffn_residual, mixed,")
+f.write_text(s)
+f = root / "ffn_tape.py"
+s = f.read_text()
+s = replace_once(s, "        collapsed: pl.Tensor[[block, hidden], pl.BF16],\n","")
+s = replace_once(s, "            saved_vectors[first:first + 1, :] = pl.slice(collapsed, [1, hidden], [row, 0])\n","")
+f.write_text(s)
+
+# Pass the shared control through the paired Serving launcher before worker startup.
+f = root / "resident.py"
+s = f.read_text()
+s = replace_once(s, "*, inputs, upload_workers, capture_inputs=None):",
+                 "*, inputs, counts, upload_workers, capture_inputs=None):")
+s = replace_once(s, "        self.counts = torch.zeros(C.EP_SIZE, dtype=torch.int32).share_memory_()\n",
+                 "        self.counts = counts\n")
+f.write_text(s)
+
+serving_root = work / "serving"
+f = serving_root / "pypto-serving-deepseek-v4.1-flash-a3/serving/runtime.py"
+s = f.read_text()
+s = replace_once(s, '    with open_resident_graphs(\n',
+    '''        import torch
+
+        draft_counts = torch.zeros(model.EP_SIZE, dtype=torch.int32).share_memory_()
+        graph_options["inherited_host_tensors"].append(draft_counts)
+    with open_resident_graphs(
+''')
+s = replace_once(s, "inputs=inputs, upload_workers=uploads, capture_inputs=capture,",
+                 "inputs=inputs, counts=draft_counts, upload_workers=uploads, capture_inputs=capture,")
+f.write_text(s)
+
+f = root / "online/loss_kernels.py"
+source = f.read_bytes()
+if sha256(source).hexdigest() != '5aeb176b857da3d6c52b130f12462b04c8adc7f4b00daf63ea717e810c4cd490':
+    sys.exit("FFN_FIX_ERROR expected the Loss source from YunDao image 0.0.2")
+s = source.decode()
+a, b = s.index("def make_tv("), s.index("def make_kl(")
+stable_tv = '''def make_tv(rows, vocabulary, *, inline=False, focus_weight=1, position_weighted=False,
+            log_overlap=False, input_fp32=False):
+    """Compute full-vocabulary TV and its logit gradient on the verified rows."""
+    if rows < 1 or vocabulary % 64:
+        raise ValueError("positive rows and a 64-aligned vocabulary required")
+    if type(focus_weight) is not int or focus_weight < 1:
+        raise ValueError("TV candidate weights must be positive integers")
+    if type(log_overlap) is not bool:
+        raise ValueError("log_overlap must be a boolean")
+    T = loss_vocabulary_tile(vocabulary)
+    import pypto.language as pl
+
+    load = _make_loss_tile(T, input_fp32)
+    focus_reciprocal = 1.0 / focus_weight
+
+    kernel = pl.jit.inline if inline else pl.jit
+    @kernel
+    def tv(student: pl.Tensor, teacher: pl.Tensor, position_weights: pl.Tensor,
+           gradient: pl.Out[pl.Tensor],
+           losses: pl.Out[pl.Tensor], valid: pl.Scalar[pl.INT32], normalizer: pl.Scalar[pl.INT32]):
+        with pl.spmd(rows, name_hint="orthrus_tv_backward"):
+            row = pl.tile.get_block_idx()
+            if row < valid:
+                denominator = pl.cast(normalizer, pl.FP32)
+                if position_weighted:
+                    denominator = denominator / pl.read(position_weights, [row, 0])
+                if focus_weight > 1:
+                    if row >= 2 and row < 4:
+                        denominator = denominator * focus_reciprocal
+                student_max = pl.full([8, T // 8], dtype=pl.FP32, value=-3.4028234663852886e38)
+                teacher_max = pl.full([8, T // 8], dtype=pl.FP32, value=-3.4028234663852886e38)
+                for tile in pl.range(vocabulary // T):
+                    student_max = pl.maximum(student_max, load(student, row, tile * T))
+                    teacher_max = pl.maximum(teacher_max, load(teacher, row, tile * T))
+                zeros = pl.full([8, 8], dtype=pl.FP32, value=0.)
+                sr = pl.row_expand_add(zeros, pl.row_max(student_max))
+                tr = pl.row_expand_add(zeros, pl.row_max(teacher_max))
+                sm = pl.row_max(pl.transpose(sr, 0, 1))
+                tm = pl.row_max(pl.transpose(tr, 0, 1))
+                sz = pl.full([8, T // 8], dtype=pl.FP32, value=0.)
+                tz = pl.full([8, T // 8], dtype=pl.FP32, value=0.)
+                for tile in pl.range(vocabulary // T):
+                    s = load(student, row, tile * T)
+                    t = load(teacher, row, tile * T)
+                    sz = pl.add(sz, pl.exp(pl.row_expand_sub(s, sm)))
+                    tz = pl.add(tz, pl.exp(pl.row_expand_sub(t, tm)))
+                ones = pl.full([8, 8], dtype=pl.FP32, value=1.)
+                student_sum = pl.row_sum(pl.transpose(pl.row_expand_mul(ones, pl.row_sum(sz)), 0, 1))
+                teacher_sum = pl.row_sum(pl.transpose(pl.row_expand_mul(ones, pl.row_sum(tz)), 0, 1))
+                positive = pl.full([8, T // 8], dtype=pl.FP32, value=0.)
+                negative = pl.full([8, T // 8], dtype=pl.FP32, value=0.)
+                equal = pl.full([8, T // 8], dtype=pl.FP32, value=0.)
+                accumulated_loss = pl.full([8, T // 8], dtype=pl.FP32, value=0.)
+                for tile in pl.range(vocabulary // T):
+                    s = load(student, row, tile * T)
+                    t = load(teacher, row, tile * T)
+                    p = pl.row_expand_div(pl.exp(pl.row_expand_sub(s, sm)), student_sum)
+                    q = pl.row_expand_div(pl.exp(pl.row_expand_sub(t, tm)), teacher_sum)
+                    diff = pl.sub(p, q)
+                    greater = pl.cmp(diff, 0., cmp_type=4)
+                    less = pl.cmp(diff, 0., cmp_type=2)
+                    tie = pl.sub(pl.sub(pl.full([8, T // 8], dtype=pl.FP32, value=1.), greater), less)
+                    positive = pl.add(positive, pl.mul(p, greater))
+                    negative = pl.add(negative, pl.mul(p, less))
+                    equal = pl.add(equal, pl.mul(p, tie))
+                    if log_overlap:
+                        term = pl.minimum(p, q)
+                    else:
+                        term = pl.mul(pl.abs(diff), .5)
+                    accumulated_loss = pl.add(accumulated_loss, term)
+                loss = pl.row_sum(pl.transpose(pl.row_expand_mul(ones, pl.row_sum(accumulated_loss)), 0, 1))
+                half_equal = pl.mul(pl.row_sum(pl.transpose(pl.row_expand_mul(ones, pl.row_sum(equal)), 0, 1)), .5)
+                positive_mass = pl.row_sum(pl.transpose(pl.row_expand_mul(ones, pl.row_sum(positive)), 0, 1))
+                negative_mass = pl.row_sum(pl.transpose(pl.row_expand_mul(ones, pl.row_sum(negative)), 0, 1))
+                # Express the centered sign using opposite masses. Subtracting the
+                # sign mean from a dominant token otherwise loses its tiny gradient.
+                if_greater = pl.add(negative_mass, half_equal)
+                if_less = pl.add(positive_mass, half_equal)
+                if_tie = pl.mul(pl.sub(negative_mass, positive_mass), .5)
+                if log_overlap:
+                    overlap_loss = pl.row_expand_mul(ones, loss)
+                    overlap = pl.maximum(overlap_loss, 1e-8)
+                    loss_row = pl.slice(pl.mul(pl.log(overlap), -1.), [1, 8], [0, 0])
+                    inverse = pl.div(pl.cmp(overlap_loss, 1e-8, cmp_type=5), pl.mul(overlap, denominator))
+                    output_scale = pl.mul(pl.row_sum(inverse), .125)
+                else:
+                    loss_row = pl.reshape(loss, [1, 8])
+                    output_scale = pl.div(pl.row_sum(pl.full([8, 8], dtype=pl.FP32, value=.125)), denominator)
+                losses[row:row + 1, 0:8] = pl.div(loss_row, denominator)
+                for tile in pl.range(vocabulary // T):
+                    s = load(student, row, tile * T)
+                    t = load(teacher, row, tile * T)
+                    p = pl.row_expand_div(pl.exp(pl.row_expand_sub(s, sm)), student_sum)
+                    q = pl.row_expand_div(pl.exp(pl.row_expand_sub(t, tm)), teacher_sum)
+                    diff = pl.sub(p, q)
+                    greater = pl.cmp(diff, 0., cmp_type=4)
+                    less = pl.cmp(diff, 0., cmp_type=2)
+                    tie = pl.sub(pl.sub(pl.full([8, T // 8], dtype=pl.FP32, value=1.), greater), less)
+                    left = pl.row_expand_mul(greater, if_greater)
+                    right = pl.row_expand_mul(less, if_less)
+                    middle = pl.row_expand_mul(tie, if_tie)
+                    centered = pl.add(pl.sub(left, right), middle)
+                    ds = pl.row_expand_mul(pl.mul(p, centered), output_scale)
+                    gradient[row:row + 1, tile * T:tile * T + T] = pl.cast(pl.reshape(ds, [1, T]), pl.BF16, mode="rint")
+            else:
+                losses[row:row + 1, 0:8] = pl.full([1, 8], dtype=pl.FP32, value=0.)
+                for tile in pl.range(vocabulary // T):
+                    gradient[row:row + 1, tile * T:tile * T + T] = pl.full([1, T], dtype=pl.BF16, value=0.)
+        return gradient, losses
+
+    return _loss_entry(tv, inline=inline, position_weighted=position_weighted)
+
+
+'''
+f.write_text(s[:a] + stable_tv + s[b:])
+
+f = root / "online/adam.py"
+s = f.read_text()
+s = replace_once(s, """        if not finite:
+            return PackedUpdate(self.version, False, loss.rows, loss.value, None, 0.,
+""", """        # Fresh moments and a zero gradient leave the master unchanged.
+        if not finite or (self.version == 0 and norm == 0.):
+            return PackedUpdate(self.version, False, loss.rows, loss.value, norm if finite else None, 0.,
+""")
+f.write_text(s)
+PY_PATCH
+
+"$python" "$scripts/prepare_dsv41_gsm8k.py" \
+  --source-directory "$raw" --output "$run/data" > "$run/data-prepare.log"
+
+status=0
+"$python" - "$scripts" \
+  --serving-root "$work/serving" --lib-root "$PYPTO_LIB_ROOT" \
+  --model-root "$checkpoint" --devices "$devices" --graph-dir "$work/graphs" \
+  --cache-dir "$run" --output "$run/result.json" --data "$run/data" \
+  --max-model-len 512 --chunk-size 128 --prefill-moe-slab-rows 64 \
+  --orthrus-head "$head" --draft-block 16 --verify-width 8 \
+  --online-last-layers 1 --max-num-seqs 1 --online-loss tv \
+  --learning-rate 1e-5 --warmup-updates 8 --teacher-rows 7 --update-every "$update_every" \
+  --train-count "$train_count" --heldout-count "$heldout_count" \
+  --tokens "$tokens" --warmup-count 1 <<'PY_STUDY' 2>&1 | tee "$run/run.log" | awk '
+    /^GSM8K_|^A3_RESIDENT_GRAPHS_READY|^A3_RANK_WEIGHTS_READY|Error:|Traceback/ {
+      print; fflush()
+    }' || status=$?
+import json
+from pathlib import Path
+from time import monotonic
+import sys
+
+scripts, *args = sys.argv[1:]
+sys.path.insert(0, scripts)
+import run_dsv41_pypto_a3_study as study
+
+
+def print_record(tag, **values):
+    print(tag, json.dumps(values, separators=(",", ":")), flush=True)
+
+
+class Progress:
+    def __init__(self, output, arm, count, tokens):
+        self.output = output
+        self.arm = arm
+        self.count = count
+        self.tokens = tokens
+        self.completed = 0
+        self.updates = 0
+
+    def write(self, line):
+        self.output.write(line)
+        row = json.loads(line)
+        if len(row["token_ids"]) != self.tokens:
+            raise ValueError(f'{self.arm} returned a short generation on {row["request"]}')
+        self.completed += 1
+        if self.arm == "online":
+            self.updates += sum(update["applied"] for update in row["updates"])
+        if self.completed % 8 == 0 or self.completed == self.count:
+            print_record("GSM8K_PROGRESS", arm=self.arm, completed=self.completed,
+                         total=self.count, applied_updates=self.updates)
+
+    def flush(self):
+        self.output.flush()
+
+
+original_measure = study.measure
+
+
+def measure(session, rows, tokens, output, *, name, baseline=None):
+    print_record("GSM8K_STAGE", arm=name, requests=len(rows), tokens_per_request=tokens)
+    stats, traces = original_measure(session, rows, tokens, Progress(output, name, len(rows), tokens),
+                                     name=name, baseline=baseline)
+    proposed, accepted = stats["proposed"], stats["accepted"]
+    print_record("GSM8K_ARM", arm=name, requests=stats["requests"], tokens=stats["tokens"],
+                 seconds=round(stats["seconds"], 3), tok_s=round(stats["wall_tok_s"], 4),
+                 accepted=accepted, proposed=proposed,
+                 acceptance_pct=round(100 * accepted / proposed, 4) if proposed else None,
+                 accepted_per_round=stats["accepted_per_round"])
+    return stats, traces
+
+
+study.measure = measure
+start = monotonic()
+study.main(args)
+output = Path(args[args.index("--output") + 1])
+summary = json.loads(output.read_text())
+online = summary["online"]
+rows = []
+with output.with_suffix(".jsonl").open() as trace:
+    for line in trace:
+        row = json.loads(line)
+        if row["arm"] == "online":
+            rows.append(row)
+updates = [update for row in rows for update in row["updates"]]
+applied = [update for update in updates if update["applied"]]
+
+
+def acceptance(group):
+    counts = [row["speculation"] for row in group]
+    total = sum(row["proposed"] for row in counts)
+    accepted = sum(row["accepted"] for row in counts)
+    return dict(requests=len(group), proposed=total, accepted=accepted,
+                acceptance_pct=round(100 * accepted / total, 4) if total else None)
+
+
+quarter = max(1, len(rows) // 4)
+comparisons = dict(
+    online_vs_ar=online["wall_tok_s"] / summary["ar"]["wall_tok_s"],
+    online_without_update_vs_ar=online["estimated_tok_s_without_updates"] / summary["ar"]["wall_tok_s"],
+    frozen_vs_ar_heldout=summary["frozen"]["wall_tok_s"] / summary["ar_heldout"]["wall_tok_s"],
+    frozen_vs_initial=summary["frozen"]["wall_tok_s"] / summary["initial"]["wall_tok_s"],
+)
+result = dict(
+    passed=summary["passed"], greedy_match=True, applied_updates=len(applied),
+    skipped_updates=len(updates) - len(applied), final_version=applied[-1]["version"],
+    first_update_seconds=round(updates[0]["wall_seconds"], 3),
+    update_seconds=round(online["update_seconds"], 3),
+    publication_seconds=round(online["publication_seconds"], 3),
+    cold_start_seconds=round(summary["cold_start_seconds"], 3),
+    warmup_seconds=round(sum(summary[name]["seconds"] for name in ("warmup_ar", "warmup_draft")), 3),
+    study_seconds=round(monotonic() - start, 3),
+    online_estimated_tok_s_without_updates=round(online["estimated_tok_s_without_updates"], 4),
+    speedup={name: round(value, 4) for name, value in comparisons.items()},
+    early_online=acceptance(rows[:quarter]), late_online=acceptance(rows[-quarter:]),
+)
+output.with_name("comparison.json").write_text(json.dumps(result, indent=2) + "\n")
+print_record("GSM8K_RESULT", **result)
+PY_STUDY
+if ((status != 0)); then
+  echo "GSM8K_ERROR status=$status log=$run/run.log"
+fi
+exit "$status"
