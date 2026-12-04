@@ -7,7 +7,7 @@
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
 | [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `715ec5bcb17d7843c32087b6231eae362eea8b34` |
-| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `e9da39f3b54a905b835e15f0ae8e8688cb1e9224` |
+| [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `5a3170392b5e635fb33abdb47346c00cd0b0b807` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
 Lib 提供模型、起草、验证和在线更新。Serving 通过 `PYPTO_LIB_ROOT` 加载对应模型包，并处理请求和流式输出。本仓维护效果实验、数据集和报告。更新 Lib 或 Serving 时，在这里更新配套提交和受影响的验证命令。
@@ -106,6 +106,8 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
 同一驻留会话先用一题独立热身。AR、固定 Draft 和带反向的 Draft 均做 greedy 对照；反向检查要求有限且非零的梯度，Adam 权重和版本保持在初始化。反向预热单独计时，首个实际更新和权重发布计入在线吞吐。`GSM8K_PREFLIGHT` 报告反向门槛，`GSM8K_FIRST_UPDATE` 报告首次实测发布。终端每 8 题打印进度，`GSM8K_ARM` 给出各组吞吐和接受率，`GSM8K_RESULT` 汇总配对比值及更新时间。详细报告保存在启动时打印的 `GSM8K_RUN` 目录。
 
 设置 `GSM8K_LAST_LAYERS=2` 比较两层在线更新，训练题和留出题沿用同一个划分种子。`GSM8K_ADAM_READBACK=packed` 在 0.0.2 上打开梯度诊断合并回读，沿用已验证的参数布局和累加顺序。对比更新层数时，两组使用同样的回读设置。`GSM8K_RESULT` 记录实际层数和回读路径，以及反向、梯度暂存与统计、Adam 及发布的每步中位耗时。[四卡回读与两层 Adam 精度记录](validation/dsv41/pypto-a3-adam-readback-20261201.json)
+
+`GSM8K_VERIFY_WIDTH=4` 每轮最多验证 3 个候选，K16 Draft 仍为每次更新保存 7 个教师位置。教师沿后续提交的前缀补齐，覆盖拒绝和单 token 回退。`GSM8K_TEACHER_READBACK=registered` 使镜像直写预注册教师缓冲，避免逐段 clone 和 cat。两个开关分别计入报告，`online_ms_per_output_token` 按生成 token 给出各阶段耗时。留出题的 `frozen_vs_ar_heldout` 使用同一批留出题的 AR 吞吐作为分母。
 
 新版单仓镜像或自建环境可直接运行研究入口。
 

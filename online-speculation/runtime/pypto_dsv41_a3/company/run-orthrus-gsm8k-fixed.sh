@@ -18,6 +18,12 @@ tokens=${GSM8K_TOKENS:-64}
 update_every=${GSM8K_UPDATE_EVERY:-16}
 last_layers=${GSM8K_LAST_LAYERS:-1}
 adam_readback=${GSM8K_ADAM_READBACK:-image}
+verify_width=${GSM8K_VERIFY_WIDTH:-8}
+teacher_readback=${GSM8K_TEACHER_READBACK:-image}
+case "$teacher_readback" in
+  image|registered) ;;
+  *) echo "GSM8K_ERROR GSM8K_TEACHER_READBACK must be image or registered" >&2; exit 2 ;;
+esac
 case "$adam_readback" in
   image|packed) ;;
   *) echo "GSM8K_ERROR GSM8K_ADAM_READBACK must be image or packed" >&2; exit 2 ;;
@@ -47,7 +53,7 @@ run=$(mktemp -d "$root/gsm8k.XXXXXX")
 work=$(mktemp -d /tmp/orthrus-gsm8k.XXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 echo "GSM8K_RUN $run"
-echo "GSM8K_CONFIG last_layers=$last_layers adam_readback=$adam_readback update_every=$update_every"
+echo "GSM8K_CONFIG last_layers=$last_layers adam_readback=$adam_readback update_every=$update_every verify_width=$verify_width teacher_rows=7 teacher_readback=$teacher_readback"
 export PYPTO_LIB_ROOT="$work/pypto-lib"
 mkdir "$PYPTO_LIB_ROOT" "$work/graphs" "$work/serving"
 cp -a "$app/pypto-lib/." "$PYPTO_LIB_ROOT/"
@@ -55,6 +61,222 @@ cp -a "$app/DeepSeek-V4.1-Flash-A3/pypto-serving-deepseek-v4.1-flash-a3" "$work/
 base=$(cd -- "$base" && pwd -P)
 ln -s "$base/prefill" "$work/graphs/prefill"
 ln -s "$base/decode" "$work/graphs/decode"
+
+# These source changes already run on the versioned Lib and Serving branch.
+if [[ "$teacher_readback" == registered ]]; then
+  (
+    cd "$work"
+    git apply --no-index - <<'TEACHER_PATCH'
+diff --git a/pypto-lib/models/deepseek_v4_1_flash_a3/orthrus_draft/online/loss.py b/pypto-lib/models/deepseek_v4_1_flash_a3/orthrus_draft/online/loss.py
+index f6874e4..85d9bb9 100644
+--- a/pypto-lib/models/deepseek_v4_1_flash_a3/orthrus_draft/online/loss.py
++++ b/pypto-lib/models/deepseek_v4_1_flash_a3/orthrus_draft/online/loss.py
+@@ -67,15 +67,29 @@ class PackedTeacherRows:
+
+     student: object
+     chunks: list = field(default_factory=list)
++    buffer: object = field(default=None, kw_only=True)
+
+     @property
+     def remaining(self):
+         return self.student.rows - sum(len(rows) for rows in self.chunks)
+
++    def destination(self, maximum=None):
++        remaining = self.remaining
++        count = remaining if maximum is None else min(maximum, remaining)
++        if self.buffer is None:
++            return count
++        offset = self.student.rows - remaining
++        return self.buffer[offset:offset + count]
++
+     def append(self, position, values):
+         remaining = self.remaining
+         if position != self.student.position + self.student.rows - remaining or not 1 <= len(values) <= remaining:
+             raise ValueError("Packed teacher rows must extend the captured draft's committed prefix")
++        if self.buffer is not None:
++            destination = self.destination(len(values))
++            if destination.data_ptr() != values.data_ptr():
++                destination.copy_(values)
++            values = destination
+         self.chunks.append(values)
+
+     def logits(self, *, finished=False):
+@@ -83,6 +97,8 @@ class PackedTeacherRows:
+
+         if not self.chunks or self.remaining and not finished:
+             return None
++        if self.buffer is not None:
++            return self.buffer[:self.student.rows - self.remaining]
+         if len(self.chunks) == 1:
+             return self.chunks[0]
+         return torch.cat(self.chunks, dim=0)
+diff --git a/pypto-lib/models/deepseek_v4_1_flash_a3/packed.py b/pypto-lib/models/deepseek_v4_1_flash_a3/packed.py
+index 1a76e72..ed09956 100644
+--- a/pypto-lib/models/deepseek_v4_1_flash_a3/packed.py
++++ b/pypto-lib/models/deepseek_v4_1_flash_a3/packed.py
+@@ -175,7 +175,7 @@ class PackedSession:
+         return result
+
+     def verify_batch(self, queries, *, teacher=None):
+-        """Verify blocks and replace each teacher row limit (or None) with committed logits."""
++        """Verify blocks and return committed logits to provided teacher buffers or row limits."""
+         self._ready()
+         inputs = [(handle, (anchor, *candidates)) for handle, anchor, candidates in queries]
+         _, groups = self._group_queries(1, inputs, verify=True)
+@@ -190,8 +190,12 @@ class PackedSession:
+                     consumed = len(results[handle].tokens)
+                     if teacher is not None and handle in teacher:
+                         limit = teacher[handle]
+-                        count = consumed if limit is None else min(consumed, limit)
+-                        teacher[handle] = self._read_logits(dp * C.TP_SIZE, row, count)
++                        if isinstance(limit, torch.Tensor):
++                            count = min(consumed, len(limit))
++                            teacher[handle] = self._read_logits(dp * C.TP_SIZE, row, count, out=limit[:count])
++                        else:
++                            count = consumed if limit is None else min(consumed, limit)
++                            teacher[handle] = self._read_logits(dp * C.TP_SIZE, row, count)
+                     record.committed += consumed
+                     # Cache metadata only exposes the committed prefix. The
+                     # C2A ring holds every row of this Verify, including the
+@@ -339,14 +343,21 @@ class PackedSession:
+             result[handle] = logits.clone()
+         return result
+
+-    def _read_logits(self, rank, row, count, *, index=1):
++    def _read_logits(self, rank, row, count, *, index=1, out=None):
+         g = self.graphs
+         scratch = g.host_io.get("logits")
+-        reuse = scratch is not None and count <= len(scratch)
+-        logits = scratch[:count] if reuse else torch.empty((count, C.FLASH.vocab_size), dtype=torch.float32)
++        shape = (count, C.FLASH.vocab_size)
++        reuse = out is None and scratch is not None and count <= len(scratch)
++        if out is None:
++            logits = scratch[:count] if reuse else torch.empty(shape, dtype=torch.float32)
++        else:
++            if (out.shape != shape or out.dtype != torch.float32 or out.device.type != "cpu"
++                    or not out.is_contiguous()):
++                raise ValueError("Teacher logits need a contiguous FP32 host buffer")
++            logits = out
+         source = g.ranks[index][rank]["logits"]
+         g.runtime.copy_from(logits.data_ptr(), source.data_ptr, logits.nbytes,
+-                            src_offset=row * logits[0].nbytes, worker_id=rank)
++                            src_offset=row * logits.shape[1] * logits.element_size(), worker_id=rank)
+         # A teacher chunk can outlive this dispatch and the next scratch write.
+         return logits.clone() if reuse else logits
+
+diff --git a/serving/pypto-serving-deepseek-v4.1-flash-a3/serving/orthrus.py b/serving/pypto-serving-deepseek-v4.1-flash-a3/serving/orthrus.py
+index 7ddcf4c..e6120f0 100644
+--- a/serving/pypto-serving-deepseek-v4.1-flash-a3/serving/orthrus.py
++++ b/serving/pypto-serving-deepseek-v4.1-flash-a3/serving/orthrus.py
+@@ -14,8 +14,6 @@ from dataclasses import asdict, dataclass, field
+ from time import perf_counter
+ from typing import Callable
+
+-import torch
+-
+
+ @dataclass
+ class FrozenRequest:
+@@ -35,7 +33,7 @@ class FrozenRequest:
+
+ class SpeculativeSession:
+     def __init__(self, target, draft, eos_id, chunk_size, verify_width, *, learner=None,
+-                 update_every=16, teacher_rows=7, learning_rate=1e-5, warmup_updates=8):
++                 update_every=16, teacher_rows=7, learning_rate=1e-5, warmup_updates=8, teacher_buffer=None):
+         self.target = target
+         self.draft = draft
+         self.eos_id = eos_id
+@@ -44,6 +42,7 @@ class SpeculativeSession:
+         self.learner = learner
+         self.update_every = update_every
+         self.teacher_rows = teacher_rows
++        self.teacher_buffer = teacher_buffer
+         self.learning_rate = learning_rate
+         self.warmup_updates = warmup_updates
+         self.rounds = 0
+@@ -193,7 +192,7 @@ class SpeculativeSession:
+                         from models.deepseek_v4_1_flash_a3.orthrus_draft.online.loss import PackedTeacherRows
+
+                         candidates = self.draft.propose(self.target, handle, anchor, count, capture_rows=capture)
+-                        feedback = PackedTeacherRows(self.draft.student)
++                        feedback = PackedTeacherRows(self.draft.student, buffer=self.teacher_buffer)
+                     else:
+                         candidates = self.draft.propose(self.target, handle, anchor, count)
+                     phase_seconds["draft"] += perf_counter() - start
+@@ -202,7 +201,7 @@ class SpeculativeSession:
+                     start = perf_counter()
+                     query = [(handle, anchor, candidates)]
+                     if feedback is not None:
+-                        teacher = {handle: feedback.remaining}
++                        teacher = {handle: feedback.destination()}
+                         reply = self.target.verify_batch(query, teacher=teacher)[handle]
+                         teacher = teacher[handle]
+                     else:
+@@ -216,13 +215,15 @@ class SpeculativeSession:
+                     tokens = reply.tokens
+                 else:
+                     start = perf_counter()
+-                    rows = self.target.advance_batch("decode", [(handle, (anchor,))], greedy_ids=feedback is None)
+-                    phase_seconds["decode"] += perf_counter() - start
+                     if feedback is None:
++                        rows = self.target.advance_batch("decode", [(handle, (anchor,))], greedy_ids=True)
+                         tokens = (rows[handle],)
+                     else:
+-                        tokens = (_greedy(rows[handle]),)
+-                        teacher = rows[handle].unsqueeze(0)
++                        # Decode one row and read its teacher logits together with the device-selected token.
++                        limits = {handle: feedback.destination(1)}
++                        reply = self.target.verify_batch([(handle, anchor, ())], teacher=limits)[handle]
++                        tokens, teacher = reply.tokens, limits[handle]
++                    phase_seconds["decode"] += perf_counter() - start
+                 before = len(emitted)
+                 done = publish(tokens)
+                 consumed = len(emitted) - before
+@@ -257,9 +258,3 @@ class SpeculativeSession:
+         return dict(output_sequences=[dict(request_id=request_id, token_ids=emitted)],
+                     speculation=dict(rounds=rounds, proposed=proposed, accepted=accepted),
+                     online_updates=updates, phase_seconds=dict(phase_seconds))
+-
+-
+-def _greedy(logits):
+-    if not torch.isfinite(logits).all():
+-        raise FloatingPointError("Nonfinite A3 target logits")
+-    return int(logits.argmax())
+diff --git a/serving/pypto-serving-deepseek-v4.1-flash-a3/serving/runtime.py b/serving/pypto-serving-deepseek-v4.1-flash-a3/serving/runtime.py
+index b213384..ae70b9d 100644
+--- a/serving/pypto-serving-deepseek-v4.1-flash-a3/serving/runtime.py
++++ b/serving/pypto-serving-deepseek-v4.1-flash-a3/serving/runtime.py
+@@ -192,6 +192,7 @@ def open_session(settings, *, prepare_only=False):
+     engram = HostEngram(checkpoint, tokenizer)
+     memory = SimpleNamespace(phase="prepare", sample=lambda: None)
+     graph_options = {}
++    teacher_buffer = None
+     if extra_program_dirs:
+         from models.deepseek_v4_1_flash_a3.orthrus_draft.resident import ResidentDraft, make_draft_input_images
+
+@@ -201,6 +202,12 @@ def open_session(settings, *, prepare_only=False):
+         # Allocate the shared mappings before the distributed worker starts.
+         graph_options["inherited_host_tensors"] = [staging.images for staging in (inputs, capture)
+                                                    if staging is not None]
++        if online_paths:
++            import torch
++
++            teacher_buffer = torch.empty((settings.teacher_rows, model.FLASH.vocab_size),
++                                         dtype=torch.float32).share_memory_()
++            graph_options["inherited_host_tensors"].append(teacher_buffer)
+     with open_resident_graphs(
+         options, list(settings.devices), weights, engram, memory, metadata,
+         prefill_slab_rows=prefill["moe_slab_rows"], extra_program_dirs=extra_program_dirs,
+@@ -225,5 +232,6 @@ def open_session(settings, *, prepare_only=False):
+                 packed, draft, eos_id, settings.chunk_size, settings.verify_width,
+                 learner=learner, update_every=settings.update_every, teacher_rows=settings.teacher_rows,
+                 learning_rate=settings.learning_rate, warmup_updates=settings.warmup_updates,
++                teacher_buffer=teacher_buffer,
+             )
+         yield session
+TEACHER_PATCH
+  )
+fi
 
 "$python" - "$work" "$adam_readback" <<'PY_PATCH'
 from hashlib import sha256
@@ -110,6 +332,14 @@ s = replace_once(s, "        self.counts = torch.zeros(C.EP_SIZE, dtype=torch.in
 f.write_text(s)
 
 serving_root = work / "serving"
+api = serving_root / "pypto-serving-deepseek-v4.1-flash-a3/serving/api.py"
+s = api.read_text()
+s = replace_once(s, '"--verify-width", type=int, choices=(8, 16), default=8',
+                 '"--verify-width", type=int, choices=(4, 8, 16), default=8')
+s = replace_once(s, '0 < args.teacher_rows < args.verify_width', '0 < args.teacher_rows < min(args.draft_block, 16)')
+s = replace_once(s, 'teacher rows inside Verify', 'teacher rows inside the draft')
+api.write_text(s)
+
 f = serving_root / "pypto-serving-deepseek-v4.1-flash-a3/serving/runtime.py"
 s = f.read_text()
 s = replace_once(s, '    with open_resident_graphs(\n',
@@ -293,12 +523,12 @@ ln -s ../data/quality_test.jsonl "$run/workload/quality_test.jsonl"
 ln -s ../data/warmup.jsonl "$run/workload/warmup.jsonl"
 
 status=0
-"$python" - "$scripts" "$adam_readback" \
+"$python" - "$scripts" "$adam_readback" "$teacher_readback" \
   --serving-root "$work/serving" --lib-root "$PYPTO_LIB_ROOT" \
   --model-root "$checkpoint" --devices "$devices" --graph-dir "$work/graphs" \
   --cache-dir "$run" --output "$run/result.json" --data "$run/workload" \
   --max-model-len 512 --chunk-size 128 --prefill-moe-slab-rows 64 \
-  --orthrus-head "$head" --draft-block 16 --verify-width 8 \
+  --orthrus-head "$head" --draft-block 16 --verify-width "$verify_width" \
   --online-last-layers "$last_layers" --max-num-seqs 1 --online-loss tv \
   --learning-rate 1e-5 --warmup-updates 8 --teacher-rows 7 --update-every "$update_every" \
   --train-count "$train_count" --heldout-count "$heldout_count" \
@@ -313,7 +543,7 @@ from statistics import median
 from time import monotonic
 import sys
 
-scripts, adam_readback, *args = sys.argv[1:]
+scripts, adam_readback, teacher_readback, *args = sys.argv[1:]
 sys.path.insert(0, scripts)
 import run_dsv41_pypto_a3_study as study
 
@@ -455,7 +685,9 @@ comparisons = dict(
 result = dict(
     passed=summary["passed"], greedy_match=True, applied_updates=len(applied),
     online_last_layers=int(args[args.index("--online-last-layers") + 1]),
-    adam_readback=adam_readback,
+    verify_width=int(args[args.index("--verify-width") + 1]),
+    teacher_rows=int(args[args.index("--teacher-rows") + 1]),
+    adam_readback=adam_readback, teacher_readback=teacher_readback,
     skipped_updates=len(updates) - len(applied), final_version=applied[-1]["version"],
     first_update_seconds=round(updates[0]["wall_seconds"], 3),
     update_seconds=round(online["update_seconds"], 3),
@@ -466,6 +698,8 @@ result = dict(
     reverse_warmup_seconds=round(gradient_warmup_seconds, 3),
     study_seconds=round(monotonic() - start, 3),
     online_estimated_tok_s_without_updates=round(online["estimated_tok_s_without_updates"], 4),
+    online_ms_per_output_token={name: round(1000 * seconds / online["tokens"], 4)
+                                for name, seconds in online["phase_seconds"].items()},
     speedup={name: round(value, 4) for name, value in comparisons.items()},
     early_online=acceptance(rows[:quarter]), late_online=acceptance(rows[-quarter:]),
 )

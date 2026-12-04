@@ -224,7 +224,7 @@ def parse_args(argv=None):
     parser.add_argument("--online-loss", choices=("tv", "forward_kl"), default="tv")
     parser.add_argument("--online-graphs", type=Path)
     parser.add_argument("--update-every", type=int, default=16)
-    parser.add_argument("--teacher-rows", type=int, default=7)
+    parser.add_argument("--teacher-rows", type=int, default=7, help="Committed teacher rows per online update")
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--warmup-updates", type=int, default=8)
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "pypto-deepseek-v41-a3"
@@ -265,11 +265,12 @@ def parse_args(argv=None):
             parser.error("K4 and K8 Draft currently support frozen-head inference")
     if args.online_graphs is not None and not args.online_last_layers:
         parser.error("--online-graphs requires --online-last-layers")
+    # Feedback can span multiple Verify calls but must fit in the captured Draft.
     if args.online_last_layers and (
-        args.orthrus_head is None or not 0 < args.teacher_rows < args.verify_width or args.update_every < 1
+        args.orthrus_head is None or not 0 < args.teacher_rows < min(args.draft_block, 16) or args.update_every < 1
         or args.warmup_updates < 0 or not isfinite(args.learning_rate) or args.learning_rate <= 0
     ):
-        parser.error("Online updates require a head, a positive cadence and rate, and teacher rows inside Verify")
+        parser.error("Online updates require a head, a positive cadence and rate, and teacher rows inside the draft")
     return args
 
 
