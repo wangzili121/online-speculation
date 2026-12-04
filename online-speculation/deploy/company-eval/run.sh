@@ -13,7 +13,7 @@ export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
 profile="${ORTHRUS_EVAL_PROFILE:-baseline}"
-case "${1:-}" in inference|dspark|dspark-matrix) profile=fixed;; esac
+case "${1:-}" in inference|dspark|dspark-matrix|replay-native) profile=fixed;; esac
 native_pin=
 case "$profile" in
   baseline)
@@ -35,13 +35,14 @@ case "$profile" in
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
-case "${1:-}" in dspark|dspark-matrix) image="${default_image%-fixed}-dspark-official";; esac
+case "${1:-}" in dspark|dspark-matrix|replay-native) image="${default_image%-fixed}-dspark-official";; esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
+replay-native FAILED_DIR   Replay only the failed native greedy warmup with diagnostics
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 overnight    Compare AR, MTP3 and Orthrus K8/7 on the same TP2 pair
@@ -243,21 +244,35 @@ run() {
     python3 "$here/benchmark.py" --help
     return
   fi
+  local replay=
+  if [[ "${1:-}" == --replay-native ]]; then
+    [[ "$#" == 2 ]] || { echo "Usage: bash run.sh replay-native FAILED_DIR" >&2; return 2; }
+    replay="$(cd "$2" && pwd)"
+    [[ -f "$replay/report.json" && -f "$replay/workload.json" ]] || {
+      echo "FAILED_DIR must contain report.json and workload.json" >&2; return 2;
+    }
+  else
+    ensure_head
+    : "${HEAD_ROOT:?Set HEAD_ROOT to the TP2 Orthrus head directory}"
+  fi
   load_eval_image
-  ensure_head
   : "${MODEL_ROOT:?Set MODEL_ROOT to Qwen3.8-27B BF16}"
-  : "${HEAD_ROOT:?Set HEAD_ROOT to the TP2 Orthrus head directory}"
   : "${NPU_DEVICES:?Set NPU_DEVICES to two assigned physical card IDs, e.g. 4,5}"
   [[ "$NPU_DEVICES" =~ ^(0|[1-9][0-9]*),(0|[1-9][0-9]*)$ ]] || { echo "Expected two comma-separated card IDs" >&2; return 2; }
   local first second id out image_id
   IFS=',' read -r first second <<< "$NPU_DEVICES"
-  [[ "$first" != "$second" && -d "$MODEL_ROOT" && -d "$HEAD_ROOT" && -d "$data" ]] || {
-    echo 'Cards must be distinct and MODEL_ROOT, HEAD_ROOT and DATA_ROOT must exist' >&2; return 2;
+  [[ "$first" != "$second" && -d "$MODEL_ROOT" ]] || {
+    echo 'Cards must be distinct and MODEL_ROOT must exist' >&2; return 2;
   }
+  if [[ -z "$replay" && ( ! -d "$HEAD_ROOT" || ! -d "$data" ) ]]; then
+    echo 'HEAD_ROOT and DATA_ROOT must exist' >&2; return 2
+  fi
   image_id="$(docker image inspect --format '{{.Id}}' "$image")"
   out="${RUN_DIR:-$state/results/$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   mkdir -p "$out/ascend-log" "$state/jit"
-  [[ ! -e "$out/report.json" ]] || { echo "Use a new RUN_DIR" >&2; return 2; }
+  [[ ! -e "$out/report.json" && ! -e "$out/replay.json" && ! -e "$out/diagnostics.json" ]] || {
+    echo "Use a new RUN_DIR" >&2; return 2;
+  }
   local -a opt extra command
   opt=(--rm --pull=never "--network=${DOCKER_NETWORK:-host}" --shm-size=32g
        -e "ORTHRUS_EVAL_PHYSICAL_DEVICES=$NPU_DEVICES" -e "ORTHRUS_EVAL_IMAGE_ID=$image_id"
@@ -267,26 +282,32 @@ run() {
        -e ASCEND_PROCESS_LOG_PATH=/output/ascend-log
        -e ASCEND_RT_VISIBLE_DEVICES=0,1 -e PYPTO_CACHE=1 -e PYPTO_CACHE_DIR=/jit
        -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1
-       -v "$(cd "$MODEL_ROOT" && pwd):/model:ro" -v "$(cd "$HEAD_ROOT" && pwd):/head:ro"
-       -v "$(cd "$data" && pwd):/data:ro" -v "$(cd "$out" && pwd):/output"
-       -v "$state/jit:/jit")
+       -v "$(cd "$MODEL_ROOT" && pwd):/model:ro"
+       -v "$(cd "$out" && pwd):/output" -v "$state/jit:/jit")
   extra=()
-  if [[ -n "${BASELINE_REPORT:-}" ]]; then
-    local baseline_file baseline_workload
-    baseline_file="$(file_path "$BASELINE_REPORT")"
-    baseline_workload="$(file_path "$(dirname "$baseline_file")/workload.json")"
-    opt+=(-v "$baseline_file:/baseline/report.json:ro" -v "$baseline_workload:/baseline/workload.json:ro")
-    extra+=(--baseline-report /baseline/report.json)
-  fi
-  if [[ -n "${BUSINESS_JSONL:-}" ]]; then
-    [[ -f "$BUSINESS_JSONL" ]] || return 2
-    opt+=(-v "$(cd "$(dirname "$BUSINESS_JSONL")" && pwd)/$(basename "$BUSINESS_JSONL"):/business.jsonl:ro")
-    extra+=(--business /business.jsonl)
-  fi
-  if [[ -n "${TRAIN_EXCLUDE_JSONL:-}" ]]; then
-    [[ -f "$TRAIN_EXCLUDE_JSONL" ]] || return 2
-    opt+=(-v "$(cd "$(dirname "$TRAIN_EXCLUDE_JSONL")" && pwd)/$(basename "$TRAIN_EXCLUDE_JSONL"):/exclude.jsonl:ro")
-    extra+=(--exclude /exclude.jsonl)
+  if [[ -n "$replay" ]]; then
+    opt+=(-v "$replay:/replay:ro"
+          -v "$here/replay_native_failure.py:/opt/orthrus/replay_native_failure.py:ro"
+          --entrypoint /bin/bash)
+  else
+    opt+=(-v "$(cd "$HEAD_ROOT" && pwd):/head:ro" -v "$(cd "$data" && pwd):/data:ro")
+    if [[ -n "${BASELINE_REPORT:-}" ]]; then
+      local baseline_file baseline_workload
+      baseline_file="$(file_path "$BASELINE_REPORT")"
+      baseline_workload="$(file_path "$(dirname "$baseline_file")/workload.json")"
+      opt+=(-v "$baseline_file:/baseline/report.json:ro" -v "$baseline_workload:/baseline/workload.json:ro")
+      extra+=(--baseline-report /baseline/report.json)
+    fi
+    if [[ -n "${BUSINESS_JSONL:-}" ]]; then
+      [[ -f "$BUSINESS_JSONL" ]] || return 2
+      opt+=(-v "$(cd "$(dirname "$BUSINESS_JSONL")" && pwd)/$(basename "$BUSINESS_JSONL"):/business.jsonl:ro")
+      extra+=(--business /business.jsonl)
+    fi
+    if [[ -n "${TRAIN_EXCLUDE_JSONL:-}" ]]; then
+      [[ -f "$TRAIN_EXCLUDE_JSONL" ]] || return 2
+      opt+=(-v "$(cd "$(dirname "$TRAIN_EXCLUDE_JSONL")" && pwd)/$(basename "$TRAIN_EXCLUDE_JSONL"):/exclude.jsonl:ro")
+      extra+=(--exclude /exclude.jsonl)
+    fi
   fi
   case "${NPU_MODE:-ascend}" in
     ascend) opt+=(--runtime=ascend -e "ASCEND_VISIBLE_DEVICES=$NPU_DEVICES");;
@@ -299,8 +320,16 @@ run() {
     *) echo 'NPU_MODE must be ascend or manual' >&2; return 2;;
   esac
   printf 'Results: %s\n' "$out"
-  command=(docker run "${opt[@]}" "$image" --model /model --head /head --data /data --output /output
-           ${extra[@]+"${extra[@]}"} "$@")
+  if [[ -n "$replay" ]]; then
+    command=(docker run "${opt[@]}" "$image" -c '
+      set -e
+      source /opt/runtime-env.sh
+      export PYTHONPATH="/opt/orthrus/native/qwen:/opt/orthrus/learner/src${PYTHONPATH:+:$PYTHONPATH}"
+      exec python /opt/orthrus/replay_native_failure.py')
+  else
+    command=(docker run "${opt[@]}" "$image" --model /model --head /head --data /data --output /output
+             ${extra[@]+"${extra[@]}"} "$@")
+  fi
   if [[ "${EVAL_LOG_TO_CONSOLE:-1}" == 0 ]]; then
     local code=0
     "${command[@]}" > "$out/run.log" 2>&1 || code=$?
@@ -463,6 +492,7 @@ PY
 
 case "${1:-}" in
   dspark|dspark-matrix) mode="$1"; shift; dspark "$mode" "$@";;
+  replay-native) shift; run --replay-native "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
   overnight) shift; overnight "$@";;

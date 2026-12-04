@@ -1,0 +1,150 @@
+"""Replay a saved native greedy warmup, preserving the original error."""
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from benchmark import atomic_json, common_config, digest, native_root
+
+INVALID_LOGITS = "Packed greedy producer reported invalid logits"
+
+
+def failing_wave(report, workload):
+    failure = report.get("failure", {})
+    arm = failure.get("arm")
+    request_id, separator, error = failure.get("error", "").partition(": HTTP 500: ")
+    if arm not in ("ar", "mtp") or not separator or INVALID_LOGITS not in error:
+        raise ValueError("Expected an AR/MTP failure with a packed greedy logits HTTP 500")
+    if report["config"]["domain"] != "dspark" or report["config"]["temperature"] != 0:
+        raise ValueError("Expected a greedy DeepSpec run")
+    waves = workload["stream"]
+    longest = max(waves, key=lambda wave: sum(len(row["tokens"]) for row in wave))
+    for wave in (waves[0], longest):
+        if any(row["id"] == request_id for row in wave):
+            return arm, wave
+    raise ValueError("Failed request is outside the saved warmup waves")
+
+
+def logits_summary(runner, shard, rank, row, vocab):
+    import torch
+
+    logits = torch.empty(vocab, dtype=torch.bfloat16)
+    runner._worker_call(
+        "copy_from", logits.data_ptr(), shard.data_ptr, logits.nbytes,
+        src_offset=row * logits.nbytes, worker_id=rank,
+    )
+    finite = logits.isfinite()
+    invalid = (~finite).nonzero()
+    return dict(
+        size=vocab, finite=int(finite.sum()), nan=int(logits.isnan().sum()),
+        posinf=int(logits.isposinf().sum()), neginf=int(logits.isneginf().sum()),
+        first_invalid=int(invalid[0, 0]) if invalid.numel() else None,
+        max_finite=float(logits[finite].max()) if finite.any() else None,
+    )
+
+
+def capture_failure(runner, packet, valid_rows, vocab, path):
+    layout = runner._last_layout
+    # A standalone MTP draft validates the teacher-return packet before publishing a layout.
+    key = layout["output_key"] if layout else runner._kind_scratch_keys.get("draft")
+    record = dict(
+        output_key=key, layout=layout, rows=[],
+        last_completed_invocation=runner.invocations[-1] if runner.invocations else None,
+    )
+    for row in valid_rows:
+        decisions = packet[:, row, :3].tolist()
+        if all(status == 1 for _, _, status in decisions):
+            continue
+        item = dict(row=row, ranks=[])
+        for rank, (token, score, status) in enumerate(decisions):
+            entry = dict(rank=rank, token=int(token), score=score, status=int(status))
+            try:
+                shard = runner.outputs[key][1].shards[rank]
+                entry["logits"] = logits_summary(runner, shard, rank, row, vocab)
+            except Exception as error:
+                entry["readback_error"] = repr(error)
+            item["ranks"].append(entry)
+        record["rows"].append(item)
+    atomic_json(path, record)
+
+
+async def submit_wave(engine, app, wave, args):
+    import httpx
+
+    app.state.engine = engine
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
+        responses = await asyncio.gather(*(client.post("/v1/completions", json=dict(
+            model=engine.config.served_model_name, prompt=row["tokens"],
+            max_tokens=min(32, args.max_tokens), temperature=args.temperature, top_k=args.top_k,
+            seed=int.from_bytes(hashlib.sha256(f"{args.seed}:{row['id']}".encode()).digest()[:7], "big"),
+        )) for row in wave))
+    results = []
+    for row, response in zip(wave, responses, strict=True):
+        result = dict(id=row["id"], prompt_tokens=len(row["tokens"]), status=response.status_code)
+        if response.is_success:
+            result["output_tokens"] = len(response.json()["choices"][0]["token_ids"])
+        else:
+            result["error"] = response.text[:600]
+        results.append(result)
+    return results
+
+
+def main():
+    from serving import api, engine, runtime
+    from serving.distributed import ServingConfig
+
+    source = Path("/replay")
+    output = Path("/output")
+    report = json.loads((source / "report.json").read_text())
+    arm, wave = failing_wave(report, json.loads((source / "workload.json").read_text()))
+    args = SimpleNamespace(**report["config"])
+    args.model = Path("/model")
+    native_pin = os.environ.get("ORTHRUS_EVAL_NATIVE_PIN")
+    if (not native_pin or report["source_pins"]["native"] != native_pin
+            or not Path(runtime.__file__).resolve().is_relative_to(native_root())):
+        raise ValueError("Replay must use the failed run's pinned native serving version")
+    devices = os.environ.get("ORTHRUS_EVAL_PHYSICAL_DEVICES")
+    if report.get("physical_devices") != devices:
+        raise ValueError(f"Replay must use the failed run's NPU_DEVICES={report.get('physical_devices')}")
+    for name, expected in report["model_hashes"].items():
+        if digest(args.model / name) != expected:
+            raise ValueError(f"Replay base model metadata differs: {name}")
+    if asyncio.TimeoutError is not TimeoutError:
+        api.TimeoutError = asyncio.TimeoutError
+
+    config = ServingConfig(**common_config(args), speculative_tokens=3 if arm == "mtp" else 0)
+    instance = engine.InferenceEngine(config)
+    diagnostic = output / "diagnostics.json"
+    merge = runtime.TensorParallelRunner._merge_packed_decisions
+
+    def inspect_decisions(packet, valid_rows, rows):
+        try:
+            return merge(packet, valid_rows, rows)
+        except ValueError as error:
+            if str(error) == INVALID_LOGITS and not diagnostic.exists():
+                try:
+                    capture_failure(instance.runner, packet, valid_rows, runtime.TP_VOCAB, diagnostic)
+                except Exception as capture_error:
+                    print(f"Diagnostic capture failed: {capture_error!r}", flush=True)
+            raise
+
+    print(f"Replaying {arm} on TP2: {', '.join(row['id'] for row in wave)}", flush=True)
+    with patch.object(runtime.TensorParallelRunner, "_merge_packed_decisions", staticmethod(inspect_decisions)):
+        try:
+            instance.start()
+            results = asyncio.run(submit_wave(instance, api.app, wave, args))
+        finally:
+            instance.stop()
+    summary = dict(arm=arm, native_pin=native_pin, devices=devices,
+                   original_failure=report["failure"], results=results,
+                   captured_logits=diagnostic.exists())
+    atomic_json(output / "replay.json", summary)
+    print(json.dumps(summary, indent=2), flush=True)
+    return int(any(row["status"] >= 400 for row in results))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
