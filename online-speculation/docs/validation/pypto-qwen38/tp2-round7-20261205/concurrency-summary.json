@@ -1,0 +1,258 @@
+{
+  "complete": false,
+  "cards": "0,1",
+  "cases": [
+    {
+      "concurrency": 1,
+      "rolling": false,
+      "ar_tok_s": 18.905662040691677,
+      "mtp3_tok_s": 45.64000862416693,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": 4.7272727272727275,
+      "near_tok_s": 46.24022916547754,
+      "crossover_by_path": {
+        "grouped-four": {
+          "validated_points": [
+            [
+              4.7272727272727275,
+              46.24022916547754
+            ],
+            [
+              6.0,
+              52.02918526147801
+            ]
+          ],
+          "first_win": [
+            4.7272727272727275,
+            46.24022916547754
+          ],
+          "best_tested_acceptance": 6.0,
+          "estimate": null
+        }
+      }
+    },
+    {
+      "concurrency": 1,
+      "rolling": true,
+      "ar_tok_s": 18.983063799711985,
+      "mtp3_tok_s": 45.20789442013373,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": null,
+      "near_tok_s": null,
+      "crossover_by_path": {}
+    },
+    {
+      "concurrency": 2,
+      "rolling": false,
+      "ar_tok_s": 33.07196377632562,
+      "mtp3_tok_s": 64.97796171830932,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": 4.7272727272727275,
+      "near_tok_s": 72.38736889104668,
+      "crossover_by_path": {
+        "grouped-four": {
+          "validated_points": [
+            [
+              3.69811320754717,
+              63.78859470460106
+            ],
+            [
+              4.7272727272727275,
+              72.38736889104668
+            ]
+          ],
+          "first_win": [
+            4.7272727272727275,
+            72.38736889104668
+          ],
+          "best_tested_acceptance": 4.7272727272727275,
+          "estimate": 3.840464705337971
+        }
+      }
+    },
+    {
+      "concurrency": 2,
+      "rolling": true,
+      "ar_tok_s": 31.453060567395642,
+      "mtp3_tok_s": 63.900676058718915,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": null,
+      "near_tok_s": null,
+      "crossover_by_path": {}
+    },
+    {
+      "concurrency": 3,
+      "rolling": false,
+      "ar_tok_s": 38.569887714099906,
+      "mtp3_tok_s": 67.2117457390129,
+      "mtp3_exact": false,
+      "mtp3_difference": [
+        5,
+        5,
+        668,
+        8387
+      ],
+      "near_acceptance": null,
+      "near_tok_s": null,
+      "crossover_by_path": {}
+    },
+    {
+      "concurrency": 4,
+      "rolling": false,
+      "ar_tok_s": 51.82988366267957,
+      "mtp3_tok_s": 85.42657084471585,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": 4.658730158730159,
+      "near_tok_s": 86.98669169230897,
+      "crossover_by_path": {
+        "grouped-four": {
+          "validated_points": [
+            [
+              4.658730158730159,
+              86.98669169230897
+            ],
+            [
+              5.990196078431373,
+              94.32909438227499
+            ]
+          ],
+          "first_win": [
+            4.658730158730159,
+            86.98669169230897
+          ],
+          "best_tested_acceptance": 5.990196078431373,
+          "estimate": null
+        }
+      }
+    },
+    {
+      "concurrency": 4,
+      "rolling": true,
+      "ar_tok_s": 52.542327051417836,
+      "mtp3_tok_s": 89.15788771948333,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": null,
+      "near_tok_s": null,
+      "crossover_by_path": {}
+    },
+    {
+      "concurrency": 5,
+      "rolling": false,
+      "ar_tok_s": 49.18294403235093,
+      "mtp3_tok_s": 81.07510379508733,
+      "mtp3_exact": false,
+      "mtp3_difference": [
+        8,
+        60,
+        18435,
+        5183
+      ],
+      "near_acceptance": 4.669421487603306,
+      "near_tok_s": 67.64309590695568,
+      "crossover_by_path": {}
+    },
+    {
+      "concurrency": 6,
+      "rolling": false,
+      "ar_tok_s": 63.503760232650805,
+      "mtp3_tok_s": 91.37622239325285,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": 4.845454545454546,
+      "near_tok_s": 66.57331979986968,
+      "crossover_by_path": {
+        "grouped-four": {
+          "validated_points": [
+            [
+              4.845454545454546,
+              66.57331979986968
+            ],
+            [
+              6.155555555555556,
+              70.25365220446537
+            ]
+          ],
+          "first_win": null,
+          "best_tested_acceptance": 6.155555555555556,
+          "estimate": null
+        }
+      }
+    },
+    {
+      "concurrency": 7,
+      "rolling": false,
+      "ar_tok_s": 59.94795130125647,
+      "mtp3_tok_s": 88.89046561438747,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": 4.678260869565217,
+      "near_tok_s": 68.9897960243343,
+      "crossover_by_path": {
+        "grouped-four": {
+          "validated_points": [
+            [
+              4.678260869565217,
+              68.9897960243343
+            ],
+            [
+              6.2444444444444445,
+              73.77276978792734
+            ]
+          ],
+          "first_win": null,
+          "best_tested_acceptance": 6.2444444444444445,
+          "estimate": null
+        }
+      }
+    },
+    {
+      "concurrency": 8,
+      "rolling": false,
+      "ar_tok_s": 63.99495808256668,
+      "mtp3_tok_s": 93.1139926817414,
+      "mtp3_exact": true,
+      "mtp3_difference": null,
+      "near_acceptance": 4.692982456140351,
+      "near_tok_s": 77.35763928060462,
+      "crossover_by_path": {
+        "grouped-four": {
+          "validated_points": [
+            [
+              4.692982456140351,
+              77.35763928060462
+            ],
+            [
+              6.010752688172043,
+              82.37680033207307
+            ]
+          ],
+          "first_win": null,
+          "best_tested_acceptance": 6.010752688172043,
+          "estimate": null
+        }
+      }
+    },
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "ar_tok_s": 64.5592233551254,
+      "mtp3_tok_s": 101.81585455842958,
+      "mtp3_exact": false,
+      "mtp3_difference": [
+        8,
+        60,
+        18435,
+        5183
+      ],
+      "near_acceptance": null,
+      "near_tok_s": null,
+      "crossover_by_path": {}
+    }
+  ]
+}
