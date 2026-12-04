@@ -1,0 +1,417 @@
+{
+  "host": "liteserver-cf0e-2.novalocal",
+  "cards": "0,1",
+  "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "dataset_sha256": "09582b0c4af1775cecfa9d0cd9ccfd44d01f2136b3dac2a9e6a5e1f644f31959",
+  "input_lengths": [
+    511,
+    512,
+    767,
+    768,
+    895,
+    896,
+    511,
+    512,
+    767,
+    768,
+    895,
+    896
+  ],
+  "prompt_ids_sha256": "ef1ad52e0dd3880b0b8fc3aba0e3708759de9123d114a2f9868570ab162d2fb8",
+  "context": 1024,
+  "max_num_batched_tokens": 256,
+  "tp": 2,
+  "tokens_per_request": 64,
+  "temperature": 0,
+  "ignore_eos": true,
+  "prefill_cap": 128,
+  "async_scheduling": false,
+  "native_release": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+  "orthrus": "1c88b72cbef67320774ea824cf66699dcf3c6fc1",
+  "batches": {
+    "1": {
+      "mtp3_tok_s": 45.531841500869966,
+      "points": [
+        {
+          "accepted": 4.25,
+          "tok_s": 43.53961842857257,
+          "pattern": [
+            4,
+            5
+          ],
+          "verify_rows": 8,
+          "rounds": 144,
+          "verify_calls": 144,
+          "draft_batches": {
+            "1": 144
+          },
+          "draft_total_ms": 5522.693138,
+          "target_total_ms": 11918.914032
+        },
+        {
+          "accepted": 5.3,
+          "tok_s": 48.70301856061415,
+          "pattern": [
+            5,
+            6
+          ],
+          "verify_rows": 8,
+          "rounds": 120,
+          "verify_calls": 120,
+          "draft_batches": {
+            "1": 120
+          },
+          "draft_total_ms": 4599.573741,
+          "target_total_ms": 10994.33424
+        }
+      ],
+      "crossings": [
+        {
+          "estimate": 4.655127275132398,
+          "lower": {
+            "accepted": 4.25,
+            "tok_s": 43.53961842857257,
+            "pattern": [
+              4,
+              5
+            ],
+            "verify_rows": 8,
+            "rounds": 144,
+            "verify_calls": 144,
+            "draft_batches": {
+              "1": 144
+            },
+            "draft_total_ms": 5522.693138,
+            "target_total_ms": 11918.914032
+          },
+          "upper": {
+            "accepted": 5.3,
+            "tok_s": 48.70301856061415,
+            "pattern": [
+              5,
+              6
+            ],
+            "verify_rows": 8,
+            "rounds": 120,
+            "verify_calls": 120,
+            "draft_batches": {
+              "1": 120
+            },
+            "draft_total_ms": 4599.573741,
+            "target_total_ms": 10994.33424
+          }
+        }
+      ],
+      "first_measured_win": {
+        "accepted": 5.3,
+        "tok_s": 48.70301856061415,
+        "pattern": [
+          5,
+          6
+        ],
+        "verify_rows": 8,
+        "rounds": 120,
+        "verify_calls": 120,
+        "draft_batches": {
+          "1": 120
+        },
+        "draft_total_ms": 4599.573741,
+        "target_total_ms": 10994.33424
+      }
+    },
+    "2": {
+      "mtp3_tok_s": 65.26569114693598,
+      "points": [
+        {
+          "accepted": 3.5,
+          "tok_s": 62.79513982987768,
+          "pattern": [
+            3,
+            4
+          ],
+          "verify_rows": 8,
+          "rounds": 168,
+          "verify_calls": 84,
+          "draft_batches": {
+            "2": 84
+          },
+          "draft_total_ms": 3649.747768,
+          "target_total_ms": 8447.303507
+        },
+        {
+          "accepted": 4.25,
+          "tok_s": 68.61715027392978,
+          "pattern": [
+            4,
+            5
+          ],
+          "verify_rows": 8,
+          "rounds": 144,
+          "verify_calls": 72,
+          "draft_batches": {
+            "2": 72
+          },
+          "draft_total_ms": 3134.35129,
+          "target_total_ms": 7922.043354
+        },
+        {
+          "accepted": 5.3,
+          "tok_s": 75.8416050929594,
+          "pattern": [
+            5,
+            6
+          ],
+          "verify_rows": 8,
+          "rounds": 120,
+          "verify_calls": 60,
+          "draft_batches": {
+            "2": 60
+          },
+          "draft_total_ms": 2609.495815,
+          "target_total_ms": 7400.090541
+        }
+      ],
+      "crossings": [
+        {
+          "estimate": 3.818260076239936,
+          "lower": {
+            "accepted": 3.5,
+            "tok_s": 62.79513982987768,
+            "pattern": [
+              3,
+              4
+            ],
+            "verify_rows": 8,
+            "rounds": 168,
+            "verify_calls": 84,
+            "draft_batches": {
+              "2": 84
+            },
+            "draft_total_ms": 3649.747768,
+            "target_total_ms": 8447.303507
+          },
+          "upper": {
+            "accepted": 4.25,
+            "tok_s": 68.61715027392978,
+            "pattern": [
+              4,
+              5
+            ],
+            "verify_rows": 8,
+            "rounds": 144,
+            "verify_calls": 72,
+            "draft_batches": {
+              "2": 72
+            },
+            "draft_total_ms": 3134.35129,
+            "target_total_ms": 7922.043354
+          }
+        }
+      ],
+      "first_measured_win": {
+        "accepted": 4.25,
+        "tok_s": 68.61715027392978,
+        "pattern": [
+          4,
+          5
+        ],
+        "verify_rows": 8,
+        "rounds": 144,
+        "verify_calls": 72,
+        "draft_batches": {
+          "2": 72
+        },
+        "draft_total_ms": 3134.35129,
+        "target_total_ms": 7922.043354
+      }
+    },
+    "3": {
+      "mtp3_tok_s": 69.95234478112862,
+      "points": [
+        {
+          "accepted": 4.303030303030303,
+          "tok_s": 50.41040258733659,
+          "pattern": [
+            4,
+            5
+          ],
+          "verify_rows": 4,
+          "rounds": 132,
+          "verify_calls": 92,
+          "draft_batches": {
+            "2": 42,
+            "1": 48
+          },
+          "draft_total_ms": 3664.877468,
+          "target_total_ms": 11412.602169
+        },
+        {
+          "accepted": 5.267857142857143,
+          "tok_s": 54.68056038475207,
+          "pattern": [
+            5,
+            6
+          ],
+          "verify_rows": 4,
+          "rounds": 112,
+          "verify_calls": 78,
+          "draft_batches": {
+            "2": 36,
+            "1": 40
+          },
+          "draft_total_ms": 3090.5835,
+          "target_total_ms": 10817.44694
+        },
+        {
+          "accepted": 6.02,
+          "tok_s": 57.88852446837462,
+          "pattern": [
+            6,
+            7
+          ],
+          "verify_rows": 4,
+          "rounds": 100,
+          "verify_calls": 68,
+          "draft_batches": {
+            "2": 32,
+            "1": 36
+          },
+          "draft_total_ms": 2755.438412,
+          "target_total_ms": 10385.591966
+        },
+        {
+          "accepted": 6.931818181818182,
+          "tok_s": 60.1793344731481,
+          "pattern": [
+            7,
+            7
+          ],
+          "verify_rows": 4,
+          "rounds": 88,
+          "verify_calls": 64,
+          "draft_batches": {
+            "2": 28,
+            "1": 32
+          },
+          "draft_total_ms": 2426.625285,
+          "target_total_ms": 10212.319574
+        }
+      ],
+      "crossings": [],
+      "first_measured_win": null
+    },
+    "4": {
+      "mtp3_tok_s": 85.79085495236868,
+      "points": [
+        {
+          "accepted": 4.3059701492537314,
+          "tok_s": 75.5829056205535,
+          "pattern": [
+            4,
+            5
+          ],
+          "verify_rows": 4,
+          "rounds": 134,
+          "verify_calls": 69,
+          "draft_batches": {
+            "4": 31,
+            "2": 5
+          },
+          "draft_total_ms": 1924.983957,
+          "target_total_ms": 8091.489493
+        },
+        {
+          "accepted": 5.254385964912281,
+          "tok_s": 82.90826124753382,
+          "pattern": [
+            5,
+            6
+          ],
+          "verify_rows": 4,
+          "rounds": 114,
+          "verify_calls": 57,
+          "draft_batches": {
+            "4": 27,
+            "2": 3
+          },
+          "draft_total_ms": 1605.708078,
+          "target_total_ms": 7548.894288
+        },
+        {
+          "accepted": 5.990196078431373,
+          "tok_s": 86.97636903355826,
+          "pattern": [
+            6,
+            7
+          ],
+          "verify_rows": 4,
+          "rounds": 102,
+          "verify_calls": 51,
+          "draft_batches": {
+            "4": 24,
+            "2": 3
+          },
+          "draft_total_ms": 1441.397917,
+          "target_total_ms": 7282.751488
+        }
+      ],
+      "crossings": [
+        {
+          "estimate": 5.775768807439358,
+          "lower": {
+            "accepted": 5.254385964912281,
+            "tok_s": 82.90826124753382,
+            "pattern": [
+              5,
+              6
+            ],
+            "verify_rows": 4,
+            "rounds": 114,
+            "verify_calls": 57,
+            "draft_batches": {
+              "4": 27,
+              "2": 3
+            },
+            "draft_total_ms": 1605.708078,
+            "target_total_ms": 7548.894288
+          },
+          "upper": {
+            "accepted": 5.990196078431373,
+            "tok_s": 86.97636903355826,
+            "pattern": [
+              6,
+              7
+            ],
+            "verify_rows": 4,
+            "rounds": 102,
+            "verify_calls": 51,
+            "draft_batches": {
+              "4": 24,
+              "2": 3
+            },
+            "draft_total_ms": 1441.397917,
+            "target_total_ms": 7282.751488
+          }
+        }
+      ],
+      "first_measured_win": {
+        "accepted": 5.990196078431373,
+        "tok_s": 86.97636903355826,
+        "pattern": [
+          6,
+          7
+        ],
+        "verify_rows": 4,
+        "rounds": 102,
+        "verify_calls": 51,
+        "draft_batches": {
+          "4": 24,
+          "2": 3
+        },
+        "draft_total_ms": 1441.397917,
+        "target_total_ms": 7282.751488
+      }
+    }
+  }
+}

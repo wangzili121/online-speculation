@@ -1294,3 +1294,18 @@ Orthrus 将该配对读权重路径扩展到仅有一个 128 行尾块的单请�
 四条合批较配对基线吞吐提升 13.9%，TPOT P50/P95 分别下降 16.6%/13.7%，TTFT P95 增加 1.7%。B1、B2、B4 greedy 输出均与各自 AR 逐 token 一致，两个固定种子的混合 temperature 0／1 Top-K8 用例对配对基线的输出和随机状态一致。闭环调度下配对／合批的接受数为 478／479，验证轮次为 206／209。该版本采用独立的标量控制参数及整块 TP 归约。前一候选在另一卡对上的首次合批阶段触发设备故障，本轮结果并未单独归因。部署提交 `1c88b72`。 [原始数据](validation/pypto-qwen38/tp2-round6-20261201/four-way-draft-tp2.json)
 
 发布版补跑 23 项 CPU 测试及同一对 A2 的一／二请求 q8 回归。四条输入 64–377 token，各输出 32 token。两档 greedy 与 AR 逐 token 一致，temperature 1 Top-K8 混批两轮使用同一随机种子，输出和随机状态一致。 [回归原始数据](validation/pypto-qwen38/tp2-round6-20261201/four-way-q8-regression-tp2.json)
+
+### 同卡 B1 至 B4 的原生 MTP3 吞吐交叉点
+
+61 A2 卡 0/1、BF16 TP2、greedy、1024 总上下文、128 预填上限、256 token 总预算。固定批次按波次提交 12 条 511–896 token 的 GSM8K 请求，各生成 64 token。原生 MTP3 使用 `3e5d21c`，Orthrus 使用 `1c88b72` 的固定 K8 七候选。B1/B2 使用 q8 verifier，B3/B4 使用 q4 verifier。每轮完整执行 draft 前向，再用同并发下的原生输出做受控接受回放。全部实测输出与对应 MTP3 逐 token 一致。
+
+| 并发 | MTP3 tok/s | Orthrus 较低实测点 | Orthrus 过线实测点 | 线性插值估计 |
+| --- | ---: | --- | --- | ---: |
+| 1 | 45.53 | 4.25 → 43.54 tok/s | 5.30 → 48.70 tok/s | 4.66 |
+| 2 | 65.27 | 3.50 → 62.80 tok/s | 4.25 → 68.62 tok/s | 3.82 |
+| 3 | 69.95 | 6.93 → 60.18 tok/s，七候选全接受的回放档位 | — | — |
+| 4 | 85.79 | 5.25 → 82.91 tok/s | 5.99 → 86.98 tok/s | 5.78 |
+
+接受数只计被接受的 draft token，平均值包含序列尾部的少候选轮次。插值用于本次工作负载，实际 head 的候选分布需要复测。并发 2 下，同为平均接受 5.30 时，单／双的起草调用为 120／60 次，每次起草 38.33／43.49 ms。并发 3 的全接受回放是 28 次两条加 32 次单条起草，目标验证 64 次。并发 4 的 5.99 档实际起草 24 次四条和 3 次两条，目标验证 51 次。 [MTP3 原始数据](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-crossover-mtp3.json) · [B1/B2 回放](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-crossover-small.json) · [B3/B4 回放](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-crossover-large.json) · [结果汇总](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-crossover-summary.json)
+
+同卡同进程再隔离 B3 的起草分组。实验把三条独立的起草放进现有四条的计算图，第四个临时槽完成计算后丢弃，验证及状态提交继续使用原来的 q4 路径。平均接受 6.02 时，吞吐 57.43→61.62 tok/s，合计起草时间 2.782→1.913 s，验证仍为 68 次。平均接受 6.93 时，吞吐 60.02→63.66 tok/s，合计起草时间 2.443→1.689 s，验证仍为 64 次。输出、接受数和轮次均一致。合批起草减少了开销，合批后的两档均低于原生 MTP3 的 69.95 tok/s。此对照只用于测量起草分组的影响。 [B3 隔离试验](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-three-draft-attribution.json)
