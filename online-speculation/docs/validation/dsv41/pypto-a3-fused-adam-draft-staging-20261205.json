@@ -1794,6 +1794,88 @@
       "compiled": 18,
       "tp": 4,
       "world": 16
+    },
+    "dp2_simulator": {
+      "scope": "A3 SIM with two DP replicas, remote gradient owner, and exact replica equality; correctness only",
+      "result": {
+        "passed": true,
+        "compiled": 18,
+        "tp": 1,
+        "world": 2,
+        "executed": true,
+        "layers": 2,
+        "execution_weight_max_abs": 3.725290298461914e-09,
+        "updates": [
+          {
+            "version": 1,
+            "applied": true,
+            "teacher_rows": 7,
+            "loss": 0.012,
+            "gradient_norm": 3.5987074017396843,
+            "clip": 0.2778774739060772,
+            "reverse_seconds": 0.053549061936791986,
+            "stage_seconds": 0.8556390120647848,
+            "optimizer_seconds": 0.0,
+            "publication_seconds": 0.0,
+            "apply_publish_seconds": 1.0225716489949264,
+            "owner": 0,
+            "invalid_gradient": false
+          },
+          {
+            "version": 2,
+            "applied": true,
+            "teacher_rows": 7,
+            "loss": 0.012,
+            "gradient_norm": 5.39805586600402,
+            "clip": 0.18525184614075077,
+            "reverse_seconds": 0.05418491206364706,
+            "stage_seconds": 0.6836841289768927,
+            "optimizer_seconds": 0.0,
+            "publication_seconds": 0.0,
+            "apply_publish_seconds": 1.1607577149989083,
+            "owner": 1,
+            "invalid_gradient": false
+          },
+          {
+            "version": 2,
+            "applied": false,
+            "teacher_rows": 7,
+            "loss": 0.012,
+            "gradient_norm": null,
+            "clip": 0.0,
+            "reverse_seconds": 0.05247002001851797,
+            "stage_seconds": 0.36262527998769656,
+            "optimizer_seconds": 0.0,
+            "publication_seconds": 0.0,
+            "apply_publish_seconds": 0.0,
+            "owner": 0,
+            "invalid_gradient": true
+          },
+          {
+            "version": 3,
+            "applied": true,
+            "teacher_rows": 7,
+            "loss": 0.012,
+            "gradient_norm": 5.39805586600402,
+            "clip": 0.18525184614075077,
+            "reverse_seconds": 0.05534576397622004,
+            "stage_seconds": 0.2607114860438742,
+            "optimizer_seconds": 0.0,
+            "publication_seconds": 0.0,
+            "apply_publish_seconds": 0.7471010070294142,
+            "owner": 0,
+            "invalid_gradient": false
+          }
+        ],
+        "gradient_transport": "local_p2p",
+        "checkpoint_layer": null,
+        "checkpoint_lane": null
+      }
+    },
+    "dp2_npu_attempt": {
+      "scope": "Two 910B3 devices in the external lab",
+      "passed": false,
+      "phase": "HCCL communicator initialization, before any optimizer publication"
     }
   },
   "release_lib": "a784750539788d42c53e46e1997107f8a894d2d2"
