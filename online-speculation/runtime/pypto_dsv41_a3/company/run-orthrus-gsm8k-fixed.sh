@@ -12,8 +12,8 @@ base=${1:-$root/smoke.JiGcCz/graphs-has1hcgs}
 devices=${TASK_DEVICE:-${DEVICES:-}}
 : "${devices:?TASK_DEVICE or DEVICES must list the 16 allocated cards}"
 
-train_count=${GSM8K_TRAIN_COUNT:-64}
-heldout_count=${GSM8K_HELDOUT_COUNT:-16}
+train_count=${GSM8K_TRAIN_COUNT:-256}
+heldout_count=${GSM8K_HELDOUT_COUNT:-64}
 tokens=${GSM8K_TOKENS:-64}
 update_every=${GSM8K_UPDATE_EVERY:-16}
 
@@ -247,12 +247,17 @@ PY_PATCH
 
 "$python" "$scripts/prepare_dsv41_gsm8k.py" \
   --source-directory "$raw" --output "$run/data" > "$run/data-prepare.log"
+# The image's study reads the training input under the name tuning.jsonl.
+mkdir "$run/workload"
+ln -s ../data/online_eval.jsonl "$run/workload/tuning.jsonl"
+ln -s ../data/quality_test.jsonl "$run/workload/quality_test.jsonl"
+ln -s ../data/warmup.jsonl "$run/workload/warmup.jsonl"
 
 status=0
 "$python" - "$scripts" \
   --serving-root "$work/serving" --lib-root "$PYPTO_LIB_ROOT" \
   --model-root "$checkpoint" --devices "$devices" --graph-dir "$work/graphs" \
-  --cache-dir "$run" --output "$run/result.json" --data "$run/data" \
+  --cache-dir "$run" --output "$run/result.json" --data "$run/workload" \
   --max-model-len 512 --chunk-size 128 --prefill-moe-slab-rows 64 \
   --orthrus-head "$head" --draft-block 16 --verify-width 8 \
   --online-last-layers 1 --max-num-seqs 1 --online-loss tv \
@@ -263,6 +268,7 @@ status=0
       print; fflush()
     }' || status=$?
 import json
+from math import isfinite
 from pathlib import Path
 from time import monotonic
 import sys
@@ -292,7 +298,18 @@ class Progress:
             raise ValueError(f'{self.arm} returned a short generation on {row["request"]}')
         self.completed += 1
         if self.arm == "online":
-            self.updates += sum(update["applied"] for update in row["updates"])
+            for update in row["updates"]:
+                norm = update["gradient_norm"]
+                if norm is None or not isfinite(norm) or not isfinite(update["loss"]):
+                    raise ValueError(f'Nonfinite online update on {row["request"]}: {update}')
+                if update["applied"]:
+                    self.updates += 1
+                    if update["version"] != self.updates:
+                        raise ValueError(f'Unexpected online head version on {row["request"]}: {update}')
+                    if self.updates == 1:
+                        print_record("GSM8K_FIRST_UPDATE", request=row["request"], **update)
+            if self.completed == min(4, self.count) and not self.updates:
+                raise RuntimeError(f"No update published after {self.completed} online requests")
         if self.completed % 8 == 0 or self.completed == self.count:
             print_record("GSM8K_PROGRESS", arm=self.arm, completed=self.completed,
                          total=self.count, applied_updates=self.updates)
@@ -302,9 +319,46 @@ class Progress:
 
 
 original_measure = study.measure
+warmup_case = None
+gradient_warmup_seconds = None
+
+
+def check_reverse(session, output, case):
+    runner, rows, tokens, baseline = case
+    optimizer = runner.learner.optimizer
+    original_update, rounds = optimizer.update, runner.rounds
+    norms = []
+
+    def inspect_gradient(_step, finite, norm, _clip):
+        if not finite or norm is None or not isfinite(norm):
+            raise ValueError("Nonfinite gradient in the GSM8K reverse warmup")
+        norms.append(norm)
+        # Exercise the real reverse pass without advancing Adam or publishing weights.
+        return False
+
+    def check_update(differentiate, *, rate):
+        return original_update(differentiate, rate=rate, agree=inspect_gradient)
+
+    start = monotonic()
+    optimizer.update = check_update
+    session.orthrus = runner
+    try:
+        measure(session, rows, tokens, output, name="warmup_reverse", baseline=baseline)
+    finally:
+        optimizer.update = original_update
+        runner.rounds = rounds
+        session.orthrus = None
+    if optimizer.version != 0 or not any(norm > 0 for norm in norms):
+        raise RuntimeError(f"GSM8K reverse warmup failed: version={optimizer.version}, norms={norms}")
+    seconds = monotonic() - start
+    print_record("GSM8K_PREFLIGHT", passed=True, gradient_norms=norms, warmup_seconds=round(seconds, 3))
+    return seconds
 
 
 def measure(session, rows, tokens, output, *, name, baseline=None):
+    global warmup_case, gradient_warmup_seconds
+    if name == "ar":
+        gradient_warmup_seconds = check_reverse(session, output, warmup_case)
     print_record("GSM8K_STAGE", arm=name, requests=len(rows), tokens_per_request=tokens)
     stats, traces = original_measure(session, rows, tokens, Progress(output, name, len(rows), tokens),
                                      name=name, baseline=baseline)
@@ -314,6 +368,8 @@ def measure(session, rows, tokens, output, *, name, baseline=None):
                  accepted=accepted, proposed=proposed,
                  acceptance_pct=round(100 * accepted / proposed, 4) if proposed else None,
                  accepted_per_round=stats["accepted_per_round"])
+    if name == "warmup_draft":
+        warmup_case = (session.orthrus, rows, tokens, traces)
     return stats, traces
 
 
@@ -356,6 +412,7 @@ result = dict(
     publication_seconds=round(online["publication_seconds"], 3),
     cold_start_seconds=round(summary["cold_start_seconds"], 3),
     warmup_seconds=round(sum(summary[name]["seconds"] for name in ("warmup_ar", "warmup_draft")), 3),
+    reverse_warmup_seconds=round(gradient_warmup_seconds, 3),
     study_seconds=round(monotonic() - start, 3),
     online_estimated_tok_s_without_updates=round(online["estimated_tok_s_without_updates"], 4),
     speedup={name: round(value, 4) for name, value in comparisons.items()},
