@@ -154,7 +154,7 @@
         5183
       ],
       "near_acceptance": 4.669421487603306,
-      "near_tok_s": 67.64309590695568,
+      "near_tok_s": 70.51303768259454,
       "crossover_by_path": {}
     },
     {
@@ -165,7 +165,7 @@
       "mtp3_exact": true,
       "mtp3_difference": null,
       "near_acceptance": 4.845454545454546,
-      "near_tok_s": 66.57331979986968,
+      "near_tok_s": 70.60867357823327,
       "crossover_by_path": {
         "grouped-four": {
           "validated_points": [
@@ -181,6 +181,28 @@
           "first_win": null,
           "best_tested_acceptance": 6.155555555555556,
           "estimate": null
+        },
+        "grouped-eight": {
+          "validated_points": [
+            [
+              4.845454545454546,
+              69.69830305597816
+            ]
+          ],
+          "first_win": null,
+          "best_tested_acceptance": 4.845454545454546,
+          "estimate": null
+        },
+        "grouped-eight-wide": {
+          "validated_points": [
+            [
+              4.845454545454546,
+              70.60867357823327
+            ]
+          ],
+          "first_win": null,
+          "best_tested_acceptance": 4.845454545454546,
+          "estimate": null
         }
       }
     },
@@ -192,7 +214,7 @@
       "mtp3_exact": true,
       "mtp3_difference": null,
       "near_acceptance": 4.678260869565217,
-      "near_tok_s": 68.9897960243343,
+      "near_tok_s": 72.65909369971443,
       "crossover_by_path": {
         "grouped-four": {
           "validated_points": [
@@ -208,6 +230,17 @@
           "first_win": null,
           "best_tested_acceptance": 6.2444444444444445,
           "estimate": null
+        },
+        "grouped-eight": {
+          "validated_points": [
+            [
+              4.678260869565217,
+              72.65909369971443
+            ]
+          ],
+          "first_win": null,
+          "best_tested_acceptance": 4.678260869565217,
+          "estimate": null
         }
       }
     },
@@ -219,7 +252,7 @@
       "mtp3_exact": true,
       "mtp3_difference": null,
       "near_acceptance": 4.692982456140351,
-      "near_tok_s": 77.35763928060462,
+      "near_tok_s": 80.22712321145039,
       "crossover_by_path": {
         "grouped-four": {
           "validated_points": [
@@ -234,6 +267,28 @@
           ],
           "first_win": null,
           "best_tested_acceptance": 6.010752688172043,
+          "estimate": null
+        },
+        "grouped-eight": {
+          "validated_points": [
+            [
+              4.692982456140351,
+              79.49878043669229
+            ]
+          ],
+          "first_win": null,
+          "best_tested_acceptance": 4.692982456140351,
+          "estimate": null
+        },
+        "grouped-eight-wide": {
+          "validated_points": [
+            [
+              4.692982456140351,
+              80.22712321145039
+            ]
+          ],
+          "first_win": null,
+          "best_tested_acceptance": 4.692982456140351,
           "estimate": null
         }
       }
