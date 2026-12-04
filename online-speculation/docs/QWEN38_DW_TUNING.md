@@ -1309,3 +1309,17 @@ Orthrus 将该配对读权重路径扩展到仅有一个 128 行尾块的单请�
 接受数只计被接受的 draft token，平均值包含序列尾部的少候选轮次。插值用于本次工作负载，实际 head 的候选分布需要复测。并发 2 下，同为平均接受 5.30 时，单／双的起草调用为 120／60 次，每次起草 38.33／43.49 ms。并发 3 的全接受回放是 28 次两条加 32 次单条起草，目标验证 64 次。并发 4 的 5.99 档实际起草 24 次四条和 3 次两条，目标验证 51 次。 [MTP3 原始数据](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-crossover-mtp3.json) · [B1/B2 回放](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-crossover-small.json) · [B3/B4 回放](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-crossover-large.json) · [结果汇总](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-crossover-summary.json)
 
 同卡同进程再隔离 B3 的起草分组。实验把三条独立的起草放进现有四条的计算图，第四个临时槽完成计算后丢弃，验证及状态提交继续使用原来的 q4 路径。平均接受 6.02 时，吞吐 57.43→61.62 tok/s，合计起草时间 2.782→1.913 s，验证仍为 68 次。平均接受 6.93 时，吞吐 60.02→63.66 tok/s，合计起草时间 2.443→1.689 s，验证仍为 64 次。输出、接受数和轮次均一致。合批起草减少了开销，合批后的两档均低于原生 MTP3 的 69.95 tok/s。此对照只用于测量起草分组的影响。 [B3 隔离试验](validation/pypto-qwen38/tp2-round6-20261201/fixed-concurrency-three-draft-attribution.json)
+
+### 四请求八行验证和 M32 投影
+
+Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引步长，覆盖 inline 恢复和独立恢复。LM 头保留每请求八行的连续布局。四请求使用原生已有的 32 行 Q/Z 和 QKV 投影，单／双请求保留 16 行路径。固定 K8 可用一个 max-num-seqs=4 的服务分别压并发 1、2、4。
+
+61 A2 卡 0/1、BF16 TP2、固定 head、1024 总上下文、128 预填、256 token 预算。12 条 511–896 token 输入各生成 64 token，使用固定波次。q4 和两种 q8 路径同进程对照。相同的上游 MTP3 基线为 85.79 tok/s。
+
+| 并发 4 请求 | 每轮平均接受 | q4 tok/s | q8 tok/s | q8 加 M32 投影 tok/s | q4→优化 q8 验证调用 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 真实历史 head | 2.386 | 61.78 | 65.52 | 65.81 | 90→58 |
+| 受控回放 | 4.306 | 76.34 | 84.13 | 84.45 | 69→36 |
+| 受控回放 | 5.990 | 87.08 | 94.13 | 94.48 | 51→27 |
+
+两档回放线性插值约在平均接受 4.53 个时追平同卡 MTP3。实际 head 接受分布须另测。并发 1、2、3、4 对应的 greedy 序列均与同并发原生参考一致。连续拒绝、错开接受长度及混合温度 0/1 的输出与采样 RNG 通过校验，23 项 CPU 回归通过。部署提交 。 [整机原始记录](validation/pypto-qwen38/tp2-round6-20261201/scalable-wide-verifier-b4.json)
