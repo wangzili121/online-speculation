@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import random
 import re
 import subprocess
 import tarfile
@@ -38,6 +39,11 @@ DOMAIN_FILES = {
     "business": (),
 }
 DEEPSPEC_REV = "005e03b81cec38b7da6399833d609ee89a2587f2"
+DEEPSPEC_SEED = 980406
+DEEPSPEC_COUNTS = {
+    "gsm8k": 500, "math500": 500, "aime25": 30, "mbpp": 256, "humaneval": 164,
+    "livecodebench": 500, "mt-bench": 80, "alpaca": 500, "arena-hard-v2": 500,
+}
 DEEPSPEC_URL = f"https://codeload.github.com/deepseek-ai/DeepSpec/tar.gz/{DEEPSPEC_REV}"
 DEEPSPEC_HASHES = {
     "gsm8k": "63330a20a17f416fdfca978ebcd5124f8da5546affb3a079b65a6e8daf42b41f",
@@ -215,8 +221,56 @@ def public_sources(directory, domain="mixed"):
     return sources
 
 
+def prompt_tokens(tokenizer, prompt):
+    encoded = tokenizer.apply_chat_template(
+        [{"role": "user", "content": prompt}], tokenize=True,
+        add_generation_prompt=True, enable_thinking=False)
+    return list(encoded["input_ids"] if hasattr(encoded, "keys") else encoded)
+
+
+def request_waves(pools, concurrency):
+    return [wave for start in range(0, max(map(len, pools.values()), default=0), concurrency)
+            for rows in pools.values() if (wave := rows[start:start + concurrency])]
+
+
+def official_deepspec_workload(sources, tokenizer, concurrency, max_input, limit):
+    pools, coverage = {}, {}
+    for domain, count in DEEPSPEC_COUNTS.items():
+        rows = list(sources[domain][0])
+        if len(rows) < count:
+            raise ValueError(f"{domain} contains only {len(rows)} of {count} official samples")
+        if len(rows) > count:
+            random.Random(DEEPSPEC_SEED).shuffle(rows)
+        selected = rows[:count]
+        if limit and len(selected) > limit:
+            indices = sorted(random.Random(DEEPSPEC_SEED).sample(range(len(selected)), limit))
+            selected = [selected[index] for index in indices]
+        kept, skipped = [], []
+        for row in selected:
+            ids = prompt_tokens(tokenizer, row["prompt"])
+            if not ids:
+                raise ValueError(f"Selected DeepSpec prompt {row['id']} produced no tokens")
+            if len(ids) > max_input:
+                skipped.append({"id": row["id"], "input_tokens": len(ids)})
+            else:
+                kept.append({"id": row["id"], "domain": domain, "tokens": ids, "group": ""})
+        if not kept:
+            raise ValueError(f"No official {domain} prompts fit the {max_input}-token input budget")
+        pools[domain] = kept
+        coverage[domain] = {"official": count, "selected": len(selected),
+                            "eligible": len(kept), "over_context": skipped}
+    return {
+        "stream": request_waves(pools, concurrency), "holdout": [],
+        "sampling": {"profile": "official", "seed": DEEPSPEC_SEED, "limit": limit,
+                     "max_input_tokens": max_input, "coverage": coverage},
+    }
+
+
 def tokenize_workload(args, tokenizer):
     sources = public_sources(args.data, args.domain)
+    max_input = args.max_input_tokens or args.context - args.max_tokens
+    if args.domain == "dspark" and args.stream == "official":
+        return official_deepspec_workload(sources, tokenizer, args.concurrency, max_input, args.official_limit)
     if args.business:
         business = [{**row, "id": f"business:{row.get('id', index)}", "prompt": prompt_text(row)}
                     for index, row in enumerate(json_rows(args.business))]
@@ -230,7 +284,6 @@ def tokenize_workload(args, tokenizer):
     # contamination require the training team's provenance or a separate audit.
     used_prompts, used_ids = set(excluded), set()
     pools = {}
-    max_input = args.max_input_tokens or args.context - args.max_tokens
     for split, count in (("holdout", args.holdout), ("stream", args.stream)):
         for domain in wanted:
             if not count:
@@ -244,10 +297,7 @@ def tokenize_workload(args, tokenizer):
                 normalized = key(row["prompt"])
                 if normalized in used_prompts or row["id"] in used_ids:
                     continue
-                enc = tokenizer.apply_chat_template(
-                    [{"role": "user", "content": row["prompt"]}], tokenize=True,
-                    add_generation_prompt=True, enable_thinking=False)
-                ids = list(enc["input_ids"] if hasattr(enc, "keys") else enc)
+                ids = prompt_tokens(tokenizer, row["prompt"])
                 if not 0 < len(ids) <= max_input:
                     continue
                 kept.append({"id": row["id"], "domain": domain, "tokens": ids, "group": row.get("group", "")})
@@ -260,9 +310,8 @@ def tokenize_workload(args, tokenizer):
                                  "reduce counts or output budget, or use context 1024")
             pools[split, domain] = sorted(kept, key=lambda row: row["group"])
     # Round-robin homogeneous batches, with identical order for each experiment arm.
-    return {split: [batch for start in range(0, count, args.concurrency) for domain in wanted
-                    if (batch := pools[split, domain][start:start + args.concurrency])]
-            for split, count in (("stream", args.stream), ("holdout", args.holdout))}
+    return {split: request_waves({domain: pools[split, domain] for domain in wanted}, args.concurrency)
+            for split in ("stream", "holdout")}
 
 
 if __name__ == "__main__":

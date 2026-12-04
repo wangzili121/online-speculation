@@ -37,9 +37,9 @@ Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `de3a3358c6781cfeb79b
 
 ### 固定 head 推理对照
 
-`bash run.sh dspark-matrix` 用上游原生 serving `3e5d21c` 跑 AR 和 MTP3，用 `e1a0f70` 跑固定 head 的 Orthrus K8。三组共用 BF16 基模、PyPTO 运行时和同一对 A2 卡。测试使用 DeepSpec 的 GSM8K、MATH500、AIME25、MBPP、HumanEval、LiveCodeBench、MT-Bench、Alpaca 和 Arena-Hard-v2，每个数据集固定选 24 条首轮提示。
+`bash run.sh dspark-matrix` 用上游原生 serving `3e5d21c` 跑 AR 和 MTP3，用 `e1a0f70` 跑固定 head 的 Orthrus K8。三组共用 BF16 基模、PyPTO 运行时和同一对 A2 卡。脚本先按 DeepSpec 的官方种子和样本数取题，再从各数据集固定抽最多 128 道，合计 1,006 道候选。超过输入容量的题按编号和长度记录在 `report.json`，同一题单用于三组对照。
 
-并发 1、2、4 使用同样的题目和数据集内顺序。每档按该并发度成组发送请求，一组结束后发送下一组。每种方法预热后重放三遍，统一用 greedy、最多 832 输入 token 和 512 输出 token、2048 总上下文，遇 EOS 停止。MTP 每轮最多三个候选，Orthrus 每轮最多七个候选，验证一次最多八行。报告记录实际达到的解码合批大小。
+并发 1、2、4 使用同样的题目和数据集内顺序。每档按该并发度成组发送请求，一组结束后发送下一组。每种方法预热后重放两遍，统一用 greedy、最多 256 输出 token、2048 总上下文，遇 EOS 停止。MTP 每轮最多三个候选，Orthrus 每轮最多七个候选，验证一次最多八行。报告记录实际达到的解码合批大小。
 
 ```bash
 export NPU_DEVICES=4,5 SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1
@@ -47,9 +47,9 @@ bash run.sh dspark-matrix --stream 4 --repeats 1 --max-tokens 32
 SKIP_EVAL_BUILD=1 bash run.sh dspark-matrix
 ```
 
-全量结果在 `RUN_DIR` 下的 `summary.md` 和 `results.csv`，原始报告在 `c1/`、`c2/`、`c4/`。汇总吞吐用三轮实际输出 token 总数除以三轮请求墙钟总时间，并逐轮列出吞吐、接受数、延迟和截断数。MTP3 的目标执行包含融合起草。与对应基线输出分叉的数据集保留原始指标，加速比留空。可执行 `python3 summary_dspark.py "$RUN_DIR" --matrix` 重出汇总。
+全量结果在 `RUN_DIR` 下的 `summary.md` 和 `results.csv`，原始报告在 `c1/`、`c2/`、`c4/`。汇总吞吐用所有轮次的实际输出 token 总数除以请求墙钟总时间，并逐轮列出吞吐、接受数、延迟和截断数。MTP3 的目标执行包含融合起草。与对应基线输出分叉的数据集保留原始指标，加速比留空。可执行 `python3 summary_dspark.py "$RUN_DIR" --matrix` 重出汇总。
 
-`bash run.sh dspark` 可单测一个并发档，默认并发 1、1024 总上下文、192 输出上限和一轮。
+`--official-limit 0` 使用官方 3,030 道候选题的完整采样，仍执行相同的上下文预算检查。`--repeats 3` 可重复三轮。`bash run.sh dspark` 可单测一个并发档，默认并发 1、1024 总上下文、192 输出上限和一轮。
 
 `inference` 使用同一对卡和同一请求流比较 AR、原生 MTP3 和固定 head 的 Orthrus。使用与 `dspark` 相同的两份源码。Orthrus 默认 K8、七个候选、greedy，启动时关闭学习器，启用固定 head 专用的起草与验证路径。用 `--concurrency 2` 可另测双请求。
 

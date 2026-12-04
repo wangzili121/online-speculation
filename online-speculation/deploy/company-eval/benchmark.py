@@ -12,13 +12,17 @@ import sys
 import tempfile
 import time
 
-from prepare_data import DEEPSPEC_REV, DOMAIN_FILES, data_files, digest, tokenize_workload
+from prepare_data import DEEPSPEC_REV, DEEPSPEC_SEED, DOMAIN_FILES, data_files, digest, tokenize_workload
 
 
 def atomic_json(path, data):
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     temporary.replace(path)
+
+
+def stream_size(value):
+    return "official" if value == "official" else int(value)
 
 
 def arguments():
@@ -35,7 +39,10 @@ def arguments():
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
     parser.add_argument("--business", type=Path)
     parser.add_argument("--exclude", type=Path)
-    parser.add_argument("--stream", type=int, default=128, help="Requests per domain for online adaptation")
+    parser.add_argument("--stream", type=stream_size, default=128,
+                        help="Requests per domain, or 'official' for the pinned DeepSpec sample")
+    parser.add_argument("--official-limit", type=int, default=0,
+                        help="Subsample each official DeepSpec task to this cap (0 keeps the official sample)")
     parser.add_argument("--holdout", type=int, default=32, help="Independent requests per domain")
     parser.add_argument("--context", type=int, choices=(512, 1024, 2048), default=1024)
     parser.add_argument("--max-input-tokens", type=int,
@@ -49,23 +56,32 @@ def arguments():
     parser.add_argument("--stride", type=int, default=32)
     parser.add_argument("--publish-every", type=int, default=4)
     parser.add_argument("--lr", type=float, default=1e-5)
-    parser.add_argument("--seed", type=int, default=20261201)
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--temperature", type=float, choices=(0, 1), default=0)
     parser.add_argument("--top-k", type=int, help="Optional production sampling cap. Omit for full vocabulary")
     parser.add_argument("--export-head", action="store_true")
     parser.add_argument("--replay-seen", action="store_true", help="Diagnostic: rerun the online stream frozen")
     args = parser.parse_args()
-    if min(args.stream, args.max_tokens) < 1 or args.holdout < 0 or args.max_tokens >= args.context:
+    official = args.stream == "official"
+    if args.seed is None:
+        args.seed = DEEPSPEC_SEED if official else 20261201
+    if official and (args.domain != "dspark" or args.seed != DEEPSPEC_SEED or args.business or args.exclude):
+        parser.error("Official sampling requires the DeepSpec workload and its published seed and prompts")
+    if args.official_limit < 0:
+        parser.error("--official-limit must be nonnegative")
+    if not official:
+        args.official_limit = 0
+    if ((not official and args.stream < 1) or not 1 <= args.max_tokens < args.context or args.holdout < 0):
         parser.error("Require a nonempty stream, a nonnegative holdout and 1 <= max-tokens < context")
     if args.max_input_tokens is not None and not 1 <= args.max_input_tokens <= args.context - args.max_tokens:
         parser.error("--max-input-tokens must fit in context after reserving max-tokens")
     if args.layers and not args.holdout:
         parser.error("Online updates require a holdout")
     if args.domain == "dspark" and (
-        args.holdout or args.layers or args.temperature or args.stream % args.concurrency
+        args.holdout or args.layers or args.temperature or (not official and args.stream % args.concurrency)
         or not args.mtp or (args.width, args.candidates) != (8, 7) or args.baseline_report
     ):
-        parser.error("DeepSpec requires freshly paired greedy AR, MTP3 and fixed K8/7, with complete request waves")
+        parser.error("DeepSpec requires freshly paired greedy AR, MTP3 and fixed K8/7; numeric samples use complete waves")
     if args.domain != "dspark" and (args.repeats != 1 or args.concurrency == 4):
         parser.error("Repeated or four-request comparisons require the DeepSpec workload")
     if not 1 <= args.candidates < args.width <= 32 or args.stride < args.concurrency or args.publish_every < 1:
@@ -114,6 +130,8 @@ def init_report(args, tokenizer, head_mode, mask):
     if (args.head / "conversion.json").is_file():
         report["source_checkpoint_sha256"] = json.loads((args.head / "conversion.json").read_text())["checkpoint_sha256"]
     workload = tokenize_workload(args, tokenizer)
+    if "sampling" in workload:
+        report["sampling"] = workload["sampling"]
     atomic_json(args.output / "workload.json", workload)
     atomic_json(args.output / "report.json", report)
     return report, workload
@@ -511,8 +529,12 @@ def main():
         subprocess.run(["ptoas", "--version"], check=True)
         tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True, trust_remote_code=False)
         workload = tokenize_workload(args, tokenizer)
-        for split, batches in workload.items():
-            print(split, sum(map(len, batches)), "eligible requests", flush=True)
+        for split in ("stream", "holdout"):
+            print(split, sum(map(len, workload[split])), "eligible requests", flush=True)
+        if "sampling" in workload:
+            for name, counts in workload["sampling"]["coverage"].items():
+                print(name, f"{counts['eligible']}/{counts['selected']} selected requests fit "
+                      f"({counts['official']} in the official sample)", flush=True)
         if has_native:
             launch_native()
         return

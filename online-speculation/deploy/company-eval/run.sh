@@ -35,13 +35,13 @@ case "$profile" in
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
-case "${1:-}" in dspark|dspark-matrix) image="${default_image%-fixed}-dspark";; esac
+case "${1:-}" in dspark|dspark-matrix) image="${default_image%-fixed}-dspark-official";; esac
 
 usage() {
   cat <<'EOF'
 Usage: run.sh {dspark|dspark-matrix|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
-dspark-matrix   Run the nine DeepSpec datasets at concurrency 1, 2 and 4, with three repeats
+dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 overnight    Compare AR, MTP3 and Orthrus K8/7 on the same TP2 pair
@@ -380,8 +380,8 @@ dspark() {
   if [[ "$mode" == dspark-matrix ]]; then
     local concurrency
     for concurrency in 1 2 4; do
-      RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream 24 --context 2048 --max-input-tokens 832 \
-        --max-tokens 512 --repeats 3 "$@" --concurrency "$concurrency"
+      RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream official --official-limit 128 --context 2048 \
+        --max-tokens 256 --repeats 2 "$@" --concurrency "$concurrency"
     done
     python3 "$here/summary_dspark.py" "$RUN_DIR" --matrix
   else

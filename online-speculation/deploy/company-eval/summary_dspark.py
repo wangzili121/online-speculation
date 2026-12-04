@@ -8,7 +8,7 @@ from statistics import median
 import sys
 
 from benchmark import metrics
-from prepare_data import DEEPSPEC_HASHES, DEEPSPEC_REV
+from prepare_data import DEEPSPEC_COUNTS, DEEPSPEC_HASHES, DEEPSPEC_REV, DEEPSPEC_SEED
 
 
 ARMS = {"ar": "AR", "mtp": "MTP3", "fixed": "Orthrus K8"}
@@ -24,19 +24,41 @@ def load_run(root):
             or report["arm_settings"]["fixed"]["verify_rows"] != 8):
         raise ValueError("Expected a complete, paired DeepSpec K8 inference report")
     workload = json.loads((root / "workload.json").read_text())
+    sampling = workload.get("sampling")
+    official_sample = config["stream"] == "official"
+    if official_sample and (
+            not sampling or sampling != report.get("sampling") or sampling["profile"] != "official"
+            or sampling["seed"] != DEEPSPEC_SEED or sampling["limit"] != config["official_limit"]):
+        raise ValueError("Missing or inconsistent DeepSpec sampling manifest")
     prompts = defaultdict(list)
     for wave in workload["stream"]:
-        if len(wave) != concurrency or any(row["domain"] != wave[0]["domain"] for row in wave):
-            raise ValueError("Expected homogeneous, complete request waves")
+        if not 1 <= len(wave) <= concurrency or any(row["domain"] != wave[0]["domain"] for row in wave):
+            raise ValueError("Expected homogeneous request waves")
         prompts[wave[0]["domain"]].append(wave)
     for name, expected_hash in DEEPSPEC_HASHES.items():
         if report["dataset_hashes"][f"deepspec-{name}.jsonl"] != expected_hash:
             raise ValueError(f"Unexpected {name} prompt revision")
     flattened = {name: [row for wave in waves for row in wave] for name, waves in prompts.items()}
-    if (flattened.keys() != DEEPSPEC_HASHES.keys()
-            or any(len(rows) != config["stream"] or len({row["id"] for row in rows}) != len(rows)
-                   for rows in flattened.values())):
+    if flattened.keys() != DEEPSPEC_HASHES.keys():
         raise ValueError("Incomplete or duplicate DeepSpec prompt coverage")
+    for name, rows in flattened.items():
+        wave_sizes = list(map(len, prompts[name]))
+        if any(size != concurrency for size in wave_sizes[:-1]):
+            raise ValueError(f"Partial wave before the end of {name}")
+        if official_sample:
+            coverage = sampling["coverage"][name]
+            target = DEEPSPEC_COUNTS[name]
+            selected = min(target, sampling["limit"] or target)
+            skipped = coverage["over_context"]
+            if (coverage["official"] != target or coverage["selected"] != selected
+                    or coverage["eligible"] != selected - len(skipped)
+                    or any(row["input_tokens"] <= sampling["max_input_tokens"] for row in skipped)):
+                raise ValueError(f"Inconsistent sampling coverage for {name}")
+            expected = coverage["eligible"]
+        else:
+            expected = config["stream"]
+        if len(rows) != expected or len({row["id"] for row in rows}) != expected:
+            raise ValueError(f"Incomplete or duplicate DeepSpec prompts for {name}")
 
     repeats = [report, *report.get("repeats", [])]
     if len(repeats) != config.get("repeats", 1):
@@ -117,7 +139,7 @@ def render(report, measured):
         f"AR/MTP3 `{pins.get('native', pins['qwen'])}` · Orthrus `{pins['qwen']}` "
         f"· TP{report['tp']} · cards {report['physical_devices']}.",
         f"Context {config['context']} · input cap {input_cap} · output cap {config['max_tokens']} "
-        f"· {config['stream']} prompts per dataset · {len(measured)} repeat(s) · greedy.",
+        f"· {len(measured)} repeat(s) · greedy.",
         "End-to-end tok/s divides total emitted tokens by total request-wave wall time, including prefill.",
         "Decode-active measurements include mixed steps when prefill and decode share a batch.",
         "Accepted candidates per round and committed tokens per round use request decode rounds.",
@@ -127,6 +149,14 @@ def render(report, measured):
         "Draft accepted/request round | TTFT p95 ms | TPOT p95 ms | Cap hits | AR mismatches |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+    if config["stream"] == "official":
+        coverage = report["sampling"]["coverage"]
+        selected = sum(row["selected"] for row in coverage.values())
+        eligible = sum(row["eligible"] for row in coverage.values())
+        counts = ", ".join(f"{name} {row['eligible']}/{row['selected']}" for name, row in coverage.items())
+        lines.insert(5, f"Official-source prompts within budget {eligible}/{selected}. {counts}.")
+    else:
+        lines.insert(5, f"{config['stream']} prompts per dataset.")
     rows = []
     for name in DEEPSPEC_HASHES:
         individual = [dataset_rows(report, [run], name, i) for i, run in enumerate(measured, 1)]
@@ -155,7 +185,7 @@ def summarize(root, matrix=False):
         if matrix and report["config"]["concurrency"] != (1, 2, 4)[index]:
             raise ValueError("Report concurrency differs from its matrix directory")
         for key in ("model_hashes", "head_hashes", "tp", "source_pins", "packages", "host", "physical_devices",
-                    "image_id", "scheduler"):
+                    "image_id", "scheduler", "sampling"):
             expected = reference.get(key)
             actual = report.get(key)
             if key == "scheduler" and expected and actual:
@@ -163,7 +193,7 @@ def summarize(root, matrix=False):
                 actual = {k: v for k, v in actual.items() if k != "max_num_seqs"}
             if actual != expected:
                 raise ValueError(f"Matrix has different {key}")
-        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats"):
+        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats", "official_limit"):
             if reference["config"].get(key) != report["config"].get(key):
                 raise ValueError(f"Matrix has different {key}")
         if workload != prompts:
