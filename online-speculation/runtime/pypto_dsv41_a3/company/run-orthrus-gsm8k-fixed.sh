@@ -16,6 +16,16 @@ train_count=${GSM8K_TRAIN_COUNT:-256}
 heldout_count=${GSM8K_HELDOUT_COUNT:-64}
 tokens=${GSM8K_TOKENS:-64}
 update_every=${GSM8K_UPDATE_EVERY:-16}
+last_layers=${GSM8K_LAST_LAYERS:-1}
+adam_readback=${GSM8K_ADAM_READBACK:-image}
+case "$adam_readback" in
+  image|packed) ;;
+  *) echo "GSM8K_ERROR GSM8K_ADAM_READBACK must be image or packed" >&2; exit 2 ;;
+esac
+case "$adam_readback" in
+  image|packed) ;;
+  *) echo "GSM8K_ERROR GSM8K_ADAM_READBACK must be image or packed"; exit 2 ;;
+esac
 
 if [[ -z "${ORTHRUS_PYTHON:-}" ]]; then
   source /opt/pypto/bin/pypto-activate.sh
@@ -37,6 +47,7 @@ run=$(mktemp -d "$root/gsm8k.XXXXXX")
 work=$(mktemp -d /tmp/orthrus-gsm8k.XXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 echo "GSM8K_RUN $run"
+echo "GSM8K_CONFIG last_layers=$last_layers adam_readback=$adam_readback update_every=$update_every"
 export PYPTO_LIB_ROOT="$work/pypto-lib"
 mkdir "$PYPTO_LIB_ROOT" "$work/graphs" "$work/serving"
 cp -a "$app/pypto-lib/." "$PYPTO_LIB_ROOT/"
@@ -45,7 +56,7 @@ base=$(cd -- "$base" && pwd -P)
 ln -s "$base/prefill" "$work/graphs/prefill"
 ln -s "$base/decode" "$work/graphs/decode"
 
-"$python" - "$work" <<'PY_PATCH'
+"$python" - "$work" "$adam_readback" <<'PY_PATCH'
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -242,6 +253,34 @@ s = replace_once(s, """        if not finite:
         if not finite or (self.version == 0 and norm == 0.):
             return PackedUpdate(self.version, False, loss.rows, loss.value, norm if finite else None, 0.,
 """)
+if sys.argv[2] == "packed":
+    # Backport the measured TP diagnostic layout to the pinned cloud image.
+    s = replace_once(s, '''        if callable(getattr(self.runtime, "copy_from_many", None)):
+            slots = len(self.layers) * len(self.parameters)
+            # Keep each [1, 8] output on a separate 64-byte device cache line.
+            self.diagnostic_bank = self._allocate((slots, 2, 16), self.ranks[:self.tp])
+            self.host = torch.empty((self.tp, slots, 2, 16), dtype=torch.float32)
+        else:
+            self.host = torch.empty((self.tp, 2, 8), dtype=torch.float32)
+            self.diagnostics = {
+                shared: tuple(self._allocate((1, 8), ranks) for _ in range(2))
+                for shared, ranks in ((True, self.ranks[:1]), (False, self.ranks[:self.tp]))
+            }
+''', '''        slots = len(self.layers) * len(self.parameters)
+        # Keep each [1, 8] output on a separate 64-byte device cache line.
+        self.diagnostic_bank = self._allocate((slots, 2, 16), self.ranks[:self.tp])
+        self.host = torch.empty((self.tp, slots, 2, 16), dtype=torch.float32)
+''')
+    s = replace_once(s, '        pending = [] if callable(read_many) else None\n',
+                     '        pending = []\n')
+    s = replace_once(s, '''        read_many([(out.data_ptr(), tensor.data_ptr, out.nbytes, rank)
+                   for out, tensor, rank in zip(self.host, bank.shards, bank.worker_ids, strict=True)])
+''', '''        if callable(read_many):
+            read_many([(out.data_ptr(), tensor.data_ptr, out.nbytes, rank)
+                       for out, tensor, rank in zip(self.host, bank.shards, bank.worker_ids, strict=True)])
+        else:
+            self.runtime.copy_stacked_from(bank, self.host)
+''')
 f.write_text(s)
 PY_PATCH
 
@@ -254,13 +293,13 @@ ln -s ../data/quality_test.jsonl "$run/workload/quality_test.jsonl"
 ln -s ../data/warmup.jsonl "$run/workload/warmup.jsonl"
 
 status=0
-"$python" - "$scripts" \
+"$python" - "$scripts" "$adam_readback" \
   --serving-root "$work/serving" --lib-root "$PYPTO_LIB_ROOT" \
   --model-root "$checkpoint" --devices "$devices" --graph-dir "$work/graphs" \
   --cache-dir "$run" --output "$run/result.json" --data "$run/workload" \
   --max-model-len 512 --chunk-size 128 --prefill-moe-slab-rows 64 \
   --orthrus-head "$head" --draft-block 16 --verify-width 8 \
-  --online-last-layers 1 --max-num-seqs 1 --online-loss tv \
+  --online-last-layers "$last_layers" --max-num-seqs 1 --online-loss tv \
   --learning-rate 1e-5 --warmup-updates 8 --teacher-rows 7 --update-every "$update_every" \
   --train-count "$train_count" --heldout-count "$heldout_count" \
   --tokens "$tokens" --warmup-count 1 <<'PY_STUDY' 2>&1 | tee "$run/run.log" | awk '
@@ -270,10 +309,11 @@ status=0
 import json
 from math import isfinite
 from pathlib import Path
+from statistics import median
 from time import monotonic
 import sys
 
-scripts, *args = sys.argv[1:]
+scripts, adam_readback, *args = sys.argv[1:]
 sys.path.insert(0, scripts)
 import run_dsv41_pypto_a3_study as study
 
@@ -387,6 +427,14 @@ with output.with_suffix(".jsonl").open() as trace:
             rows.append(row)
 updates = [update for row in rows for update in row["updates"]]
 applied = [update for update in updates if update["applied"]]
+phase_fields = ("reverse_seconds", "stage_seconds", "optimizer_seconds", "publication_seconds")
+update_breakdown = {
+    phase.removesuffix("_seconds"): dict(
+        total_seconds=round(sum(update[phase] for update in applied), 3),
+        median_ms=round(1000 * median(update[phase] for update in applied), 3),
+    )
+    for phase in phase_fields
+}
 
 
 def acceptance(group):
@@ -406,9 +454,12 @@ comparisons = dict(
 )
 result = dict(
     passed=summary["passed"], greedy_match=True, applied_updates=len(applied),
+    online_last_layers=int(args[args.index("--online-last-layers") + 1]),
+    adam_readback=adam_readback,
     skipped_updates=len(updates) - len(applied), final_version=applied[-1]["version"],
     first_update_seconds=round(updates[0]["wall_seconds"], 3),
     update_seconds=round(online["update_seconds"], 3),
+    update_breakdown=update_breakdown,
     publication_seconds=round(online["publication_seconds"], 3),
     cold_start_seconds=round(summary["cold_start_seconds"], 3),
     warmup_seconds=round(sum(summary[name]["seconds"] for name in ("warmup_ar", "warmup_draft")), 3),

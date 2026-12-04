@@ -1,0 +1,430 @@
+{
+  "date": "2026-12-04",
+  "platform": "111, Ascend 910B3",
+  "image": "orthrus-dsv41-a3:2cfe1c5-cbc19d7-2e31e0c",
+  "toolchain": {
+    "pypto": "2e31e0c2a604c3c859c1268a937f97b0ee2d747f",
+    "simpler": "a5349f42c71666bb8cacfb3759f34eeda1572beb",
+    "ptoas": "0.78"
+  },
+  "experiment": "Backport packed diagnostics to the pinned YunDao image",
+  "device_fixture": {
+    "physical_devices": [
+      7
+    ],
+    "runtime_devices": [
+      0
+    ],
+    "tp": 1
+  },
+  "last2_ep16_compile": {
+    "passed": true,
+    "scope": "EP16 Draft and online graph compile and host registration",
+    "draft_block": 16,
+    "context": 512,
+    "slots": 1,
+    "last_layers": 2,
+    "loss": "tv",
+    "draft_seconds": 56.85057831602171,
+    "online_seconds": 55.49788494902896,
+    "graphs": 32,
+    "callables": 55
+  },
+  "adam_two_layer_parity": {
+    "passed": true,
+    "compiled": 18,
+    "tp": 1,
+    "world": 1,
+    "executed": true,
+    "layers": 2,
+    "execution_weight_max_abs": 0.0,
+    "updates": [
+      {
+        "version": 1,
+        "applied": true,
+        "teacher_rows": 7,
+        "loss": 0.012,
+        "gradient_norm": 3.5987043665257645,
+        "clip": 0.27787770827302055,
+        "reverse_seconds": 0.03033544303616509,
+        "stage_seconds": 0.7885081819840707,
+        "optimizer_seconds": 0.24532562698004767,
+        "publication_seconds": 0.27569749898975715,
+        "owner": 0,
+        "invalid_gradient": false
+      },
+      {
+        "version": 2,
+        "applied": true,
+        "teacher_rows": 7,
+        "loss": 0.012,
+        "gradient_norm": 5.398056194413453,
+        "clip": 0.18525183487031557,
+        "reverse_seconds": 0.028560270031448454,
+        "stage_seconds": 0.2532572809723206,
+        "optimizer_seconds": 0.24580427701584995,
+        "publication_seconds": 0.25278788997093216,
+        "owner": 0,
+        "invalid_gradient": false
+      },
+      {
+        "version": 2,
+        "applied": false,
+        "teacher_rows": 7,
+        "loss": 0.012,
+        "gradient_norm": null,
+        "clip": 0.0,
+        "reverse_seconds": 0.0286639200639911,
+        "stage_seconds": 0.2551620939630084,
+        "optimizer_seconds": 0.0,
+        "publication_seconds": 0.0,
+        "owner": 0,
+        "invalid_gradient": true
+      },
+      {
+        "version": 3,
+        "applied": true,
+        "teacher_rows": 7,
+        "loss": 0.012,
+        "gradient_norm": 5.398056194413453,
+        "clip": 0.18525183487031557,
+        "reverse_seconds": 0.02869006001856178,
+        "stage_seconds": 0.2548374430043623,
+        "optimizer_seconds": 0.2480813020374626,
+        "publication_seconds": 0.2576548979850486,
+        "owner": 0,
+        "invalid_gradient": false
+      }
+    ],
+    "gradient_transport": "local_p2p",
+    "baseline": {
+      "passed": true,
+      "executed": true,
+      "tp": 1,
+      "world": 1,
+      "layers": 2,
+      "execution_weight_max_abs": 0.0,
+      "updates": [
+        {
+          "version": 1,
+          "applied": true,
+          "teacher_rows": 7,
+          "loss": 0.012,
+          "gradient_norm": 3.5987043665257645,
+          "clip": 0.27787770827302055,
+          "reverse_seconds": 0.0272404279676266,
+          "stage_seconds": 0.8149664860102348,
+          "optimizer_seconds": 0.2429915050161071,
+          "publication_seconds": 0.27332748897606507,
+          "owner": 0,
+          "invalid_gradient": false
+        },
+        {
+          "version": 2,
+          "applied": true,
+          "teacher_rows": 7,
+          "loss": 0.012,
+          "gradient_norm": 5.398056194413453,
+          "clip": 0.18525183487031557,
+          "reverse_seconds": 0.02741299697663635,
+          "stage_seconds": 0.28288508602418005,
+          "optimizer_seconds": 0.2406729519716464,
+          "publication_seconds": 0.24775332299759611,
+          "owner": 0,
+          "invalid_gradient": false
+        },
+        {
+          "version": 2,
+          "applied": false,
+          "teacher_rows": 7,
+          "loss": 0.012,
+          "gradient_norm": null,
+          "clip": 0.0,
+          "reverse_seconds": 0.02686305792303756,
+          "stage_seconds": 0.27819340606220067,
+          "optimizer_seconds": 0.0,
+          "publication_seconds": 0.0,
+          "owner": 0,
+          "invalid_gradient": true
+        },
+        {
+          "version": 3,
+          "applied": true,
+          "teacher_rows": 7,
+          "loss": 0.012,
+          "gradient_norm": 5.398056194413453,
+          "clip": 0.18525183487031557,
+          "reverse_seconds": 0.027147906948812306,
+          "stage_seconds": 0.2808592420187779,
+          "optimizer_seconds": 0.24153945303987712,
+          "publication_seconds": 0.24887672596378252,
+          "owner": 0,
+          "invalid_gradient": false
+        }
+      ],
+      "gradient_transport": "local_p2p"
+    },
+    "checkpoint_layer": null,
+    "checkpoint_lane": null
+  },
+  "paired_readback": {
+    "passed": true,
+    "devices": [
+      0
+    ],
+    "warmup": 6,
+    "rounds": 30,
+    "scope": "blocking optimizer diagnostics D2H, excluding staging kernels and CPU reduction",
+    "cases": [
+      {
+        "tp": 1,
+        "layers": 1,
+        "exact": true,
+        "calls": [
+          14,
+          1
+        ],
+        "bytes": [
+          448,
+          896
+        ],
+        "median_us": {
+          "per_parameter": 11507.14,
+          "packed": 899.032
+        },
+        "samples_us": {
+          "per_parameter": [
+            11900.841,
+            11479.73,
+            11625.59,
+            11540.24,
+            11526.491,
+            11617.991,
+            11478.02,
+            11346.98,
+            11483.64,
+            11489.4,
+            11543.18,
+            11455.95,
+            11517.49,
+            11523.29,
+            11526.45,
+            11496.42,
+            11458.951,
+            11647.631,
+            11527.24,
+            11499.38,
+            11514.9,
+            11438.38,
+            11443.82,
+            11517.59,
+            11477.94,
+            11473.74,
+            11536.75,
+            11491.69,
+            11443.66,
+            11524.181
+          ],
+          "packed": [
+            897.582,
+            920.562,
+            903.982,
+            898.922,
+            887.341,
+            890.741,
+            884.702,
+            922.812,
+            937.301,
+            898.851,
+            882.372,
+            900.182,
+            931.821,
+            921.841,
+            908.502,
+            892.252,
+            921.701,
+            885.941,
+            934.312,
+            882.851,
+            937.712,
+            884.012,
+            919.232,
+            899.142,
+            897.861,
+            908.861,
+            894.172,
+            900.112,
+            889.351,
+            897.551
+          ]
+        }
+      },
+      {
+        "tp": 1,
+        "layers": 2,
+        "exact": true,
+        "calls": [
+          28,
+          1
+        ],
+        "bytes": [
+          896,
+          1792
+        ],
+        "median_us": {
+          "per_parameter": 22705.3545,
+          "packed": 888.181
+        },
+        "samples_us": {
+          "per_parameter": [
+            22511.789,
+            22383.759,
+            22425.09,
+            22437.739,
+            22355.159,
+            22249.759,
+            22521.679,
+            22640.189,
+            22699.83,
+            24853.163,
+            22839.24,
+            22783.249,
+            22943.09,
+            22752.929,
+            22811.93,
+            22855.24,
+            22686.03,
+            22649.36,
+            22830.06,
+            22704.339,
+            22701.93,
+            22841.08,
+            22672.49,
+            28015.549,
+            22787.249,
+            22765.76,
+            22796.54,
+            22706.37,
+            22851.86,
+            22674.17
+          ],
+          "packed": [
+            909.992,
+            909.031,
+            888.101,
+            869.062,
+            886.942,
+            889.511,
+            892.361,
+            910.692,
+            906.122,
+            885.152,
+            933.981,
+            869.601,
+            891.321,
+            921.772,
+            886.682,
+            891.741,
+            883.042,
+            867.292,
+            893.821,
+            903.722,
+            910.202,
+            867.612,
+            900.081,
+            868.492,
+            888.261,
+            863.841,
+            886.722,
+            866.581,
+            882.381,
+            871.282
+          ]
+        }
+      },
+      {
+        "tp": 1,
+        "layers": 4,
+        "exact": true,
+        "calls": [
+          56,
+          1
+        ],
+        "bytes": [
+          1792,
+          3584
+        ],
+        "median_us": {
+          "per_parameter": 45270.0845,
+          "packed": 889.3965000000001
+        },
+        "samples_us": {
+          "per_parameter": [
+            45522.5,
+            45403.819,
+            45333.349,
+            44925.879,
+            45150.129,
+            45219.129,
+            44981.499,
+            45097.019,
+            45379.969,
+            45288.609,
+            45091.629,
+            45257.75,
+            45519.42,
+            45282.419,
+            45449.849,
+            45286.849,
+            45303.149,
+            45374.08,
+            45481.65,
+            45859.19,
+            45197.199,
+            45224.369,
+            45385.19,
+            50446.098,
+            45188.509,
+            44779.408,
+            44980.498,
+            45109.679,
+            42626.595,
+            42155.654
+          ],
+          "packed": [
+            914.172,
+            880.442,
+            941.181,
+            869.211,
+            909.192,
+            893.872,
+            937.572,
+            882.822,
+            871.552,
+            885.722,
+            888.241,
+            864.841,
+            879.102,
+            900.862,
+            909.582,
+            868.442,
+            904.941,
+            887.521,
+            908.722,
+            890.552,
+            910.212,
+            863.251,
+            915.542,
+            885.302,
+            903.211,
+            891.291,
+            877.852,
+            869.292,
+            1177.622,
+            859.611
+          ]
+        }
+      }
+    ]
+  }
+}

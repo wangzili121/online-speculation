@@ -105,6 +105,8 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
 
 同一驻留会话先用一题独立热身。AR、固定 Draft 和带反向的 Draft 均做 greedy 对照；反向检查要求有限且非零的梯度，Adam 权重和版本保持在初始化。反向预热单独计时，首个实际更新和权重发布计入在线吞吐。`GSM8K_PREFLIGHT` 报告反向门槛，`GSM8K_FIRST_UPDATE` 报告首次实测发布。终端每 8 题打印进度，`GSM8K_ARM` 给出各组吞吐和接受率，`GSM8K_RESULT` 汇总配对比值及更新时间。详细报告保存在启动时打印的 `GSM8K_RUN` 目录。
 
+设置 `GSM8K_LAST_LAYERS=2` 比较两层在线更新，训练题和留出题沿用同一个划分种子。`GSM8K_ADAM_READBACK=packed` 在 0.0.2 上打开梯度诊断合并回读，沿用已验证的参数布局和累加顺序。对比更新层数时，两组使用同样的回读设置。`GSM8K_RESULT` 记录实际层数和回读路径，以及反向、梯度暂存与统计、Adam 及发布的每步中位耗时。[四卡回读与两层 Adam 精度记录](validation/dsv41/pypto-a3-adam-readback-20261201.json)
+
 新版单仓镜像或自建环境可直接运行研究入口。
 
 ```bash
