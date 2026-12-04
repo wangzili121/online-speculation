@@ -83,8 +83,13 @@ def dataset_rows(report, measured, name, repeat):
     batches = {arm: [wave for run in measured for wave in run[arm][name]] for arm in ARMS}
     totals = {arm: metrics(waves) for arm, waves in batches.items()}
     requests = {arm: [req for wave in waves for req in wave["requests"]] for arm, waves in batches.items()}
-    mismatches = {arm: sum(a["tokens"] != b["tokens"] for a, b in zip(requests["ar"], values, strict=True))
-                  for arm, values in requests.items()}
+    reference = requests["ar"]
+    reference_ids = [row["id"] for row in reference]
+    mismatches = {}
+    for arm, values in requests.items():
+        if [row["id"] for row in values] != reference_ids:
+            raise ValueError(f"Unpaired {name} requests for {arm}")
+        mismatches[arm] = sum(a["tokens"] != b["tokens"] for a, b in zip(reference, values))
     pins = report["source_pins"]
     native_pin = pins.get("native", pins["qwen"])
     rows = []
