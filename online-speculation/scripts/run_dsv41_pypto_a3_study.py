@@ -114,6 +114,7 @@ def measure(session, rows, tokens, output, *, name, baseline=None):
                    token_gap_p95_seconds=p95(token_gaps),
                    updates=len(full_updates), update_seconds=update, phase_seconds=dict(phases),
                    publication_seconds=sum(u["publication_seconds"] for u in full_updates),
+                   apply_publish_seconds=sum(u.get("apply_publish_seconds", 0.) for u in full_updates),
                    proposed=proposed, accepted=accepted, accepted_per_round=accepted / rounds if rounds else None)
     print(json.dumps(dict(arm=name, **summary)), flush=True)
     return summary, traces

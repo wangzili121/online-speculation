@@ -20,6 +20,11 @@ last_layers=${GSM8K_LAST_LAYERS:-1}
 adam_readback=${GSM8K_ADAM_READBACK:-image}
 verify_width=${GSM8K_VERIFY_WIDTH:-8}
 teacher_readback=${GSM8K_TEACHER_READBACK:-image}
+draft_staging=${GSM8K_DRAFT_STAGING:-image}
+case "$draft_staging" in
+  image|direct) ;;
+  *) echo "GSM8K_ERROR GSM8K_DRAFT_STAGING must be image or direct" >&2; exit 2 ;;
+esac
 case "$teacher_readback" in
   image|registered) ;;
   *) echo "GSM8K_ERROR GSM8K_TEACHER_READBACK must be image or registered" >&2; exit 2 ;;
@@ -53,7 +58,7 @@ run=$(mktemp -d "$root/gsm8k.XXXXXX")
 work=$(mktemp -d /tmp/orthrus-gsm8k.XXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 echo "GSM8K_RUN $run"
-echo "GSM8K_CONFIG last_layers=$last_layers adam_readback=$adam_readback update_every=$update_every verify_width=$verify_width teacher_rows=7 teacher_readback=$teacher_readback"
+echo "GSM8K_CONFIG last_layers=$last_layers adam_readback=$adam_readback update_every=$update_every verify_width=$verify_width teacher_rows=7 teacher_readback=$teacher_readback draft_staging=$draft_staging"
 export PYPTO_LIB_ROOT="$work/pypto-lib"
 mkdir "$PYPTO_LIB_ROOT" "$work/graphs" "$work/serving"
 cp -a "$app/pypto-lib/." "$PYPTO_LIB_ROOT/"
@@ -278,7 +283,7 @@ TEACHER_PATCH
   )
 fi
 
-"$python" - "$work" "$adam_readback" <<'PY_PATCH'
+"$python" - "$work" "$adam_readback" "$draft_staging" <<'PY_PATCH'
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -329,6 +334,65 @@ s = replace_once(s, "*, inputs, upload_workers, capture_inputs=None):",
                  "*, inputs, counts, upload_workers, capture_inputs=None):")
 s = replace_once(s, "        self.counts = torch.zeros(C.EP_SIZE, dtype=torch.int32).share_memory_()\n",
                  "        self.counts = counts\n")
+if sys.argv[3] == "direct":
+    s = replace_once(s, "from .attention_history import packed_swa_controls\n", "")
+    s = replace_once(s, "from .history import packed_history_lookup\n",
+                     "from .history import packed_history_lookup, window_plan\n")
+    s = replace_once(s, '        self.mask_token_id = manifest["mask_token_id"]\n',
+                     '        self.mask_token_id = manifest["mask_token_id"]\n        self._prepare_staging_constants()\n')
+    start = s.index("    def _stage(")
+    end = s.index("    def _upload_ranks(", start)
+    s = s[:start] + '''    def _prepare_staging_constants(self):
+        """Seed the peer image with data shared by every Draft round."""
+        g = self.graphs
+        image = self.inputs.fields[1]
+        mask = self.mask_token_id
+        self._anchor_token = torch.empty(1, dtype=torch.int64)
+        self._logit_rows = torch.arange(C.MAX_LOGIT_ROWS, dtype=torch.int32)
+        self._window_rows = image["window_rows"].numpy().reshape(-1)
+        self._window_starts = image["window_starts"].numpy()
+        self._window_bias = image["window_bias"].numpy()[0]
+        image["pre_mix"].copy_(self.inputs.fields[0]["pre_mix"])
+        image["draft_embeddings"][1].copy_(g.weights.lookup_rows(torch.tensor([mask], dtype=torch.int64))[0])
+        prefix = draft_engram_prefix_rows(self.geometry.block)
+        self._live_engram_rows = min(prefix, C.FLASH.engram_max_ngram_size)
+        if prefix > self._live_engram_rows:
+            # The last row's longest n-gram consists exclusively of mask IDs.
+            masked = g.engram.lookup([mask] * self._live_engram_rows, self._live_engram_rows, commit=False)
+            image["engram_rows"][:, -1].copy_(masked[:, -1])
+
+    def _stage(self, handle, position, pages, anchor, candidates):
+        block = self.geometry.block
+        g = self.graphs
+        embedding = g.weights.lookup_rows(self._anchor_token.fill_(anchor))[0]
+        prefix = self._live_engram_rows
+        provisional = [anchor] + [self.mask_token_id] * (prefix - 1)
+        engram = g.engram.lookup(provisional, prefix, position, request_id=handle, commit=False)
+        window = window_plan(pages, position, self.geometry.pages)
+        _, physical, visible = packed_index_prefix(pages, position, 1, bucket=self.geometry.buckets[0])
+        half_visible = visible // 2
+        half_pages = (half_visible + C.BLOCK_SIZE - 1) // C.BLOCK_SIZE
+        image = self.inputs.fields[1]
+        image["draft_embeddings"][0].copy_(embedding)
+        image["engram_rows"][:, :prefix].copy_(engram)
+        for name, table in zip(("draft_cos", "draft_sin"), g.rope_tables, strict=True):
+            image[name][:, :block].copy_(table[:, position:position + block])
+        self._window_rows[:] = window.rows
+        self._window_starts[:] = window.contiguous_starts
+        self._window_bias.fill(0.)
+        self._window_bias[position:] = -1e30
+        for family, prefix_pages, length in (("c1a", physical, visible),
+                                             ("c2a", physical[:half_pages], half_visible)):
+            table = image[f"{family}_table"].fill_(-1)
+            table[0, :prefix_pages.numel()].copy_(prefix_pages)
+            image[f"{family}_visible"].fill_(length)
+        # The TP owner and peers share inputs, including padding. Only the owner
+        # emits logits, so patch its indices after copying the peer image.
+        self.inputs.images[2].copy_(self.inputs.images[1])
+        indices = self.inputs.fields[2]["logit_row_indices"]
+        indices[:candidates].copy_(self._logit_rows[:candidates])
+
+''' + s[end:]
 f.write_text(s)
 
 serving_root = work / "serving"
@@ -523,7 +587,7 @@ ln -s ../data/quality_test.jsonl "$run/workload/quality_test.jsonl"
 ln -s ../data/warmup.jsonl "$run/workload/warmup.jsonl"
 
 status=0
-"$python" - "$scripts" "$adam_readback" "$teacher_readback" \
+"$python" - "$scripts" "$adam_readback" "$teacher_readback" "$draft_staging" \
   --serving-root "$work/serving" --lib-root "$PYPTO_LIB_ROOT" \
   --model-root "$checkpoint" --devices "$devices" --graph-dir "$work/graphs" \
   --cache-dir "$run" --output "$run/result.json" --data "$run/workload" \
@@ -543,7 +607,7 @@ from statistics import median
 from time import monotonic
 import sys
 
-scripts, adam_readback, teacher_readback, *args = sys.argv[1:]
+scripts, adam_readback, teacher_readback, draft_staging, *args = sys.argv[1:]
 sys.path.insert(0, scripts)
 import run_dsv41_pypto_a3_study as study
 
@@ -687,7 +751,7 @@ result = dict(
     online_last_layers=int(args[args.index("--online-last-layers") + 1]),
     verify_width=int(args[args.index("--verify-width") + 1]),
     teacher_rows=int(args[args.index("--teacher-rows") + 1]),
-    adam_readback=adam_readback, teacher_readback=teacher_readback,
+    adam_readback=adam_readback, teacher_readback=teacher_readback, draft_staging=draft_staging,
     skipped_updates=len(updates) - len(applied), final_version=applied[-1]["version"],
     first_update_seconds=round(updates[0]["wall_seconds"], 3),
     update_seconds=round(online["update_seconds"], 3),

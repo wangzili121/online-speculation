@@ -6,7 +6,7 @@
 
 | 仓库 | 分支 | 配套提交 |
 | --- | --- | --- |
-| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `715ec5bcb17d7843c32087b6231eae362eea8b34` |
+| [pypto-lib](https://github.com/wangzili121/pypto-lib) | `feature/orthrus-dsv41-a3` | `a784750539788d42c53e46e1997107f8a894d2d2` |
 | [DeepSeek-V4.1-Flash-A3](https://github.com/wangzili121/DeepSeek-V4.1-Flash-A3) | `feature/orthrus-dsv41-a3` | `5a3170392b5e635fb33abdb47346c00cd0b0b807` |
 | [online-speculation](https://github.com/wangzili121/online-speculation) | `orthrus-dsv41-pypto-a3` | 本文所在提交 |
 
@@ -108,6 +108,8 @@ python "$STUDY" --serving-root "$SERVING_ROOT" --lib-root "$LIB_ROOT" \
 设置 `GSM8K_LAST_LAYERS=2` 比较两层在线更新，训练题和留出题沿用同一个划分种子。`GSM8K_ADAM_READBACK=packed` 在 0.0.2 上打开梯度诊断合并回读，沿用已验证的参数布局和累加顺序。对比更新层数时，两组使用同样的回读设置。`GSM8K_RESULT` 记录实际层数和回读路径，以及反向、梯度暂存与统计、Adam 及发布的每步中位耗时。[四卡回读与两层 Adam 精度记录](validation/dsv41/pypto-a3-adam-readback-20261201.json)
 
 `GSM8K_VERIFY_WIDTH=4` 每轮最多验证 3 个候选，K16 Draft 仍为每次更新保存 7 个教师位置。教师沿后续提交的前缀补齐，覆盖拒绝和单 token 回退。`GSM8K_TEACHER_READBACK=registered` 使镜像直写预注册教师缓冲，避免逐段 clone 和 cat。两个开关分别计入报告，`online_ms_per_output_token` 按生成 token 给出各阶段耗时。留出题的 `frozen_vs_ar_heldout` 使用同一批留出题的 AR 吞吐作为分母。
+
+`GSM8K_DRAFT_STAGING=direct` 在现有云道镜像中启用 Draft 输入直写。真实 W8A8 的 K16 镜像与原路径逐字节相同。新版 Lib 的 Adam apply 和发布共用一张图，`apply_publish_seconds` 记录组合耗时。使用新版 Lib 时为在线更新图指定新的编译目录，以匹配新图入口。
 
 新版单仓镜像或自建环境可直接运行研究入口。
 
