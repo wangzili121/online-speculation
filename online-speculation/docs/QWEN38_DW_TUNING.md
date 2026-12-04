@@ -1450,3 +1450,18 @@ Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引�
 | 8 | 6.011 | 95.96 | 93.11 |
 
 同一部署版的八并发持续补请求，真实 head 平均接受 2.345，吞吐 72.06 tok/s。固定波次的吞吐不能作为持续补请求结果。 [部署源码](https://github.com/wangzili121/Qwen3.8-27B/commit/acac9c0) · [实机数据](validation/pypto-qwen38/tp2-round7-20261205/concurrency-native-tuned-release.json)
+
+### 24 条请求连续补位
+
+使用另一批 24 条 GSM8K 请求，按前一条完成即提交下一条的方式保持四或八并发，输入 511–896 token，每条固定生成 64 token。61 卡 0/1、BF16 TP2、1K 上下文、128 预填上限、256 token 步预算。三种方法的 prompt ID、模型索引、设备、采样、上下文和输出长度校验一致。Orthrus 使用 `acac9c0`，原生 AR/MTP 使用 `3e5d21c`。
+
+| 并发 | AR tok/s | MTP3 tok/s | Orthrus 历史 head tok/s（平均接受） | Orthrus 受控档 tok/s（实际接受） |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 48.61 | 90.64 | 64.70（2.527） | 67.22（3.003） |
+| 8 | 72.62 | 112.18 | 73.12（2.505） | 65.73（2.730）、80.93（5.117） |
+
+四、八并发的 MTP3 分别有 6、4 条请求和同并发 AR 分叉。Orthrus 历史 head 两档各有 4 条分叉。两路投机都在第 7 条请求的第 20 个生成位置首次与 AR 分叉。受控档以同并发 AR 输出作为候选参考，参考与 verifier 分叉会改变后续实际接受数。以上保留吞吐和端到端诊断，不作为同输出的 MTP 交叉点。
+
+调度候选让预填尽量保持完整分块。在相同历史 head 下，八并发从 73.12 降到 71.79 tok/s，TTFT P50 从 1451 增到 1609 ms。受控近档从 65.73 到 78.90 tok/s，实际接受由 2.730 变为 4.358，归因不能与实际接受数变化分开。候选保持为实验。在严格追平比较前，需要先对齐连续流的预填形状或目标数值行为。
+
+[AR](validation/pypto-qwen38/tp2-round7-20261205/continuous-24-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/continuous-24-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/continuous-24-orthrus.json)
