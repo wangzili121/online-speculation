@@ -1239,3 +1239,14 @@ K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。
 | 双请求 temperature 1 | 19.93 → 20.30 | 858.50 → 705.01 |
 
 独立诊断固定 K8 单请求 greedy 的 10 次实际验证中只构建 2 个任务参数包，诊断生成序列与相同请求的基线前缀一致。冷工具链运行的全部 9 个 A2 程序编译通过，23 项 serving CPU 回归通过。 [双请求实测和缓存诊断](validation/pypto-qwen38/tp2-round6-20261201/upstream-prefill-orthrus-packed.json)
+
+### TP2 最新 Orthrus 与原生 MTP3 的接受数交叉点
+
+在 61 的同一对 A2（5、6）上，使用 `421bba2` 重跑 K8、七候选 Orthrus，对照同卡原生 `3e5d21c` 的 AR 和 MTP3。配置为 BF16、TP2、greedy，12 条 GSM8K 请求的输入为 511–896 token，每条固定生成 64 token。六组 Orthrus 输出、原生 MTP3 输出均与相同并发下的 AR 逐 token 一致。
+
+| 并发 | AR 吞吐 | MTP3 吞吐 | 受控接受数与 Orthrus 吞吐（tok/s） | 插值追平 |
+| --- | ---: | ---: | --- | ---: |
+| 1 | 18.98 | 45.66 | 3.50 → 38.37；4.48 → 44.23；5.30 → 47.27 | 4.86 |
+| 2 | 32.91 | 65.37 | 3.50 → 62.67；4.48 → 68.38；5.30 → 75.96 | 3.96 |
+
+接受数按请求的验证轮次统计，只计被接受的 draft 候选。每轮实际执行 draft、验证与提交，通过回放 AR token ID 控制接受数。交叉点由吞吐最接近且分居 MTP3 两侧的实测点线性插值得到。结果适用于本次请求形状和并发，训练 head 的自然接受分布仍需单独端到端复测。 [原始 Orthrus 输出](validation/pypto-qwen38/tp2-round6-20261201/upstream-421bba2-fixed-orth8.json) · [三路汇总](validation/pypto-qwen38/tp2-round6-20261201/upstream-421bba2-fixed-summary.json) · [插值记录](validation/pypto-qwen38/tp2-round6-20261201/upstream-421bba2-crossover.json)

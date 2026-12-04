@@ -1,0 +1,140 @@
+{
+  "releases": {
+    "ar": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+    "mtp3": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+    "orthrus": "421bba2a7f36e02b71f776b3add64025efa0905e"
+  },
+  "cards": "5,6",
+  "conclusions": {
+    "1": {
+      "mtp3_tok_s": 45.66092184113448,
+      "curves": {
+        "K8/7": {
+          "points": [
+            {
+              "accepted": 3.5,
+              "tok_s": 38.37460989793762,
+              "preset": "3-4"
+            },
+            {
+              "accepted": 4.478260869565218,
+              "tok_s": 44.23161405315781,
+              "preset": "4-5"
+            },
+            {
+              "accepted": 5.3,
+              "tok_s": 47.27072024478772,
+              "preset": "5-6"
+            }
+          ],
+          "crossings": [
+            {
+              "accepted": 4.864729148314537,
+              "lower": {
+                "accepted": 4.478260869565218,
+                "tok_s": 44.23161405315781,
+                "preset": "4-5"
+              },
+              "upper": {
+                "accepted": 5.3,
+                "tok_s": 47.27072024478772,
+                "preset": "5-6"
+              }
+            }
+          ]
+        }
+      },
+      "fastest_measured_threshold": [
+        5.3,
+        "K8/7",
+        {
+          "accepted": 5.3,
+          "tok_s": 47.27072024478772,
+          "preset": "5-6"
+        }
+      ],
+      "best_bracketed_crossover": [
+        4.864729148314537,
+        "K8/7",
+        {
+          "accepted": 4.864729148314537,
+          "lower": {
+            "accepted": 4.478260869565218,
+            "tok_s": 44.23161405315781,
+            "preset": "4-5"
+          },
+          "upper": {
+            "accepted": 5.3,
+            "tok_s": 47.27072024478772,
+            "preset": "5-6"
+          }
+        }
+      ]
+    },
+    "2": {
+      "mtp3_tok_s": 65.36934194557469,
+      "curves": {
+        "K8/7": {
+          "points": [
+            {
+              "accepted": 3.5,
+              "tok_s": 62.67390452368582,
+              "preset": "3-4"
+            },
+            {
+              "accepted": 4.478260869565218,
+              "tok_s": 68.38100459330914,
+              "preset": "4-5"
+            },
+            {
+              "accepted": 5.3,
+              "tok_s": 75.95625751999957,
+              "preset": "5-6"
+            }
+          ],
+          "crossings": [
+            {
+              "accepted": 3.9620281621187114,
+              "lower": {
+                "accepted": 3.5,
+                "tok_s": 62.67390452368582,
+                "preset": "3-4"
+              },
+              "upper": {
+                "accepted": 4.478260869565218,
+                "tok_s": 68.38100459330914,
+                "preset": "4-5"
+              }
+            }
+          ]
+        }
+      },
+      "fastest_measured_threshold": [
+        4.478260869565218,
+        "K8/7",
+        {
+          "accepted": 4.478260869565218,
+          "tok_s": 68.38100459330914,
+          "preset": "4-5"
+        }
+      ],
+      "best_bracketed_crossover": [
+        3.9620281621187114,
+        "K8/7",
+        {
+          "accepted": 3.9620281621187114,
+          "lower": {
+            "accepted": 3.5,
+            "tok_s": 62.67390452368582,
+            "preset": "3-4"
+          },
+          "upper": {
+            "accepted": 4.478260869565218,
+            "tok_s": 68.38100459330914,
+            "preset": "4-5"
+          }
+        }
+      ]
+    }
+  }
+}
