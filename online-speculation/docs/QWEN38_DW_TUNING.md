@@ -1192,3 +1192,20 @@ K8 与 K32 的 8K 目标 host 交叉编译通过，覆盖 B1/R16 和 B32/R128。
 111 卡 7，发布版 `08eb3bb`，rank 1 的真实 BF16 权重，M16/H5120、本地词表 124160，有效行数 1／4／7／8／12／16。分块宽度 128、K tile 512、两级流水下，将任务数由 64 调为 40 或 60。40 任务在六种形状节省 0.126–0.161 ms，60 任务节省 0.113–0.170 ms。16 行 BF16 logits 与 128 行选词记录在每种形状均逐位匹配，包含零值并列、NaN、Inf 和无效行。N160 未改善耗时，N256/K512 两级流水超出 A2 的 Mat 内存，改为单级后变慢。仅省略 greedy 全词表写回约节省 0.012–0.042 ms。[任务数对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-greedy-panel-schedule-a2.json) · [分块对照](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-greedy-panel-width-a2.json) · [编译容量记录](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-greedy-panel-width-capacity-a2.json)
 
 167 ARM 主机，在共享内存上对两 rank 选词记录做数组校验和并列归并。对 128 行验证缓冲，1／5／14／16 个有效行均省约 0.21–0.26 ms，16 行起草缓冲收益随形状变化。七种形状的有效输出、顺序及 595 个异常输入的处理均与发布版一致。两项候选的端到端吞吐还需实测。停止本轮时，双卡分阶段对照尚未完成，因此发布分支继续使用 `08eb3bb`。[主机原始数据](validation/pypto-qwen38/tp2-round6-20261201/fixed-k8-host-decision-merge-a2.json)
+
+### 复用 Qwen3.8 上游的预填权重读取和验证任务参数
+
+上游 `eb40dba` 的单请求预填允许相邻行块共用权重读取。Orthrus 候选给主模型预填接入 GDN Q/Z 与 FFN 配对投影，以及保持 rank 顺序的 GDN 输出投影归约。单请求固定 K8 的纯 greedy 验证可以缓存 L3 任务参数，每轮仍提交新任务并完成原同步，目标缓冲更换时清空缓存。
+
+111 卡 7、rank 0 真实 BF16 权重，隐藏维 5120、FFN 本地宽度 8704，四层连续执行。512／1024／1536 行的 Q/Z 投影耗时分别为 4.573→2.002、7.786→2.865、11.145→3.820 ms，FFN 为 6.474→3.647、11.802→6.098、17.550→8.933 ms。Q/Z BF16、FFN 中间 BF16 和下投影 FP32 均逐位一致。128 行可用宽 Q/Z 投影，1.901→1.254 ms。256 行配对 Q/Z 和 FFN 分别为 2.820→1.310 和 3.551→2.205 ms，逐位一致。128／256 行还有独立的整机验收。 [512–1536 行](validation/pypto-qwen38/tp2-round6-20261201/upstream-paired-prefill-a2.json) · [128 行](validation/pypto-qwen38/tp2-round6-20261201/upstream-wide-prefill-128-a2.json) · [256 行](validation/pypto-qwen38/tp2-round6-20261201/upstream-paired-prefill-256-a2.json)
+
+61 卡 5/6、真实 27B、TP2/BF16、最大上下文 2048、预填上限和总批预算 1536、固定 K8 七候选、同一历史 head。127／128／512／768／1024／1536 token 的输入来自相同请求，输出各 48 token。上游适配基线 `fe2caa5` 与优化候选 `b3012cb` 的全部输出、接受计数及 temperature 1 Top-K8 的采样随机状态相同。
+
+| 实际请求 | 输出吞吐 tok/s | TTFT P50 ms |
+| --- | ---: | ---: |
+| 单请求 greedy | 30.97 → 32.96 | 334.88 → 258.69 |
+| 单请求 temperature 1 | 16.14 → 16.99 | 449.58 → 363.15 |
+| 双请求 greedy | 42.90 → 42.93 | 621.12 → 621.92 |
+| 双请求 temperature 1 | 19.93 → 19.80 | 858.50 → 857.64 |
+
+单请求 512／768／1024／1536 行的目标预填实测减少约 23%–25%。双请求预填沿用原有编排，未观察到稳定收益。此轮验证的是两项改动一起接入的效果，验证任务参数缓存的单独收益尚待单独测量。 [基线](validation/pypto-qwen38/tp2-round6-20261201/upstream-prefill-orthrus-base.json) · [优化候选](validation/pypto-qwen38/tp2-round6-20261201/upstream-prefill-orthrus-optimized.json)
