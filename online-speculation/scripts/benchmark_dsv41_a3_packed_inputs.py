@@ -15,12 +15,28 @@ from models.deepseek_v4_1_flash_a3.host import prepare_prefill_inputs
 from models.deepseek_v4_1_flash_a3.packed import PackedSession
 
 
+def load_baseline(name, path):
+    spec = spec_from_file_location("models.deepseek_v4_1_flash_a3." + name, path)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def measure(args):
-    spec = spec_from_file_location("models.deepseek_v4_1_flash_a3._packed_prior", args.baseline)
-    prior = module_from_spec(spec)
-    spec.loader.exec_module(prior)
+    prior = load_baseline("_packed_prior", args.baseline)
     factories = {"baseline": prior.PackedSession, "candidate": PackedSession}
     hidden = C.FLASH.hidden_size
+    if args.model:
+        from models.deepseek_v4_1_flash_a3.engram import HostEngram
+        from models.deepseek_v4_1_flash_a3.weights import Checkpoint
+        from tokenizers import Tokenizer
+
+        checkpoint = Checkpoint(args.model)
+        tokenizer = Tokenizer.from_file(str(checkpoint.root / "tokenizer.json"))
+        engrams = {"candidate": HostEngram(checkpoint, tokenizer)}
+        engrams["baseline"] = (load_baseline("_engram_prior", args.baseline_engram).HostEngram(checkpoint, tokenizer)
+                               if args.baseline_engram else engrams["candidate"])
+
     inputs = []
     for context in (512, 8192, 16384):
         template = prepare_prefill_inputs(torch.empty(0, hidden, dtype=torch.bfloat16), 16,
@@ -35,7 +51,20 @@ def measure(args):
         )
         for phase, owners, rows in (("prefill", 1, (7, 1)), ("verify", 1, (4,)), ("verify", 1, (8,)),
                                      ("verify", 2, (8, 1)), ("verify", 4, (16,))):
-            sessions = {name: factory(graphs, 2, context, (16, 16)) for name, factory in factories.items()}
+            sessions = {}
+            if args.model:
+                for engram in engrams.values():
+                    engram.history.clear()
+            for name, factory in factories.items():
+                inputs_graphs = graphs
+                if args.model:
+                    inputs_graphs = SimpleNamespace(
+                        host_io=graphs.host_io, rope_tables=graphs.rope_tables, engram=engrams[name],
+                        weights=SimpleNamespace(
+                            lookup_rows=lambda ids: checkpoint.tensor_rows("embed.weight", ids).bfloat16(),
+                        ),
+                    )
+                sessions[name] = factory(inputs_graphs, 2, context, (16, 16))
             index = int(phase == "verify")
             if not index:
                 # Stage the short final chunk of a larger prompt for one request and
@@ -56,6 +85,8 @@ def measure(args):
                         record.committed = start
                         base = slot * session._pages_per_slot
                         record.pages = list(range(base, base + (start + C.BLOCK_SIZE - 1) // C.BLOCK_SIZE))
+                        if args.model:
+                            session.graphs.engram.hash_ids(torch.arange(start) % 251, request_id=handle)
                         requests.append((handle, tuple(range(1 + owner, width + 1 + owner))))
                 groups[name] = session._group_queries(index, requests, verify=bool(index))[1][:owners]
             timings = {name: [] for name in sessions}
@@ -83,17 +114,24 @@ def measure(args):
             inputs.append(dict(context_capacity=context, phase=phase, owners=owners, rows_per_owner=rows,
                                byte_exact=True, median_us={name: median(v) for name, v in timings.items()},
                                samples_us=timings))
-    return dict(passed=True, scope="actual packed input assembly with deterministic embedding and Engram lookups",
+    source = "checkpoint" if args.model else "deterministic synthetic tensors"
+    return dict(passed=True, scope="packed host input assembly without device upload", weights=source,
                 torch=torch.__version__, threads=1, warmup=args.warmup, rounds=args.rounds, cases=inputs)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", required=True, type=Path)
+    parser.add_argument("--model", type=Path, help="Use real checkpoint embeddings and Engram rows")
+    parser.add_argument("--baseline-engram", type=Path, help="Also compare against this prior engram.py")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--rounds", default=90, type=int)
     parser.add_argument("--warmup", default=10, type=int)
     args = parser.parse_args()
+    if min(args.rounds, args.warmup) < 1:
+        parser.error("Use positive sample counts")
+    if args.baseline_engram and not args.model:
+        parser.error("--baseline-engram requires --model")
     torch.set_num_threads(1)
     report = measure(args)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
