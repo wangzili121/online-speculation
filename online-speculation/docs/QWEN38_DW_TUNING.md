@@ -1595,3 +1595,5 @@ CPU 上将已有 64 行 NumPy 贪心归并扩到 16／32 行，仍校验有效�
 | 7 | 54.32 | 112.53 | 115.20（4.713） | 119.58（6.397） | 82.68（2.461） |
 
 近档增长 1.50%／4.34%／2.38%，均是实测过线点。MTP3 的 TTFT P50 为 1261／1561／1628 ms，Orthrus 近档为 1491／1737／1955 ms。TPOT P95 为 35.72／42.66／42.04 ms，近档为 32.57／34.12／37.87 ms。三档自然 head 的实际接受率和吞吐见表，当前不足以超过 MTP3。 [AR](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-orthrus.json)
+
+原样候选 `76c6d05` 在独立的 61 卡 2/5 通过服务复验。28 项 CPU 测试通过。四并发受控、三并发真实 head、八并发受控均逐 token 匹配对应 AR 参考，四并发混合采样的 token 与 RNG 和旧版一致。此轮用于验证实际部署代码，所有端到端吞吐均按实际调用记录。AR 参考来自同型号的其他卡对，只用于比对输出，也没有用其他卡对的 MTP3 吞吐计算收益。 [发布复验](validation/pypto-qwen38/tp2-round7-20261205/compact-draft-production-smoke.json)
