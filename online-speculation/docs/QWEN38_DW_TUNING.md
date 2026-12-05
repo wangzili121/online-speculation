@@ -1506,3 +1506,17 @@ Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引�
 两种 greedy 模式都与相同并发下的原生 AR 逐 token 一致。受控 M64 档比同卡 MTP3 92.30 tok/s 快 1.21%，TPOT P95 从 75.9 降到 31.4 ms，TTFT P50 从 1293 升到 1320 ms。真实 head 的两档输出一致。固定种子 temperature=1、Top-K8 与 greedy 混跑时，输出及 RNG 一致，M64 本次略慢。部署候选仅对固定 K8、1K、四个 greedy 请求且已编译八请求起草程序的批次选择 M64。 [同进程对照](validation/pypto-qwen38/tp2-round7-20261205/four-request-draft-bucket-ab.json)
 
 在相同的 1024 步预算下，保持原生八行 Attention 的混合前向也通过 4/8 并发端到端逐 token 对照。四／八并发受控吞吐为 80.59→70.17／128.55→111.84 tok/s，真实 head 为 62.03→60.23／89.03→86.25 tok/s。预填期间更多请求进入起草，增加的起草总开销超过了验证合批节省的时间。部署继续采用现有的批类型选择。 [混合模式同卡对照](validation/pypto-qwen38/tp2-round7-20261205/mixed-verify-full-prefill-budget-ab.json)
+
+### 单、双、三并发持续补请求
+
+61 卡 6/7、相同 24 个提示 token 序列、BF16 TP2、1K 总上下文、1024 全局步预算、128 单请求预填上限，按请求完成顺序补位。原生代码为 `3e5d21c`，部署 Orthrus 为 `acac9c0`。全部用例生成 1536 个 token，原生 MTP3、真实 head 和受控回放均逐 token 匹配相同并发的 AR。
+
+| 并发 | AR tok/s | MTP3 tok/s | 自然 head tok/s（平均接受） | 受控近档 tok/s（平均接受） |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 18.83 | 47.33 | 33.01（2.485） | 45.88（4.727） |
+| 2 | 31.34 | 64.76 | 46.73（2.511） | 68.07（4.690） |
+| 3 | 34.25 | 76.88 | 53.54（2.458） | 74.47（4.758） |
+
+三并发较高接受档为 81.81 tok/s、6.338 个，线性插值约 5.28 个。单请求、三请求的近档约慢 3%。三请求近档的预填和普通步合计约 11.43 秒，起草约 4.50 秒，验证约 4.39 秒。这里的吞吐与不同卡对上的四／八并发仅分别判断各自是否越过同卡 MTP3。 [AR](validation/pypto-qwen38/tp2-round7-20261205/small-concurrency-refill-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/small-concurrency-refill-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/small-concurrency-refill-orthrus.json)
+
+四请求起草的独立 FFN 核检查使用 61 卡 5、真实 checkpoint rank 0 的第 0、31、63 层 NZ 参数、每个候选 20 次交错计时。用 256 宽 K tile 替换当前 M32 的 128 宽 tile，三个驻留提交中位数 975.60／979.97／1047.72 µs 变为 974.77／982.85／1045.90 µs。64 物理行的前 32 行也逐位相同，但其单层提交中位数更高。单独 FFN 形状不足以解释四请求端到端的加速，保持已有 FFN。 [实机核对](validation/pypto-qwen38/tp2-round7-20261205/draft-ffn-tiles.json)
