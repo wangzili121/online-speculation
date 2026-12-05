@@ -1471,3 +1471,5 @@ Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引�
 基于 `acac9c0`，先让请求角色通过 PyPTO 的可读写缓冲区传入设备。编译时显式保存 GDN 的 tile load 结果。27 项 CPU 测试和编译通过。复测仍出现无效 greedy logits。固定两条请求的历史位置分别为 127、255，预填请求执行 128 行，验证请求执行 8 行并只保留 3 行。交换两种请求的行顺序，验证块 BF16 logits 最大绝对差仍分别为 23.17 和 26.97，且 KV、GDN 卷积与递推状态均存在差异。
 
 走查发现混合分支计算完 GDN core 后没有运行门控，后续输出投影读取了该分支从未写过的 `gated` 中间缓冲区。补齐门控的候选用同一探针复验，当前部署版仍采用其已有路径。 [补齐前固定状态对照](validation/pypto-qwen38/tp2-round7-20261205/mixed-forward-before-gdn-gate.json)
+
+补齐门控后，在 61 空闲卡 3/4 使用同一个 BF16 TP2 进程，对照独立执行和混合执行。形状仍是首段位置 127/255、128 个预填 token、8 行候选验证、保留 3 行。两种请求行顺序得出相同结论。预填末行及其下一步的全词表 logits、卷积状态、FP32 GDN 状态和 KV 逐位一致。八行验证的最大 logits 绝对差从 23.17／26.97 降至 0.59375，下一步验证请求为 0.125，核对的所有 argmax 一致。验证请求缓存仍有差异，首次出现在 GDN 状态索引 3 和 Full Attention 缓存索引 1。它们都位于第一层 Full Attention 之后，进一步试验分别调用预填和八行验证的原生 Attention 路径，再按各自请求归位。 [状态数据](validation/pypto-qwen38/tp2-round7-20261205/mixed-forward-gdn-gate-state.json) · [候选补丁](validation/pypto-qwen38/tp2-round7-20261205/mixed-forward-gdn-gate.patch)

@@ -1,0 +1,285 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index a651f1b..c5b7d4d 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -4413,10 +4413,13 @@ def delta_serial_prefix(
+                     state_row = base_state + value_col
+                     if resume > 0:
+                         bank = pl.cast(resume - 1, pl.INDEX)
+-                        carried, = pl.yield_(pl.load(snapshot_rows, [bank * bank_rows + state_row, 0],
+-                                                     [64, 128], target_memory=pl.MemorySpace.Vec))
++                        restored = pl.load(snapshot_rows, [bank * bank_rows + state_row, 0],
++                                           [64, 128], target_memory=pl.MemorySpace.Vec)
++                        carried, = pl.yield_(restored)
+                     else:
+-                        carried, = pl.yield_(pl.load(state_rows, [state_row, 0], [64, 128], target_memory=pl.MemorySpace.Vec))
++                        committed = pl.load(state_rows, [state_row, 0], [64, 128],
++                                            target_memory=pl.MemorySpace.Vec)
++                        carried, = pl.yield_(committed)
+                     for token, (previous,) in pl.range(count, init_values=(carried,)):
+                         row = offset + token
+                         tile_row = token_base + token
+@@ -6571,7 +6574,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+               verify_signal: pld.DistributedTensor[[2, 1], pl.INT32],
+               short_signals: pld.DistributedTensor[[2, 512], pl.INT32],
+               global_tokens: pl.Out[pl.Tensor[[DECISION_ROWS], pl.INT32]],
+-              accepted_counts: pl.Out[pl.Tensor[[B], pl.INT32]],
++              accepted_counts: pl.InOut[pl.Tensor[[B], pl.INT32]],
+               accepted_tokens: pl.Out[pl.Tensor[[B, 4], pl.INT32]]):
+     rows = pl.tensor.dim(input_ids, 0)
+     c16_batch = pl.tensor.dim(counts, 0)
+@@ -6586,9 +6589,24 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             active_rows = pl.cast(pl.read(row_offsets, [last]) + pl.read(counts, [last]), pl.INDEX)
+         else:
+             active_rows = rows
++        mixed_orthrus = qkv_mode == 7
++        decode_widths = pl.create_tensor([c16_batch], dtype=pl.INT32)
++        prefill_widths = pl.create_tensor([c16_batch], dtype=pl.INT32)
++        mixed_dispatch = pl.cast(mixed_orthrus, pl.INT32)
+         native_prefill = pl.cast(qkv_mode == 9, pl.INT32)
+-        forward_mode = verify_mode + (2 - verify_mode) * native_prefill
+-        projection_mode = qkv_mode * (1 - native_prefill)
++        forward_mode = verify_mode + (2 - verify_mode) * (mixed_dispatch + native_prefill)
++        history_attention_mode = snapshot_mode * (1 - mixed_dispatch)
++        projection_mode = qkv_mode * (1 - mixed_dispatch - native_prefill)
++        if mixed_orthrus:
++            with pl.spmd(1, name_hint="orthrus_mixed_phase_widths"):
++                for slot_index in pl.range(pl.tile.get_block_idx(), c16_batch):
++                    length = pl.read(counts, [slot_index])
++                    if pl.read(accepted_counts, [slot_index]) < 0:
++                        pl.write(prefill_widths, [slot_index], length)
++                        pl.write(decode_widths, [slot_index], pl.cast(0, pl.INT32))
++                    else:
++                        pl.write(prefill_widths, [slot_index], pl.cast(0, pl.INT32))
++                        pl.write(decode_widths, [slot_index], length)
+         short_decode = 0
+         rowwise_tp = 0
+         if verify_mode == 1:
+@@ -6851,9 +6869,16 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                             linear_bf16(normalized, aw, a)
+                             linear_bf16(normalized, bw, b)
+                         delta_parameters(a, b, al, dt, decay_values, beta_values, 16)
+-                    conv_update(projected, cw, counts, row_offsets, slot_ids, conv_states, conv_snapshots, convolved, linear,
+-                                snapshot_mode, max_count, short_decode, normalize_decode_conv, qn, kn,
+-                                full_decode_qz, use_large_mixed)
++                    if mixed_orthrus:
++                        conv_update(projected, cw, decode_widths, row_offsets, slot_ids, conv_states,
++                                    conv_snapshots, convolved, linear, 2, 8, 1, 0, qn, kn, 0, 0)
++                        conv_update(projected, cw, prefill_widths, row_offsets, slot_ids, conv_states,
++                                    conv_snapshots, convolved, linear, 0, max_count, 1, 0, qn, kn, 0, use_large_mixed)
++                        convolved = zero_tail(convolved, counts, row_offsets)
++                    else:
++                        conv_update(projected, cw, counts, row_offsets, slot_ids, conv_states, conv_snapshots, convolved, linear,
++                                    snapshot_mode, max_count, short_decode, normalize_decode_conv, qn, kn,
++                                    full_decode_qz, use_large_mixed)
+                     if normalize_decode_conv == 0:
+                         if normalize_in_gdn_pack == 1:
+                             delta_normalize_short_qk(convolved, qn, kn, counts, row_offsets)
+@@ -6878,23 +6903,35 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                             accepted_counts, z, nw, compress_third=False,
+                         )
+                         delta_zero_padding(gated, counts, row_offsets)
++                    elif mixed_orthrus:
++                        delta_core_batched_prefill(
++                            convolved, qn, kn, decay_values, beta_values, decode_widths, row_offsets, slot_ids,
++                            recurrent_states, recurrent_snapshots, core, linear, 2,
++                            8, 1, accepted_counts, c64_inclusive, c64_strict, c64_identity, normalize_in_gdn_pack)
++                        delta_core_batched_prefill(
++                            convolved, qn, kn, decay_values, beta_values, prefill_widths, row_offsets, slot_ids,
++                            recurrent_states, recurrent_snapshots, core, linear, 0,
++                            max_count, 1, accepted_counts, c64_inclusive, c64_strict, c64_identity, normalize_in_gdn_pack)
++                        delta_zero_padding(core, counts, row_offsets)
+                     else:
+                         delta_core_batched_prefill(
+                             convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                             slot_ids, recurrent_states, recurrent_snapshots, core, linear, snapshot_mode,
+                             max_count, short_decode, accepted_counts, c64_inclusive, c64_strict, c64_identity, normalize_in_gdn_pack,
+                         )
+-                        gate_rows = 16
+-                        if rows >= 2048:
+-                            if rows % 32 == 0:
+-                                gate_rows = 32
+-                        if gate_rows == 32:
+-                            if use_large_mixed == 1:
+-                                delta_gate_mixed(core, z, nw, gated, attention_rows)
++                    if verify_mode != 1:
++                        if qkv_mode != 4:
++                            gate_rows = 16
++                            if rows >= 2048:
++                                if rows % 32 == 0:
++                                    gate_rows = 32
++                            if gate_rows == 32:
++                                if use_large_mixed == 1:
++                                    delta_gate_mixed(core, z, nw, gated, attention_rows)
++                                else:
++                                    delta_gate_prefill(core, z, nw, gated, attention_rows)
+                             else:
+-                                delta_gate_prefill(core, z, nw, gated, attention_rows)
+-                        else:
+-                            delta_gate(core, z, nw, gated, attention_rows)
++                                delta_gate(core, z, nw, gated, attention_rows)
+                     if short_decode == 1:
+                         linear_partial_m16(gated, ow, attention_partial, active_rows, True)
+                     elif wide_decode_projections == 1:
+@@ -6928,7 +6965,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                     if snapshot_mode == 2:
+                         split_qkv = 0
+                     if split_qkv == 0:
+-                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, forward_mode, attention_output, use_large_mixed, direct_attention, snapshot_mode)
++                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, forward_mode, attention_output, use_large_mixed, direct_attention, history_attention_mode)
+                         if direct_attention == 1:
+                             mixed_attention_fixpipe(attn_attended, full_ow, projection_window, comm_signals, residual,
+                                                      hidden_out, rank, layer * tp_epochs_per_layer + 1)
+@@ -7280,7 +7317,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+     return (conv_states, recurrent_states, key_pool, value_pool, conv_snapshots, recurrent_snapshots, hidden_out, logits_out, decision_out)
+ 
+ @pl.jit.host
+-def orthrus_model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2, 248320, 5120], pl.BF16], final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], lm_head: pl.Tensor[[2, 124160, 5120], pl.BF16], input_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], post_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[2, 64, 17408, 5120], pl.BF16], mlp_down: pl.Tensor[[2, 327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[2, 245760, 5120], pl.BF16], delta_z: pl.Tensor[[2, 147456, 5120], pl.BF16], delta_out: pl.Tensor[[2, 245760, 3072], pl.BF16], delta_a: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_b: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_conv: pl.Tensor[[2, 192, 5120], pl.BF16], delta_a_log: pl.Tensor[[2, 48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[2, 48, 32], pl.BF16], delta_norm: pl.Tensor[[2, 48, 128], pl.BF16], full_qkv: pl.Tensor[[2, 114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_k_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_out: pl.Tensor[[2, 81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[2, 5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_q: pl.Tensor[[2, 6144, 5120], pl.BF16], mtp_k: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_v: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_out: pl.Tensor[[2, 5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[2, 5120, 8704], pl.BF16], counts: pl.Tensor[[2, B], pl.INT32], row_offsets: pl.Tensor[[2, B], pl.INT32], row_sequences: pl.Tensor[[2, R], pl.INT32], positions: pl.Tensor[[2, B], pl.INT32], slot_ids: pl.Tensor[[2, B], pl.INT32], cos: pl.Tensor[[2, R, 64], pl.BF16], sin: pl.Tensor[[2, R, 64], pl.BF16], block_tables: pl.Tensor[[2, 32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[2, R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[2, L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], max_count: pl.Scalar[pl.INT32], decision_valid: pl.Tensor[[2, L], pl.INT32], decision_out: pl.Out[pl.Tensor[[2, L, 16], pl.FP32]], fused_mode: pl.Scalar[pl.INT32], cos_step1: pl.Tensor[[2, R, 64], pl.BF16], sin_step1: pl.Tensor[[2, R, 64], pl.BF16], cos_step2: pl.Tensor[[2, R, 64], pl.BF16], sin_step2: pl.Tensor[[2, R, 64], pl.BF16], cos_step3: pl.Tensor[[2, R, 64], pl.BF16], sin_step3: pl.Tensor[[2, R, 64], pl.BF16], accepted_counts: pl.Out[pl.Tensor[[2, B], pl.INT32]], accepted_tokens: pl.Out[pl.Tensor[[2, B, 4], pl.INT32]], proposal_tokens_out: pl.Out[pl.Tensor[[2, B, 3], pl.INT32]], proposal_scores_out: pl.Out[pl.Tensor[[2, B, 3], pl.FP32]], tails: pl.InOut[pl.Tensor[[2, 32, 5120], pl.BF16]], qkv_mode: pl.Scalar[pl.INT32], fuse_target_top1: pl.Scalar[pl.INT32]):
++def orthrus_model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2, 248320, 5120], pl.BF16], final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], lm_head: pl.Tensor[[2, 124160, 5120], pl.BF16], input_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], post_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[2, 64, 17408, 5120], pl.BF16], mlp_down: pl.Tensor[[2, 327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[2, 245760, 5120], pl.BF16], delta_z: pl.Tensor[[2, 147456, 5120], pl.BF16], delta_out: pl.Tensor[[2, 245760, 3072], pl.BF16], delta_a: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_b: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_conv: pl.Tensor[[2, 192, 5120], pl.BF16], delta_a_log: pl.Tensor[[2, 48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[2, 48, 32], pl.BF16], delta_norm: pl.Tensor[[2, 48, 128], pl.BF16], full_qkv: pl.Tensor[[2, 114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_k_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_out: pl.Tensor[[2, 81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[2, 5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_q: pl.Tensor[[2, 6144, 5120], pl.BF16], mtp_k: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_v: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_out: pl.Tensor[[2, 5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[2, 5120, 8704], pl.BF16], counts: pl.Tensor[[2, B], pl.INT32], row_offsets: pl.Tensor[[2, B], pl.INT32], row_sequences: pl.Tensor[[2, R], pl.INT32], positions: pl.Tensor[[2, B], pl.INT32], slot_ids: pl.Tensor[[2, B], pl.INT32], cos: pl.Tensor[[2, R, 64], pl.BF16], sin: pl.Tensor[[2, R, 64], pl.BF16], block_tables: pl.Tensor[[2, 32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[2, R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[2, L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], max_count: pl.Scalar[pl.INT32], decision_valid: pl.Tensor[[2, L], pl.INT32], decision_out: pl.Out[pl.Tensor[[2, L, 16], pl.FP32]], fused_mode: pl.Scalar[pl.INT32], cos_step1: pl.Tensor[[2, R, 64], pl.BF16], sin_step1: pl.Tensor[[2, R, 64], pl.BF16], cos_step2: pl.Tensor[[2, R, 64], pl.BF16], sin_step2: pl.Tensor[[2, R, 64], pl.BF16], cos_step3: pl.Tensor[[2, R, 64], pl.BF16], sin_step3: pl.Tensor[[2, R, 64], pl.BF16], accepted_counts: pl.InOut[pl.Tensor[[2, B], pl.INT32]], accepted_tokens: pl.Out[pl.Tensor[[2, B, 4], pl.INT32]], proposal_tokens_out: pl.Out[pl.Tensor[[2, B, 3], pl.INT32]], proposal_scores_out: pl.Out[pl.Tensor[[2, B, 3], pl.FP32]], tails: pl.InOut[pl.Tensor[[2, 32, 5120], pl.BF16]], qkv_mode: pl.Scalar[pl.INT32], fuse_target_top1: pl.Scalar[pl.INT32]):
+     # Target and verification execute sequentially, while the inlined MTP3
+     # drafter reuses the target data window after its final epoch. Keep a
+     # separate verification signal/data pair because verification uses a
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index 693df35..cc935fc 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -382,12 +382,19 @@ class OrthrusRunner(TensorParallelRunner):
+ 
+     def _run_batch(self, slots, publish_outputs=None):
+         self._require_healthy_worker()
+-        if not slots or any(slot.phase == "prefill" for slot in slots):
++        if not slots:
++            return []
++        prefill = [slot.phase == "prefill" for slot in slots]
++        mixed = any(prefill) and not all(prefill)
++        use_mixed = (mixed and getattr(self, "_orthrus_mixed_target", False)
++                     and self.learner is None and self.orthrus_restore_wide is not None
++                     and all(slot.request.sampling.temperature == 0 for slot in slots))
++        if any(prefill) and not use_mixed:
+             return super()._run_batch(slots, publish_outputs)
+         candidates = [min(self.settings.speculative_tokens, slot.request.max_tokens - slot.generated_count - 1,
+                           self.settings.max_model_len - slot.position - 1) for slot in slots]
+         active = [(index, (slot, count)) for index, (slot, count) in
+-                  enumerate(zip(slots, candidates, strict=True)) if count > 0]
++                  enumerate(zip(slots, candidates, strict=True)) if count > 0 and not prefill[index]]
+         if not active:
+             return super()._run_batch(slots, publish_outputs)
+         draft_requests = [item for _, item in active]
+@@ -431,6 +438,9 @@ class OrthrusRunner(TensorParallelRunner):
+         while pending:
+             chunks = []
+             for index in pending:
++                if prefill[index]:
++                    chunks.append(sequences[index])
++                    continue
+                 proposal = proposal_laws[index]
+                 offset, width = offsets[index], limits[index]
+                 if proposal is not None:
+@@ -442,7 +452,8 @@ class OrthrusRunner(TensorParallelRunner):
+                     if combine_sampled_bonus and proposal.count == offset + width:
+                         width += 1
+                 chunks.append(sequences[index][offset:offset + width])
+-            wide = verify_rows == 8 and max(map(len, chunks)) > VERIFY_ROWS
++            wide = verify_rows == 8 and (
++                any(prefill[index] for index in pending) or max(map(len, chunks)) > VERIFY_ROWS)
+             batch_slots = [replace(slots[i], token_ids=tuple(chunk), position=slots[i].position + offsets[i])
+                            for i, chunk in zip(pending, chunks, strict=True)]
+             positions = [slot.position for slot in batch_slots]
+@@ -459,6 +470,14 @@ class OrthrusRunner(TensorParallelRunner):
+             self.control_values.fill_(-1)
+             needs_restore = False
+             for row, (index, slot, chunk) in enumerate(zip(pending, batch_slots, chunks, strict=True)):
++                if prefill[index]:
++                    record = self.requests[slot.request.request_id]
++                    commits.append((record["pages"], slot.position + len(chunk)))
++                    outputs[index] = None
++                    if slot.completes_prefill:
++                        outputs[index] = [self._distribution(batch, row, len(chunk) - 1, slot.request)]
++                    continue
++
+                 def target(token_row):
+                     return self._verify_distribution(batch, row, token_row, slot.request)
+ 
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 50d3be5..2549347 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -704,6 +704,12 @@ class TensorParallelRunner:
+         host, output = self._scratch(kind, batch, rows)
+         mixed_fused = kind == 'target' and fused and any(slot.phase == 'prefill' for slot in slots)
+         fused_mode = 2 if mixed_fused else (1 if fused else 0)
++        mixed_orthrus = (
++            kind == 'target' and not fused and snapshot_mode == 2
++            and self.settings.speculative_method == 'orthrus'
++            and any(slot.phase == 'prefill' for slot in slots)
++            and any(slot.phase == 'decode' for slot in slots)
++        )
+         inline_restore = (
+             kind == 'target' and snapshot_mode in (1, 2) and not fused
+             and self.settings.speculative_method == 'orthrus'
+@@ -783,6 +789,8 @@ class TensorParallelRunner:
+             snapshot_rows[:, len(snapshots):] = 0
+         else:
+             snapshot_rows.fill(0)
++            if mixed_orthrus:
++                snapshot_rows[:, :len(slots)] = [-1 if slot.phase == 'prefill' else 0 for slot in slots]
+         if kind == 'target':
+             args += [max(counts), valid, self._target_decisions(decision_rows)]
+             accepted_tokens = self._host_slabs['fused_accepted_tokens'][:2 * batch * 4].view(2, batch, 4)
+@@ -816,6 +824,8 @@ class TensorParallelRunner:
+                   and len(slots) > 1 and any(slot.phase == 'prefill' for slot in slots)):
+                 # Ordinary prefill shares the native wide row-band projections.
+                 qkv_mode = 9
++            if mixed_orthrus:
++                qkv_mode = 7
+             fuse_target_top1 = 0
+             if inline_restore and getattr(self, "_orthrus_fuse_target_top1", True):
+                 logit_extent = logit_stride * len(slots)
+diff --git a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+index d640b5e..8eae05b 100644
+--- a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
++++ b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+@@ -330,6 +330,43 @@ class VerificationTest(unittest.TestCase):
+             padding = [[0, 0, 1]] * (bucket - requests_live)
+             self.assertEqual(plan[:, :, :3].tolist(), [real + padding] * 2)
+ 
++    def test_mixed_prefill_commits_all_rows_and_rewinds_only_decode(self):
++        cases = ((True, False), (True, True), (False, False), (False, True))
++        for prefill_first, complete in cases:
++            with self.subTest(prefill_first=prefill_first, complete=complete):
++                prefill_request = RequestState([81] * 140, 64, frozenset(), request_id="prefill")
++                decode_request = RequestState([42] * 129, 64, frozenset(), request_id="decode")
++                prefill = BatchSlot(prefill_request, tuple([81] * 128), 12, "prefill", complete)
++                decode = BatchSlot(decode_request, (42,), 129, "decode", False)
++                restore = object()
++                prefill_pages, decode_pages = object(), object()
++                runner = SimpleNamespace(
++                    learner=None, _orthrus_mixed_target=True, _require_healthy_worker=Mock(), _reserve=Mock(),
++                    _propose=Mock(return_value=[([101, 102, 103, 104, 105, 106, 107], None)]),
++                    _execute=Mock(return_value=(4, None)), _verify_distribution=Mock(return_value=99),
++                    _distribution=Mock(return_value=777), _last_layout={},
++                    control_ids=torch.empty((2, 2), dtype=torch.int32),
++                    control_values=torch.empty((2, 2), dtype=torch.int32), _worker_call=Mock(),
++                    resident=tuple(range(6)), settings=SimpleNamespace(speculative_tokens=7, max_model_len=512,
++                                                                       orthrus_verify_rows=8),
++                    spec_stats=defaultdict(int), cache=Mock(), orthrus_restore_wide=restore,
++                    runconfig=object(), requests={
++                        "prefill": {"slot": 0, "pages": prefill_pages},
++                        "decode": {"slot": 1, "pages": decode_pages},
++                    },
++                )
++                expected = [[777] if complete else None, [99]]
++                order = [prefill, decode] if prefill_first else [decode, prefill]
++                self.assertEqual(OrthrusRunner._run_batch(runner, order),
++                                 expected if prefill_first else expected[::-1])
++                runner._propose.assert_called_once_with([(decode, 7)], feedback_index=None)
++                runner.cache.commit.assert_has_calls(
++                    [call(prefill_pages, 140), call(decode_pages, 130)], any_order=True)
++                self.assertEqual(runner._execute.call_args.kwargs, {"snapshot_mode": 2})
++                self.assertEqual(runner._worker_call.call_args.args[:2], ("run", restore))
++                self.assertEqual(runner.control_ids[0].tolist(), [-1, 1] if prefill_first else [1, -1])
++                self.assertEqual(runner.spec_stats["verify_calls"], 1)
++
+     def test_sampling_keeps_separate_logits_for_two_draft_groups(self):
+         requests = [
+             RequestState([i, i], 64, frozenset(),
