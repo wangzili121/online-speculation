@@ -1635,3 +1635,22 @@ CPU 上将已有 64 行 NumPy 贪心归并扩到 16／32 行，仍校验有效�
 ### 单请求接受 4.793 的直接测点
 
 61 卡 6/7、BF16 TP2、总上下文 1K、每请求预填上限 256、全局步预算 1024。原生 MTP3 `3e5d21c` 在相同的 24 条请求流上达到 51.511 tok/s。Orthrus 保持 K8，回放使用六候选，实际接受 1251 个 token、经历 261 个投机轮次。现行单请求预填在这一测点为 51.842 tok/s，领先 MTP3 0.64%。所有 greedy 输出逐 token 一致。尝试将原生宽预填也应用于单请求，同一进程得到 51.329 tok/s，真实 head 为 35.186 对现行路径 35.363 tok/s。保留现行预填调度。0.64% 是该卡对和这组请求上的单个测点。 [原始对照](validation/pypto-qwen38/tp2-round7-20261205/single-4793-native-prefill-ab.json)
+
+单、双路起草也测试了仅从通信窗口读取对端 TP 贡献、本地直接复用当前结果的实现。全词表对照、greedy 与种子采样结果一致。单请求受控回放为 46.35→45.56 tok/s，双并发为 69.00→68.98 tok/s，单请求真实 head 为 32.66→32.88 tok/s。收益随负载变化，现行 TP 路径继续用于该尺寸。 [原始对照](validation/pypto-qwen38/tp2-round7-20261205/solo-draft-peer-load-ab.json)
+
+### 1–8 并发受控接受过线测点
+
+每行使用同一对 A2、BF16 TP2、1024 总上下文、同一批请求和 greedy 配置。基线均为上游原生 MTP3 `3e5d21c`。保留 Orthrus 起草及验证前向，固定接受长度回放用于测性能边界。各行的预填设置和候选数在其原始记录里。平均接受数只计草稿 token，不计 verifier 补发 token。
+
+| 活跃请求 | 实测平均接受数 | Orthrus tok/s | MTP3 tok/s | 实测来源 |
+| ---: | ---: | ---: | ---: | --- |
+| 1 | 4.793 | 51.84 | 51.51 | [单请求](validation/pypto-qwen38/tp2-round7-20261205/single-4793-native-prefill-ab.json) |
+| 2 | 4.690 | 68.07 | 64.76 | [双请求](validation/pypto-qwen38/tp2-round7-20261205/small-concurrency-refill-orthrus.json) |
+| 3 | 4.720 | 80.83 | 76.88 | [候选数对照](validation/pypto-qwen38/tp2-round7-20261205/small-concurrency-candidate-width.json) |
+| 4 | 4.724 | 97.25 | 92.30 | [四路热态](validation/pypto-qwen38/tp2-round7-20261205/four-request-draft-width-stability.json) |
+| 5 | 4.724 | 102.93 | 101.40 | [五至七路](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-orthrus.json) |
+| 6 | 4.728 | 114.21 | 109.46 | [五至七路](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-orthrus.json) |
+| 7 | 4.713 | 115.20 | 112.53 | [五至七路](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-orthrus.json) |
+| 8 | 4.724 | 130.06 | 128.07 | [八路整块预算](validation/pypto-qwen38/tp2-round7-20261205/full-prefill-budget-orthrus.json) |
+
+这些是逐项测得的过线点，最低交叉点与真实 head 吞吐见各档实测。当前历史 head 的自然接受数普遍约 2.4。单请求的 0.64% 余量和高并发预填调度造成的波动需要结合时延数据一起解读。
