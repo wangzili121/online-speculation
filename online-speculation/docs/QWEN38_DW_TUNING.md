@@ -1597,3 +1597,20 @@ CPU 上将已有 64 行 NumPy 贪心归并扩到 16／32 行，仍校验有效�
 近档增长 1.50%／4.34%／2.38%，均是实测过线点。MTP3 的 TTFT P50 为 1261／1561／1628 ms，Orthrus 近档为 1491／1737／1955 ms。TPOT P95 为 35.72／42.66／42.04 ms，近档为 32.57／34.12／37.87 ms。三档自然 head 的实际接受率和吞吐见表，当前不足以超过 MTP3。 [AR](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-orthrus.json)
 
 原样候选 `76c6d05` 在独立的 61 卡 2/5 通过服务复验。28 项 CPU 测试通过。四并发受控、三并发真实 head、八并发受控均逐 token 匹配对应 AR 参考，四并发混合采样的 token 与 RNG 和旧版一致。此轮用于验证实际部署代码，所有端到端吞吐均按实际调用记录。AR 参考来自同型号的其他卡对，只用于比对输出，也没有用其他卡对的 MTP3 吞吐计算收益。 [发布复验](validation/pypto-qwen38/tp2-round7-20261205/compact-draft-production-smoke.json)
+
+### 批量分页 Attention 的整网对照
+
+在部署版草稿中重新接入批量分页 Attention，并保留同进程的逐请求 Attention 对照。61 卡 3/4、TP2、1K、K8 七候选、128 预填上限。真实六请求起草现场的 84 行 BF16 全词表 logits 逐位一致。两路所有 greedy 用例匹配 AR，六并发混合采样的 token 和 RNG 完全一致。表内是实测的 M64 调用中位数和完整流吞吐。
+
+| 并发 | 起草（ms） | 受控全流（tok/s） |
+| --- | ---: | ---: |
+| 5 | 64.54 → 63.44 | 101.66 → 102.65 |
+| 6 | 65.24 → 64.24 | 114.59 → 114.82 |
+| 7 | 67.14 → 65.84 | 114.70 → 115.01 |
+| 8 | 68.20 → 67.80 | 124.61 → 120.43 |
+
+八并发两臂目标预填和普通步耗时 7.83→8.32 秒，远大于起草图时延差，保留现用部署路径。这一轮表内两臂未包含新的分组 TP 归约。 [整网 A/B](validation/pypto-qwen38/tp2-round7-20261205/wide-draft-paged-attention-serving-ab.json)
+
+### 单请求整段预填
+
+61 卡 6/7、TP2、1K 总上下文、1024 全局步预算、单请求预填上限 1024。同一批提示的 AR 为 20.02 tok/s，原生 MTP3 为 56.83 tok/s。所有 greedy 流逐 token 匹配 AR。保持 K8 物理块，七候选在平均接受 4.727／4.849／6.000 时分别为 55.16／55.89／64.00 tok/s，六候选在 4.849 时为 56.20 tok/s。用七候选的 4.849 和 6.000 档线性插值，交叉约为 4.98；只有 6.000 档实测过线。最后一个输出 token 走普通步时不记入起草轮次，实际平均接受由验证计数计算。真实 head 在 2.485 时为 37.23 tok/s。 [AR](validation/pypto-qwen38/tp2-round7-20261205/single-unchunked-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/single-unchunked-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/single-unchunked-orthrus.json)
