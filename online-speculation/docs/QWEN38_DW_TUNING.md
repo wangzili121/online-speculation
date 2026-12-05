@@ -1492,3 +1492,17 @@ Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引�
 256 预算下的较宽服务试验显示，八并发自然 head 为 58.39→78.08 tok/s，接受数 2.469→2.461，TPOT P95 为 150.77→75.29 ms。四并发自然 head 为 62.08→59.17 tok/s，接受数 2.466→2.475。高接受回放八并发为 80.86→73.44 tok/s，实际接受 5.111→4.119。该组生成流两种策略均有对 AR 的分叉，固定状态通过尚不足以放开混合前向的默认启用。 [固定状态](validation/pypto-qwen38/tp2-round7-20261205/mixed-verify-attention-state.json) · [服务对照](validation/pypto-qwen38/tp2-round7-20261205/mixed-verify-attention-serving.json) · [代码](validation/pypto-qwen38/tp2-round7-20261205/mixed-verify-attention.patch)
 
 同样在 256 预算，纯调度候选允许每个混合批最多先调度一轮或两轮投机解码，再调度整块预填。八并发自然 head 为 73.71／75.55／62.06 tok/s，TTFT P50 为 1528／2043／4827 ms。四并发自然 head 为 63.09／58.04／55.76 tok/s。原始数据记录每条请求的预填切分和普通解码轮次。 [调度对照](validation/pypto-qwen38/tp2-round7-20261205/scheduler-phase-arbitration.json)
+
+### 四路起草使用现有八请求图
+
+61 卡 3/4、Qwen3.8-27B BF16 TP2、K8 七候选、1K 总上下文、1024 步预算、128 单请求预填上限。服务容量为 8，客户端持续保持 4 并发。24 条 GSM8K 输入长度为 511–896 token，每条生成 64 token。两个候选在同一进程分别用四请求 M32 或八请求 M64 起草，四个额外请求槽禁用历史页及候选产生。目标模型与调度策略相同。
+
+| 工作负载 | M32 tok/s | M64 tok/s | M32 → M64 平均接受数 | M32 → M64 累计起草时间 |
+| --- | ---: | ---: | ---: | ---: |
+| 四并发受控回放 | 80.48 | 93.42 | 4.735 → 4.729 | 6.769 → 4.164 s |
+| 四并发真实历史 head | 55.86 | 61.61 | 2.496 → 2.476 | 8.272 → 5.763 s |
+| 八条固定种子混合温度请求，四并发 | 31.35 | 30.66 | 2.182 → 2.182 | 6.718 → 7.045 s |
+
+两种 greedy 模式都与相同并发下的原生 AR 逐 token 一致。受控 M64 档比同卡 MTP3 92.30 tok/s 快 1.21%，TPOT P95 从 75.9 降到 31.4 ms，TTFT P50 从 1293 升到 1320 ms。真实 head 的两档输出一致。固定种子 temperature=1、Top-K8 与 greedy 混跑时，输出及 RNG 一致，M64 本次略慢。部署候选仅对固定 K8、1K、四个 greedy 请求且已编译八请求起草程序的批次选择 M64。 [同进程对照](validation/pypto-qwen38/tp2-round7-20261205/four-request-draft-bucket-ab.json)
+
+在相同的 1024 步预算下，保持原生八行 Attention 的混合前向也通过 4/8 并发端到端逐 token 对照。四／八并发受控吞吐为 80.59→70.17／128.55→111.84 tok/s，真实 head 为 62.03→60.23／89.03→86.25 tok/s。预填期间更多请求进入起草，增加的起草总开销超过了验证合批节省的时间。部署继续采用现有的批类型选择。 [混合模式同卡对照](validation/pypto-qwen38/tp2-round7-20261205/mixed-verify-full-prefill-budget-ab.json)
