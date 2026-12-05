@@ -11,18 +11,27 @@ from types import SimpleNamespace
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--devices", default="0,1,2,3")
-    parser.add_argument("--fixture-tp", type=int, choices=(2, 4), default=2)
+    parser.add_argument("--fixture-tp", type=int, choices=(1, 2, 4), default=2)
     parser.add_argument("--block", type=int, choices=(16, 32), default=32)
-    parser.add_argument("--checkpoint", type=Path)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--checkpoint", type=Path)
+    source.add_argument("--synthetic-weights", action="store_true",
+                        help="Use seeded mHC weights for the topology and boundary checks")
     parser.add_argument("--compile-only", action="store_true")
     parser.add_argument("--a3", action="store_true", help="Use the native A3 serving implementation")
+    parser.add_argument("--boundary-rounds", type=int, default=0,
+                        help="Pair full and parameter-only boundary execution after checking the reference")
     parser.add_argument("--simulator", action="store_true")
     parser.add_argument("--last-layers", type=int, choices=(1, 2, 4), default=4)
     args = parser.parse_args()
+    if args.boundary_rounds < 0 or (args.boundary_rounds and not args.a3):
+        parser.error("--boundary-rounds requires --a3 and a positive sample count")
+    if args.fixture_tp == 1 and not args.a3:
+        parser.error("Single-rank validation requires --a3")
     devices = [int(value) for value in args.devices.split(",")]
     block, tp, world = args.block, args.fixture_tp, len(devices)
-    if len(set(devices)) != world or world % tp or args.checkpoint is None and not args.compile_only:
-        parser.error("Use distinct devices in complete TP groups and pass a W8A8 checkpoint for execution")
+    if len(set(devices)) != world or world % tp or not any((args.checkpoint, args.synthetic_weights, args.compile_only)):
+        parser.error("Use distinct devices in complete TP groups and provide the weights for execution")
 
     import torch
     if args.a3:
@@ -57,11 +66,19 @@ def main():
         print(json.dumps(dict(passed=True, compiled=True, block=block, tp=tp, dp=dp, ep=world, last_n=last_n)))
         return
 
-    checkpoint = Checkpoint(args.checkpoint)
     layers = (39,) if last_n == 1 else (36, 39)
     names = ("hc_attn_fn", "hc_attn_scale", "hc_attn_base")
-    weights = {key: torch.stack([checkpoint.tensor(f"layers.{idx}.{key}").float() for idx in layers]) for key in names}
     generator = torch.Generator().manual_seed(613909)
+    if args.synthetic_weights:
+        weights = dict(
+            hc_attn_fn=torch.randn(len(layers), channels, copies * hidden, generator=generator) * .01,
+            hc_attn_scale=torch.full((len(layers), 3), .5),
+            hc_attn_base=torch.randn(len(layers), channels, generator=generator) * .05,
+        )
+    else:
+        checkpoint = Checkpoint(args.checkpoint)
+        weights = {key: torch.stack([checkpoint.tensor(f"layers.{idx}.{key}").float() for idx in layers])
+                   for key in names}
     shape = packed_attention_tape_shapes(block, last_n, hidden, copies)
     tape = {key: torch.empty((dp, *dimensions), dtype=getattr(torch, dtype))
             for key, (dimensions, dtype) in shape.items()}
@@ -148,6 +165,25 @@ def main():
                         metrics=metrics, tp_byte_exact=True, delta_max_abs=float(delta.abs().max()))
             if not args.simulator:
                 case["warm_median_ms"] = 1000 * median(step.seconds for step in samples[1:])
+            if args.boundary_rounds:
+                warmup = 0 if args.simulator else 5
+                times = {"full": [], "boundary": []}
+                names = tuple(times)
+                for step in range(warmup + args.boundary_rounds):
+                    for name in names if step % 2 == 0 else names[::-1]:
+                        keep_input = name == "full"
+                        sampled = reverse(student, seed, propagate_input=keep_input)
+                        assert (sampled.residual is not None) == keep_input
+                        if not args.simulator and step >= warmup:
+                            times[name].append(sampled.seconds * 1000)
+                        if step in (0, warmup, warmup + args.boundary_rounds - 1):
+                            for rank in range(owner, owner + tp):
+                                observed = read(sampled.delta.shards[rank], rank)
+                                assert torch.equal(observed.view(torch.int32), delta.view(torch.int32))
+                case["boundary_byte_exact"] = True
+                if not args.simulator:
+                    case.update(boundary_warmup=warmup, samples_ms=times)
+                    case["median_ms"] = {name: median(timings) for name, timings in times.items()}
             cases.append(case)
 
         # Replay the observed boundary failure independently of FFN and Adam.
@@ -166,7 +202,8 @@ def main():
         zero_post_mix = dict(owner=owner, incoming_max=incoming_max, projection_exactly_zero=True,
                              restored_bitwise=True)
     print(json.dumps(dict(passed=True, block=block, tp=tp, dp=dp, last_n=last_n, simulator=args.simulator,
-                          native_a3=args.a3, checkpoint=str(args.checkpoint), cases=cases,
+                          native_a3=args.a3, checkpoint=str(args.checkpoint) if args.checkpoint else None,
+                          synthetic_weights=args.synthetic_weights, cases=cases,
                           zero_post_mix=zero_post_mix)), flush=True)
 
 

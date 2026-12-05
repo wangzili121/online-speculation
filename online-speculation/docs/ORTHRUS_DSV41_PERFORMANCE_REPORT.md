@@ -39,6 +39,18 @@
 
 ## 2. 每轮算子对照
 
+### 在线反向截止层和 Draft 采样，2026-12-05
+
+| 项目 | 配置 | 计时 | 上次 | 本轮 | 较上次 | 精度 |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| Attention post VJP | 单卡、K16、7 有效行，真实 mHC 权重 | 阻塞 ms | 18.708 | 18.350 | −1.9% | Wo 梯度逐位一致 |
+| Attention post VJP | 单卡、K32、7 有效行，真实 mHC 权重 | 阻塞 ms | 22.878 | 21.595 | −5.6% | Wo 梯度逐位一致 |
+| Attention post VJP | 实卡 TP4、K16、7 有效行，合成 mHC 权重 | 阻塞 ms | 23.330 | 23.347 | +0.07% | 四卡 Wo 梯度逐位一致 |
+| Draft 物理页表 | K16、容量 16384，真实 W8A8 | 宿主 ms | 1.697 | 1.653 | −2.6% | 完整镜像逐字节一致 |
+| Draft 采样 | K16、4 DP、4 候选、7 教师行 | 宿主 μs | 189.69 | 77.20 | −59.3% | token 和非有限值检查一致 |
+
+Draft 采样计时从宿主取采样缓冲到 token 列表，传输使用 memcpy 夹具。K4/K8/K32 的 Draft、四卡和 QKV 候选的逐项记录见 [优化台账](ORTHRUS_DSV41_OPTIMIZATION_LEDGER.md) 和 [原始样本](validation/dsv41/pypto-a3-backward-boundary-draft-readback-20261205.json)。
+
 ### Verify 和在线 Attention 反向，2026-12-05
 
 | 项目 | 配置 | 计时 | 上次 | 本轮 | 较上次 | 精度 |
