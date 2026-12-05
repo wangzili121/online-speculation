@@ -1583,3 +1583,15 @@ Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引�
 四并发两臂都执行 66 次 M32 起草，平均接受 4.725。三并发两种回放的目标预填和普通步分别出现 10.13→11.62、10.90→9.84 秒的波动。起草图每次约减少 1.4–1.6 ms，三并发全流还取决于请求补位。四并发数据用于同卡优化前后归因，AR 输出基准是另一对 A2 上相同模型和 token 流，表中没有使用它的吞吐。 [实机记录](validation/pypto-qwen38/tp2-round7-20261205/compact-four-draft-row-reduction.json)
 
 CPU 上将已有 64 行 NumPy 贪心归并扩到 16／32 行，仍校验有效位、词表分片、无效填充和异常值。每个形状 480 次交错计时，计算结果逐条相同。16 行七个有效候选从 196.08 降到 181.49 µs，32 行 21／28 个有效候选从 259.19／273.00 降到 193.81／199.65 µs。64 行已使用该路径，只作参照。28 项服务 CPU 测试通过。发布候选将这项主机侧改动与 1K K8 的 M32 起草逐行同步一起做原样服务复验。 [CPU 对照](validation/pypto-qwen38/tp2-round7-20261205/small-draft-packed-decisions-cpu.json)
+
+### 五至七并发持续补请求
+
+61 卡 3/4、BF16 TP2、同一模型和 24 条 GSM8K，输入 511–896 token，各输出 64 token。三种方法均采用 1K 总上下文、128 预填上限、1024 全局步预算、8 活跃槽。原生 AR 与 MTP3 使用上游 `3e5d21c`，Orthrus 使用部署预热代码 `6e7a461`、K8 七候选。三种方法都在计时前预热目标；Orthrus 在服务就绪前还初始化各起草图。原生 MTP3、真实 head 和两档受控回放在三个并发档的全部输出均逐 token 匹配各自的 AR。
+
+| 并发 | AR tok/s | MTP3 tok/s | Orthrus 近档 tok/s（平均接受） | Orthrus 高档 tok/s（平均接受） | 自然 head tok/s（平均接受） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 | 45.91 | 101.40 | 102.93（4.724） | 105.85（6.364） | 70.81（2.430） |
+| 6 | 49.12 | 109.46 | 114.21（4.728） | 115.22（6.381） | 78.41（2.454） |
+| 7 | 54.32 | 112.53 | 115.20（4.713） | 119.58（6.397） | 82.68（2.461） |
+
+近档增长 1.50%／4.34%／2.38%，均是实测过线点。MTP3 的 TTFT P50 为 1261／1561／1628 ms，Orthrus 近档为 1491／1737／1955 ms。TPOT P95 为 35.72／42.66／42.04 ms，近档为 32.57／34.12／37.87 ms。三档自然 head 的实际接受率和吞吐见表，当前不足以超过 MTP3。 [AR](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/middle-concurrency-refill-orthrus.json)
