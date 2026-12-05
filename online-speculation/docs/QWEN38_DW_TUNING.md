@@ -1473,3 +1473,22 @@ Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引�
 走查发现混合分支计算完 GDN core 后没有运行门控，后续输出投影读取了该分支从未写过的 `gated` 中间缓冲区。补齐门控的候选用同一探针复验，当前部署版仍采用其已有路径。 [补齐前固定状态对照](validation/pypto-qwen38/tp2-round7-20261205/mixed-forward-before-gdn-gate.json)
 
 补齐门控后，在 61 空闲卡 3/4 使用同一个 BF16 TP2 进程，对照独立执行和混合执行。形状仍是首段位置 127/255、128 个预填 token、8 行候选验证、保留 3 行。两种请求行顺序得出相同结论。预填末行及其下一步的全词表 logits、卷积状态、FP32 GDN 状态和 KV 逐位一致。八行验证的最大 logits 绝对差从 23.17／26.97 降至 0.59375，下一步验证请求为 0.125，核对的所有 argmax 一致。验证请求缓存仍有差异，首次出现在 GDN 状态索引 3 和 Full Attention 缓存索引 1。它们都位于第一层 Full Attention 之后，进一步试验分别调用预填和八行验证的原生 Attention 路径，再按各自请求归位。 [状态数据](validation/pypto-qwen38/tp2-round7-20261205/mixed-forward-gdn-gate-state.json) · [候选补丁](validation/pypto-qwen38/tp2-round7-20261205/mixed-forward-gdn-gate.patch)
+
+### 连续补请求的整块预填预算
+
+保留每请求 128 token 的预填上限，把三种方法的全局步预算都设为 1024。在最大活跃数为 8 的配置下，即使整批都有预填，每条请求也能拿到一个完整分块。使用 61 卡 3/4、BF16 TP2、1K 总上下文、同一批 24 条 GSM8K 请求，每条固定输出 64 token。AR 与 MTP3 是原生 `3e5d21c`，Orthrus 使用已部署的 `acac9c0`。三组数据的模型与权重索引、prompt ID、卡对及采样配置一致，所有用例均逐 token 匹配相同并发的 AR。
+
+| 并发 | AR tok/s | MTP3 tok/s | 自然 head tok/s（平均接受） | 近档回放 tok/s（平均接受） |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 43.23 | 92.30 | 55.92（2.469） | 81.41（4.732） |
+| 8 | 60.67 | 128.07 | 90.53（2.481） | 130.06（4.724） |
+
+八并发在 4.724 档领先 MTP3 1.55%，TTFT P50 为 2203 对 2181 ms，TPOT P95 为 38.88 对 36.03 ms。较高的 6.412 档为 133.02 tok/s。首个实测过线档为 4.724。当前测点不足以给出可靠的最小交叉点。四并发的近档吞吐仍低 11.8%。自然 head 的接受数及吞吐单独保留。本节与此前 256 预算的结果使用不同卡对，不做跨卡对性能归因。 [AR](validation/pypto-qwen38/tp2-round7-20261205/full-prefill-budget-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/full-prefill-budget-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/full-prefill-budget-orthrus.json)
+
+### 混合前向保留原生八行 Attention
+
+每层共用 QKV 投影和目标 KV 写入，预填和验证各自使用已有的因果 Attention，在同一个目标前向写回各自的行。两种行顺序的固定历史实测，预填末行、八行验证和两个恢复后的下一步全词表 logits 逐位相同。预填和验证的卷积、FP32 GDN 与 KV 都一致。用例跨页，验证提交三行。27 项 CPU 测试和实机编译通过。
+
+256 预算下的较宽服务试验显示，八并发自然 head 为 58.39→78.08 tok/s，接受数 2.469→2.461，TPOT P95 为 150.77→75.29 ms。四并发自然 head 为 62.08→59.17 tok/s，接受数 2.466→2.475。高接受回放八并发为 80.86→73.44 tok/s，实际接受 5.111→4.119。该组生成流两种策略均有对 AR 的分叉，固定状态通过尚不足以放开混合前向的默认启用。 [固定状态](validation/pypto-qwen38/tp2-round7-20261205/mixed-verify-attention-state.json) · [服务对照](validation/pypto-qwen38/tp2-round7-20261205/mixed-verify-attention-serving.json) · [代码](validation/pypto-qwen38/tp2-round7-20261205/mixed-verify-attention.patch)
+
+同样在 256 预算，纯调度候选允许每个混合批最多先调度一轮或两轮投机解码，再调度整块预填。八并发自然 head 为 73.71／75.55／62.06 tok/s，TTFT P50 为 1528／2043／4827 ms。四并发自然 head 为 63.09／58.04／55.76 tok/s。原始数据记录每条请求的预填切分和普通解码轮次。 [调度对照](validation/pypto-qwen38/tp2-round7-20261205/scheduler-phase-arbitration.json)

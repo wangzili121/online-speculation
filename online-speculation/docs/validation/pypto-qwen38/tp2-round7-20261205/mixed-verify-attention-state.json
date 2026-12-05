@@ -1,0 +1,120 @@
+{
+  "complete": true,
+  "cards": "3,4",
+  "cases": [
+    {
+      "reversed_rows": false,
+      "logits": {
+        "prefill_last": {
+          "all_logits_exact": true,
+          "finite": true,
+          "max_logit_error": 0.0,
+          "argmax_matches": true
+        },
+        "verify_rows": {
+          "all_logits_exact": true,
+          "finite": true,
+          "max_logit_error": 0.0,
+          "argmax_matches": true
+        },
+        "next_prefill": {
+          "all_logits_exact": true,
+          "finite": true,
+          "max_logit_error": 0.0,
+          "argmax_matches": true
+        },
+        "next_decode": {
+          "all_logits_exact": true,
+          "finite": true,
+          "max_logit_error": 0.0,
+          "argmax_matches": true
+        }
+      },
+      "state_equal": [
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        }
+      ],
+      "first_mismatching_layer": [
+        {
+          "conv": null,
+          "gdn": null,
+          "key": null,
+          "value": null
+        },
+        {
+          "conv": null,
+          "gdn": null,
+          "key": null,
+          "value": null
+        }
+      ]
+    },
+    {
+      "reversed_rows": true,
+      "logits": {
+        "prefill_last": {
+          "all_logits_exact": true,
+          "finite": true,
+          "max_logit_error": 0.0,
+          "argmax_matches": true
+        },
+        "verify_rows": {
+          "all_logits_exact": true,
+          "finite": true,
+          "max_logit_error": 0.0,
+          "argmax_matches": true
+        },
+        "next_prefill": {
+          "all_logits_exact": true,
+          "finite": true,
+          "max_logit_error": 0.0,
+          "argmax_matches": true
+        },
+        "next_decode": {
+          "all_logits_exact": true,
+          "finite": true,
+          "max_logit_error": 0.0,
+          "argmax_matches": true
+        }
+      },
+      "state_equal": [
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        }
+      ],
+      "first_mismatching_layer": [
+        {
+          "conv": null,
+          "gdn": null,
+          "key": null,
+          "value": null
+        },
+        {
+          "conv": null,
+          "gdn": null,
+          "key": null,
+          "value": null
+        }
+      ]
+    }
+  ]
+}
