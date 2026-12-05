@@ -1520,3 +1520,5 @@ Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引�
 三并发较高接受档为 81.81 tok/s、6.338 个，线性插值约 5.28 个。单请求、三请求的近档约慢 3%。三请求近档的预填和普通步合计约 11.43 秒，起草约 4.50 秒，验证约 4.39 秒。这里的吞吐与不同卡对上的四／八并发仅分别判断各自是否越过同卡 MTP3。 [AR](validation/pypto-qwen38/tp2-round7-20261205/small-concurrency-refill-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/small-concurrency-refill-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/small-concurrency-refill-orthrus.json)
 
 四请求起草的独立 FFN 核检查使用 61 卡 5、真实 checkpoint rank 0 的第 0、31、63 层 NZ 参数、每个候选 20 次交错计时。用 256 宽 K tile 替换当前 M32 的 128 宽 tile，三个驻留提交中位数 975.60／979.97／1047.72 µs 变为 974.77／982.85／1045.90 µs。64 物理行的前 32 行也逐位相同，但其单层提交中位数更高。单独 FFN 形状不足以解释四请求端到端的加速，保持已有 FFN。 [实机核对](validation/pypto-qwen38/tp2-round7-20261205/draft-ffn-tiles.json)
+
+四路宽图代码候选 `5e4b696` 通过 27 项 CPU 检查和实机编译。四并发近档、八并发近档、四并发真实 head 和固定种子采样均通过输出检查。原样候选的四并发近档调用 60 次 M64、5 次 M32、1 次 M16，平均接受 4.732 个，吞吐 68.14 tok/s。此轮起草用时 10.276 秒，预填与验证 12.039 秒，后两段接近此前对照。八并发近档 129.11 tok/s。宽图单次过线尚未复现，待同一进程内按两种顺序测量其执行时间。 [原样候选实机结果](validation/pypto-qwen38/tp2-round7-20261205/four-request-draft-exact-release.json)
