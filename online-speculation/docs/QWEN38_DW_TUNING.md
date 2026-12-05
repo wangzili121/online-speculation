@@ -1614,3 +1614,5 @@ CPU 上将已有 64 行 NumPy 贪心归并扩到 16／32 行，仍校验有效�
 ### 单请求整段预填
 
 61 卡 6/7、TP2、1K 总上下文、1024 全局步预算、单请求预填上限 1024。同一批提示的 AR 为 20.02 tok/s，原生 MTP3 为 56.83 tok/s。所有 greedy 流逐 token 匹配 AR。保持 K8 物理块，七候选在平均接受 4.727／4.849／6.000 时分别为 55.16／55.89／64.00 tok/s，六候选在 4.849 时为 56.20 tok/s。用七候选的 4.849 和 6.000 档线性插值，交叉约为 4.98；只有 6.000 档实测过线。最后一个输出 token 走普通步时不记入起草轮次，实际平均接受由验证计数计算。真实 head 在 2.485 时为 37.23 tok/s。 [AR](validation/pypto-qwen38/tp2-round7-20261205/single-unchunked-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/single-unchunked-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/single-unchunked-orthrus.json)
+
+同卡恢复每请求 256 token 的预填上限。实际平均接受 4.849 时，六／七候选分别达到 51.494／50.723 tok/s，对照原生 MTP3 为 51.511 tok/s。两组输出逐 token 匹配 AR。六候选与 MTP3 相差约 0.03%，记录为持平附近的实测点。按末尾普通步的实际计数重新校准后，后续单请求回放采用 4.793 档。 [256 预填实测](validation/pypto-qwen38/tp2-round7-20261205/single-prefill256-edge.json)
