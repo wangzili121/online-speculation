@@ -1,0 +1,91 @@
+{
+  "complete": true,
+  "cases": [
+    {
+      "reversed_rows": false,
+      "logits": {
+        "prefill_last": {
+          "all_logits_exact": false,
+          "finite": true,
+          "max_logit_error": 13.8125,
+          "argmax_matches": false
+        },
+        "verify_rows": {
+          "all_logits_exact": false,
+          "finite": true,
+          "max_logit_error": 23.171875,
+          "argmax_matches": false
+        },
+        "next_prefill": {
+          "all_logits_exact": false,
+          "finite": true,
+          "max_logit_error": 13.40625,
+          "argmax_matches": false
+        },
+        "next_decode": {
+          "all_logits_exact": false,
+          "finite": true,
+          "max_logit_error": 7.7421875,
+          "argmax_matches": true
+        }
+      },
+      "state_equal": [
+        {
+          "conv": false,
+          "gdn": false,
+          "key": false,
+          "value": false
+        },
+        {
+          "conv": false,
+          "gdn": false,
+          "key": false,
+          "value": false
+        }
+      ]
+    },
+    {
+      "reversed_rows": true,
+      "logits": {
+        "prefill_last": {
+          "all_logits_exact": false,
+          "finite": true,
+          "max_logit_error": 12.859375,
+          "argmax_matches": false
+        },
+        "verify_rows": {
+          "all_logits_exact": false,
+          "finite": true,
+          "max_logit_error": 26.96875,
+          "argmax_matches": false
+        },
+        "next_prefill": {
+          "all_logits_exact": false,
+          "finite": true,
+          "max_logit_error": 14.28125,
+          "argmax_matches": false
+        },
+        "next_decode": {
+          "all_logits_exact": false,
+          "finite": true,
+          "max_logit_error": 9.625,
+          "argmax_matches": true
+        }
+      },
+      "state_equal": [
+        {
+          "conv": false,
+          "gdn": false,
+          "key": false,
+          "value": false
+        },
+        {
+          "conv": false,
+          "gdn": false,
+          "key": false,
+          "value": false
+        }
+      ]
+    }
+  ]
+}

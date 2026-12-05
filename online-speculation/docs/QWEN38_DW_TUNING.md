@@ -1465,3 +1465,9 @@ Wide verifier 的 GDN 卷积与递推快照使用同一请求容量作为索引�
 调度候选让预填尽量保持完整分块。在相同历史 head 下，八并发从 73.12 降到 71.79 tok/s，TTFT P50 从 1451 增到 1609 ms。受控近档从 65.73 到 78.90 tok/s，实际接受由 2.730 变为 4.358，归因不能与实际接受数变化分开。候选保持为实验。在严格追平比较前，需要先对齐连续流的预填形状或目标数值行为。
 
 [AR](validation/pypto-qwen38/tp2-round7-20261205/continuous-24-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/continuous-24-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/continuous-24-orthrus.json)
+
+### 混合前向的 GDN 中间结果诊断
+
+基于 `acac9c0`，先让请求角色通过 PyPTO 的可读写缓冲区传入设备。编译时显式保存 GDN 的 tile load 结果。27 项 CPU 测试和编译通过。复测仍出现无效 greedy logits。固定两条请求的历史位置分别为 127、255，预填请求执行 128 行，验证请求执行 8 行并只保留 3 行。交换两种请求的行顺序，验证块 BF16 logits 最大绝对差仍分别为 23.17 和 26.97，且 KV、GDN 卷积与递推状态均存在差异。
+
+走查发现混合分支计算完 GDN core 后没有运行门控，后续输出投影读取了该分支从未写过的 `gated` 中间缓冲区。补齐门控的候选用同一探针复验，当前部署版仍采用其已有路径。 [补齐前固定状态对照](validation/pypto-qwen38/tp2-round7-20261205/mixed-forward-before-gdn-gate.json)
