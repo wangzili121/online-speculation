@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline all-layer Qwen draft distillation on the native TP-sharded backbone."""
+"""Offline Qwen draft distillation on the native TP-sharded backbone."""
 
 import argparse
 import hashlib
@@ -12,9 +12,13 @@ import time
 from run_qwen38_vllm import arguments, native_options, prepare_runtime_environment, speculative_options
 
 
-def sample_window(stream, block_size, torch):
+def sample_window(stream, block_size, torch, *, has_features=False):
     tokens, candidates = stream.batch_with_anchor_candidates(1, block_size)
     choices = candidates[0]
+    if has_features:
+        choices = choices[choices > 0]
+        if not len(choices):
+            raise ValueError("feature-conditioned samples require a nonempty history")
     anchor = int(choices[int(torch.randint(len(choices), (), generator=stream.rng))])
     return tokens[0], anchor
 
@@ -41,6 +45,7 @@ def main():
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--sequence-length", type=int, default=256)
     parser.add_argument("--fit-width", type=int, help="logical draft width for fitting and validation")
+    parser.add_argument("--shallow-layers", type=int, choices=(8, 16))
     parser.add_argument("--seed", type=int, default=731)
     parser.add_argument("--audit", action="store_true", help="hash frozen target and draft before/after fitting")
     parser.add_argument("--timing", action="store_true", help="measure synchronized update phases in validation workers")
@@ -68,6 +73,10 @@ def main():
 
     config = AutoConfig.from_pretrained(args.model, local_files_only=True, trust_remote_code=False)
     text = getattr(config, "text_config", config)
+    if args.shallow_layers and (text.num_hidden_layers != 64 or width != 8 or args.probe_candidates != 7):
+        parser.error("shallow fitting requires the 64-layer backbone, K8 and seven candidates")
+    layers = args.shallow_layers or text.num_hidden_layers
+    expected_layers = list(range(text.num_hidden_layers - layers, text.num_hidden_layers))
     dataset = TokenDataset(args.data, text.vocab_size, args.sequence_length)
     stream = BatchStream(dataset, args.seed)
     probes = []
@@ -78,12 +87,14 @@ def main():
             parser.error("validation must supply distinct held-out records")
         validation_stream = BatchStream(validation_dataset, args.seed + 1)
         for _ in range(args.validation_count):
-            tokens, anchor = sample_window(validation_stream, width, torch)
+            tokens, anchor = sample_window(validation_stream, width, torch, has_features=bool(args.shallow_layers))
             probes.append((tokens.tolist(), anchor))
-    args.online, args.all_draft_layers = False, True
+    args.online, args.all_draft_layers = False, not args.shallow_layers
+    args.last_layers = layers
     args.checkpoint_dir = str(args.output / "head")
     settings = native_options(args) | speculative_options(args)
     settings["additional_config"]["qwen38_orthrus"]["offline"] = True
+    settings["additional_config"]["qwen38_orthrus"]["offline_target_features"] = bool(args.shallow_layers)
     if args.audit or args.timing:
         settings["worker_extension_cls"] = "qwen38_validation_worker.ValidationWorker"
     llm = LLM(**settings)
@@ -108,15 +119,14 @@ def main():
         best_kl, best_acceptance = initial["kl"], initial["accepted_candidates"]
     with (args.output / "loss.jsonl").open("w") as log:
         for step in range(args.steps):
-            tokens, anchor = sample_window(stream, width, torch)
+            tokens, anchor = sample_window(stream, width, torch, has_features=bool(args.shallow_layers))
             start = time.perf_counter()
             method = "orthrus_timed_offline_step" if args.timing else "orthrus_offline_step"
             ranks = llm.collective_rpc(method, args=(tokens.tolist(), anchor, width))
             record = {"step": step + 1, "anchor": anchor, "seconds": time.perf_counter() - start,
                       "sequence_sha256": hashlib.sha256(tokens.numpy().tobytes()).hexdigest(), "ranks": ranks}
-            if any(row["layers"] != text.num_hidden_layers
-                   or row["gradient_layers"] != list(range(text.num_hidden_layers)) for row in ranks):
-                raise RuntimeError("offline learner did not select every draft layer")
+            if any(row["layers"] != layers or row["gradient_layers"] != expected_layers for row in ranks):
+                raise RuntimeError("offline learner did not select the configured draft layers")
             log.write(json.dumps(record) + "\n")
             log.flush()
             print(json.dumps(record), flush=True)
@@ -141,7 +151,8 @@ def main():
                 break
     if head is None:
         head = llm.collective_rpc("orthrus_checkpoint")
-    report = {"mode": "offline_all_draft", "data_sha256": dataset.fingerprint, "steps": len(records),
+    report = {"mode": "offline_target_feature_suffix" if args.shallow_layers else "offline_all_draft",
+              "draft_layers": expected_layers, "data_sha256": dataset.fingerprint, "steps": len(records),
               "eligible_records": len(dataset), "skipped_records": dataset.skipped,
               "seed": args.seed, "loss": "forward_kl", "fit_width": width, "optimizer_device": args.optimizer_device,
               "checkpoint_layers": args.checkpoint_layers, "head": head, "records": records,

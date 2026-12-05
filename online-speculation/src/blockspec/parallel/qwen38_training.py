@@ -6,7 +6,7 @@ from ..feedback import Feedback
 
 
 @torch.no_grad()
-def offline_feedback(model, tokens, anchor, width=None):
+def offline_feedback(model, tokens, anchor, width=None, *, start_layer=0):
     """Teacher-forced AR supplies all K-1 targets, unlike reached-only online feedback."""
     width = model.config.block_size if width is None else width
     if (type(width) is not int or not 2 <= width <= model.config.block_size
@@ -14,24 +14,34 @@ def offline_feedback(model, tokens, anchor, width=None):
             or type(anchor) is not int or not 0 <= anchor <= tokens.shape[1] - width
             or bool(((tokens < 0) | (tokens >= model.config.vocab_size)).any())):
         raise ValueError("one clean token sequence and an anchor with a complete block required")
-    history = model(tokens[:, :anchor], logits_to_keep=1).cache if anchor else None
+    if start_layer and not anchor:
+        raise ValueError("feature-conditioned training requires at least one historical token")
+    history, feature = None, None
+    if anchor:
+        if start_layer:
+            prefix = model(tokens[:, :anchor], logits_to_keep=1, capture_layer=start_layer)
+            history, feature = prefix.cache, prefix.boundary.hidden[:, -1:]
+        else:
+            history = model(tokens[:, :anchor], logits_to_keep=1).cache
     clean = tokens[:, anchor:anchor + width]
     teacher = model(clean, cache=history).logits[0, :-1].detach()
     noisy = torch.full_like(clean, model.config.mask_token_id)
     noisy[:, 0] = clean[:, 0]
-    boundary = model.draft_boundary(noisy, history)
+    boundary = (model.draft_boundary(noisy, history, start_layer=start_layer, target_feature=feature)
+                if start_layer else model.draft_boundary(noisy, history))
     return Feedback(noisy, history, teacher, width - 1, boundary)
 
 
 @torch.no_grad()
-def offline_probe(model, tokens, anchor, candidates, width=None):
+def offline_probe(model, tokens, anchor, candidates, width=None, *, start_layer=0):
     """Measure teacher KL and actual greedy prefix acceptance at a fixed anchor."""
     from ..losses import divergence
 
-    item = offline_feedback(model, tokens, anchor, width)
-    if not 1 <= candidates <= item.valid:
+    item = offline_feedback(model, tokens, anchor, width, start_layer=start_layer)
+    if not 1 <= candidates <= item.valid or (start_layer and candidates != item.valid):
         raise ValueError("probe candidates must fit the draft block")
-    student = model.forward_suffix(item.boundary, cache=item.cache, logit_range=(0, item.valid)).logits[0]
+    history = None if item.cache is None else item.cache[start_layer:]
+    student = model.forward_suffix(item.boundary, cache=history, logit_range=(0, item.valid)).logits[0]
     loss = divergence(student, item.teacher_logits, "forward_kl").mean()
     if not torch.isfinite(loss):
         raise ValueError("nonfinite validation KL")

@@ -222,9 +222,9 @@ class Qwen38DualView(nn.Module):
             raise ValueError("nonempty batch-one token block and ar/draft view required")
         if cache is not None and not isinstance(cache, HybridHistory):
             raise TypeError("hybrid AR history required, not an ordinary KV tuple")
-        if capture_layer is not None and (view != "draft" or type(capture_layer) is not int
+        if capture_layer is not None and (type(capture_layer) is not int
                                           or not 0 <= capture_layer < len(self.layers)):
-            raise ValueError("valid draft capture layer required")
+            raise ValueError("valid capture layer required")
         if type(logits_to_keep) is not int or logits_to_keep < 0:
             raise ValueError("nonnegative logits_to_keep required")
         past = 0 if cache is None else cache.length
@@ -253,10 +253,18 @@ class Qwen38DualView(nn.Module):
         return hidden, rotary, allowed
 
     @torch.no_grad()
-    def draft_boundary(self, tokens, cache=None):
-        """Offline full-layer replay starts at embeddings; no redundant draft forward."""
+    def draft_boundary(self, tokens, cache=None, *, start_layer=0, target_feature=None):
+        """Start from embeddings and optionally condition on the last committed AR row."""
         past = 0 if cache is None else cache.length
-        return DraftBoundary(*self._block_inputs(tokens, past, "draft"), 0, past, self.backend).detached()
+        hidden, rotary, allowed = self._block_inputs(tokens, past, "draft")
+        if start_layer:
+            if (not 0 < start_layer < len(self.layers) or not past or target_feature is None
+                    or target_feature.shape != hidden[:, :1].shape):
+                raise ValueError("a shallow draft requires the corresponding committed AR feature")
+            hidden = (hidden.float() + target_feature.to(hidden.device).float()).to(hidden.dtype)
+        elif target_feature is not None:
+            raise ValueError("full-depth drafts start at the token embeddings")
+        return DraftBoundary(hidden, rotary, allowed, start_layer, past, self.backend).detached()
 
     def forward_suffix(self, boundary, *, cache=None, logit_range=None, draft_weights=None,
                        checkpoint_layers=False, logit_head=None):

@@ -56,7 +56,8 @@ class OrthrusWorkerExtension:
             raise RuntimeError("offline updates require a separate offline worker, not a serving learner")
         with torch.inference_mode(False), torch.enable_grad():
             tokens = torch.tensor([token_ids], device=draft.model.embedding.weight.device, dtype=torch.long)
-            feedback = offline_feedback(draft.model, tokens, anchor, width)
+            feedback = offline_feedback(draft.model, tokens, anchor, width,
+                                        start_layer=draft.learner.capture_layer)
             result = draft.learner.observe(feedback)
             draft.learner.clear_replay()
         return {"rank": draft.tp.rank, "layers": draft.learner.config.last_layers,
@@ -78,7 +79,8 @@ class OrthrusWorkerExtension:
         if not getattr(draft, "qwen38_native_proposer", False) or not draft.options.get("offline", False):
             raise RuntimeError("offline validation requires an offline Orthrus worker")
         tokens = torch.tensor([token_ids], device=draft.model.embedding.weight.device, dtype=torch.long)
-        return offline_probe(draft.model, tokens, anchor, candidates, width)
+        return offline_probe(draft.model, tokens, anchor, candidates, width,
+                             start_layer=draft.learner.capture_layer)
 
 
 class Qwen38OrthrusProposer:
@@ -90,7 +92,8 @@ class Qwen38OrthrusProposer:
         options = (vllm_config.additional_config or {}).get("qwen38_orthrus", {})
         allowed = {"mask_token_id", "online", "last_layers", "update_stride", "learning_rate",
                    "head_dir", "checkpoint_dir", "checkpoint_every", "all_draft_layers", "offline",
-                   "optimizer_device", "checkpoint_layers", "training_gdn_backend", "training_loss_backend"}
+                   "optimizer_device", "checkpoint_layers", "training_gdn_backend", "training_loss_backend",
+                   "offline_target_features"}
         if not isinstance(options, dict) or set(options) - allowed:
             raise ValueError("invalid qwen38_orthrus options")
         self.options = dict(options)
@@ -103,11 +106,15 @@ class Qwen38OrthrusProposer:
             raise ValueError("qwen38_gdn_prefill_backend must be native or cann")
         if native_backend == "cann" and vllm_config.model_config.dtype != torch.bfloat16:
             raise ValueError("CANN GDN prefill requires a BF16 target")
-        for name in ("online", "offline", "all_draft_layers", "checkpoint_layers"):
+        for name in ("online", "offline", "all_draft_layers", "checkpoint_layers", "offline_target_features"):
             if type(options.get(name, False)) is not bool:
                 raise ValueError(f"{name} must be a boolean")
         if options.get("online", False) and options.get("offline", False):
             raise ValueError("offline fitting and online serving use separate workers")
+        if options.get("offline_target_features", False) and (
+                not options.get("offline", False) or options.get("all_draft_layers", False)
+                or options.get("last_layers") not in (8, 16)):
+            raise ValueError("offline target features require an 8- or 16-layer draft suffix")
         if options.get("optimizer_device", "model") not in {"model", "cpu"}:
             raise ValueError("optimizer_device must be model or cpu")
         for name in ("last_layers", "update_stride", "checkpoint_every"):
@@ -169,7 +176,8 @@ class Qwen38OrthrusProposer:
                 self._load_head(Path(self.options["head_dir"]))
             offline = self.options.get("offline", False)
             if self.options.get("online", False) or offline:
-                all_layers = offline or self.options.get("all_draft_layers", False)
+                all_layers = ((offline and not self.options.get("offline_target_features", False))
+                              or self.options.get("all_draft_layers", False))
                 policy = SuffixConfig(last_layers=len(self.model.layers) if all_layers else self.options.get("last_layers", 1),
                                       stride=1 if offline else self.options.get("update_stride", 16),
                                       loss="forward_kl" if offline else "tv",
