@@ -1629,3 +1629,9 @@ CPU 上将已有 64 行 NumPy 贪心归并扩到 16／32 行，仍校验有效�
 | 8 | 68.30 → 66.18 | 130.07 → 130.82 |
 
 八并发两臂平均接受均为 4.713，目标预填预算和请求流相同。七并发回放和真实 head 的目标预填及普通步耗时分别多 0.35／0.75 秒，起草单轮仍缩短。原样发布候选限于已测的 1K K8 M64 档，待服务复验后发布。 [完整实机 A/B](validation/pypto-qwen38/tp2-round7-20261205/wide-draft-grouped-tp-serving-ab.json)
+
+部署候选 `554511e` 在 61 卡 3/4 原样复验通过。28 项 CPU 检查通过，五、七、八并发的三个 greedy 流逐 token 匹配各自的 AR，六并发混合采样的输出和随机数状态与旧版相同。候选已发布到并发部署分支。 [发布复验](validation/pypto-qwen38/tp2-round7-20261205/wide-draft-grouped-production-smoke.json)
+
+### 单请求接受 4.793 的直接测点
+
+61 卡 6/7、BF16 TP2、总上下文 1K、每请求预填上限 256、全局步预算 1024。原生 MTP3 `3e5d21c` 在相同的 24 条请求流上达到 51.511 tok/s。Orthrus 保持 K8，回放使用六候选，实际接受 1251 个 token、经历 261 个投机轮次。现行单请求预填在这一测点为 51.842 tok/s，领先 MTP3 0.64%。所有 greedy 输出逐 token 一致。尝试将原生宽预填也应用于单请求，同一进程得到 51.329 tok/s，真实 head 为 35.186 对现行路径 35.363 tok/s。保留现行预填调度。0.64% 是该卡对和这组请求上的单个测点。 [原始对照](validation/pypto-qwen38/tp2-round7-20261205/single-4793-native-prefill-ab.json)
