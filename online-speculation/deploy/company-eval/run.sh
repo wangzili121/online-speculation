@@ -42,7 +42,7 @@ usage() {
 Usage: run.sh {dspark|dspark-matrix|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
-replay-native FAILED_DIR   Replay only the failed native greedy warmup with diagnostics
+replay-native FAILED_DIR [--stage warmup|stream]   Replay one failed native greedy batch
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
 overnight    Compare AR, MTP3 and Orthrus K8/7 on the same TP2 pair
@@ -246,8 +246,12 @@ run() {
   fi
   local replay=
   if [[ "${1:-}" == --replay-native ]]; then
-    [[ "$#" == 2 ]] || { echo "Usage: bash run.sh replay-native FAILED_DIR" >&2; return 2; }
+    if [[ "$#" != 2 && ( "$#" != 4 || "$3" != --stage || ( "$4" != warmup && "$4" != stream ) ) ]]; then
+      echo "Usage: bash run.sh replay-native FAILED_DIR [--stage warmup|stream]" >&2
+      return 2
+    fi
     replay="$(cd "$2" && pwd)"
+    shift 2
     [[ -f "$replay/report.json" && -f "$replay/workload.json" ]] || {
       echo "FAILED_DIR must contain report.json and workload.json" >&2; return 2;
     }
@@ -325,7 +329,7 @@ run() {
       set -e
       source /opt/runtime-env.sh
       export PYTHONPATH="/opt/orthrus/native/qwen:/opt/orthrus/learner/src${PYTHONPATH:+:$PYTHONPATH}"
-      exec python /opt/orthrus/replay_native_failure.py')
+      exec python /opt/orthrus/replay_native_failure.py "$@"' replay-native "$@")
   else
     command=(docker run "${opt[@]}" "$image" --model /model --head /head --data /data --output /output
              ${extra[@]+"${extra[@]}"} "$@")

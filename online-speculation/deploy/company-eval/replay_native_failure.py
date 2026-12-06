@@ -1,4 +1,5 @@
-"""Replay a saved native greedy warmup, preserving the original error."""
+"""Replay a saved native greedy request, preserving the original error."""
+import argparse
 import asyncio
 import hashlib
 import json
@@ -12,7 +13,7 @@ from benchmark import atomic_json, common_config, digest, native_root
 INVALID_LOGITS = "Packed greedy producer reported invalid logits"
 
 
-def failing_wave(report, workload):
+def failing_wave(report, workload, stage=None):
     failure = report.get("failure", {})
     arm = failure.get("arm")
     request_id, separator, error = failure.get("error", "").partition(": HTTP 500: ")
@@ -21,11 +22,18 @@ def failing_wave(report, workload):
     if report["config"]["domain"] != "dspark" or report["config"]["temperature"] != 0:
         raise ValueError("Expected a greedy DeepSpec run")
     waves = workload["stream"]
-    longest = max(waves, key=lambda wave: sum(len(row["tokens"]) for row in wave))
-    for wave in (waves[0], longest):
-        if any(row["id"] == request_id for row in wave):
-            return arm, wave
-    raise ValueError("Failed request is outside the saved warmup waves")
+    longest_index = max(range(len(waves)), key=lambda i: sum(len(row["tokens"]) for row in waves[i]))
+    warmup_indices = {0, longest_index}
+    token_limit = report["config"]["max_tokens"]
+    for index, wave in enumerate(waves):
+        if not any(row["id"] == request_id for row in wave):
+            continue
+        if stage == "warmup" and index not in warmup_indices:
+            raise ValueError("Failed request is outside the saved warmup waves")
+        if stage is None:
+            stage = "warmup" if index in warmup_indices else "stream"
+        return arm, index + 1, wave, stage, min(32, token_limit) if stage == "warmup" else token_limit
+    raise ValueError("Failed request is absent from the saved stream")
 
 
 def logits_summary(runner, shard, rank, row, vocab):
@@ -71,14 +79,14 @@ def capture_failure(runner, packet, valid_rows, vocab, path):
     atomic_json(path, record)
 
 
-async def submit_wave(engine, app, wave, args):
+async def submit_wave(engine, app, wave, args, token_limit):
     import httpx
 
     app.state.engine = engine
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
         responses = await asyncio.gather(*(client.post("/v1/completions", json=dict(
             model=engine.config.served_model_name, prompt=row["tokens"],
-            max_tokens=min(32, args.max_tokens), temperature=args.temperature, top_k=args.top_k,
+            max_tokens=token_limit, temperature=args.temperature, top_k=args.top_k,
             seed=int.from_bytes(hashlib.sha256(f"{args.seed}:{row['id']}".encode()).digest()[:7], "big"),
         )) for row in wave))
     results = []
@@ -93,13 +101,19 @@ async def submit_wave(engine, app, wave, args):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", choices=("warmup", "stream"),
+                        help="Override stage detection if the failed wave is also used for warmup")
+    options = parser.parse_args()
+
     from serving import api, engine, runtime
     from serving.distributed import ServingConfig
 
     source = Path("/replay")
     output = Path("/output")
     report = json.loads((source / "report.json").read_text())
-    arm, wave = failing_wave(report, json.loads((source / "workload.json").read_text()))
+    workload = json.loads((source / "workload.json").read_text())
+    arm, index, wave, stage, token_limit = failing_wave(report, workload, options.stage)
     args = SimpleNamespace(**report["config"])
     args.model = Path("/model")
     native_pin = os.environ.get("ORTHRUS_EVAL_NATIVE_PIN")
@@ -131,14 +145,16 @@ def main():
                     print(f"Diagnostic capture failed: {capture_error!r}", flush=True)
             raise
 
-    print(f"Replaying {arm} on TP2: {', '.join(row['id'] for row in wave)}", flush=True)
+    request_ids = ", ".join(row["id"] for row in wave)
+    print(f"Replaying {arm} {stage} batch {index} on TP2, cap {token_limit}: {request_ids}", flush=True)
     with patch.object(runtime.TensorParallelRunner, "_merge_packed_decisions", staticmethod(inspect_decisions)):
         try:
             instance.start()
-            results = asyncio.run(submit_wave(instance, api.app, wave, args))
+            results = asyncio.run(submit_wave(instance, api.app, wave, args, token_limit))
         finally:
             instance.stop()
-    summary = dict(arm=arm, native_pin=native_pin, devices=devices,
+    summary = dict(arm=arm, native_pin=native_pin, devices=devices, stage=stage,
+                   batch_index=index, max_tokens=token_limit,
                    original_failure=report["failure"], results=results,
                    captured_logits=diagnostic.exists())
     atomic_json(output / "replay.json", summary)
