@@ -1,0 +1,67 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index 31d446e..7531eeb 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -102,12 +102,20 @@ class OrthrusRunner(TensorParallelRunner):
+                                    publish_read_ns=0, publish_pack_ns=0, publish_upload_ns=0,
+                                    busy_updates=0, feedback_skips=0)
+
++    @property
++    def verify_capacity(self):
++        pool = self.settings.max_num_seqs
++        if (pool >= DRAFT_WIDE_GROUP and self.settings.max_model_len == 1024
++                and self.settings.draft_width == 8 and self.settings.orthrus_online_layers == 0):
++            return DRAFT_WIDE_GROUP
++        return min(pool, ORTHRUS_VERIFY_GROUP)
++
+     @property
+     def state_specs(self):
+         resident = super().state_specs
+         # Seven rollback points per request fit in eight positions across four banks.
+         # Keep the existing two-request wide layout for one-request deployments.
+-        capacity = min(self.settings.max_num_seqs, ORTHRUS_VERIFY_GROUP)
++        capacity = self.verify_capacity
+         slots = 2 * max(2, capacity) if self.settings.orthrus_verify_rows == 8 else capacity
+         snapshots = [(shape[:1] + (slots,) + shape[2:], dtype) for shape, dtype in resident[4:]]
+         return [*resident[:4], *snapshots]
+@@ -189,7 +197,7 @@ class OrthrusRunner(TensorParallelRunner):
+         state = [meta(shape, dtype) for shape, dtype in self.state_specs[:4]]
+         control = meta((SLOTS,), torch.int32)
+         snapshots = [meta(shape, dtype) for shape, dtype in self.state_specs[4:]]
+-        verify_capacity = min(self.settings.max_num_seqs, ORTHRUS_VERIFY_GROUP)
++        verify_capacity = self.verify_capacity
+         local_snapshots = self.settings.max_num_seqs > ORTHRUS_VERIFY_GROUP
+         self.orthrus_restore = restore_prefix_host.compile(
+             control, control, *snapshots, *state[:2], verify_capacity,
+@@ -435,7 +443,10 @@ class OrthrusRunner(TensorParallelRunner):
+                 for index, tokens in zip(greedy, self._run_batch([slots[i] for i in greedy]), strict=True):
+                     outputs[index] = tokens
+             return outputs
+-        if len(slots) > ORTHRUS_VERIFY_GROUP:
++        verify_group = getattr(self, "verify_capacity", ORTHRUS_VERIFY_GROUP)
++        if not getattr(self, "_wide_verify_batch", True):
++            verify_group = min(verify_group, ORTHRUS_VERIFY_GROUP)
++        if len(slots) > verify_group:
+             # A wide draft shares weight reads across two verifier groups.
+             # Commit each verification group before reusing its rollback storage.
+             outputs = []
+@@ -449,8 +460,8 @@ class OrthrusRunner(TensorParallelRunner):
+                     counts = [candidate_count(self.settings, slot) for slot in group]
+                     if min(counts) > 0:
+                         proposals = self._propose(list(zip(group, counts, strict=True)))
+-                for offset in range(0, len(group), ORTHRUS_VERIFY_GROUP):
+-                    stop = offset + ORTHRUS_VERIFY_GROUP
++                for offset in range(0, len(group), verify_group):
++                    stop = offset + verify_group
+                     part = group[offset:stop]
+                     if proposals is None:
+                         outputs.extend(self._run_batch(part))
+@@ -468,7 +479,7 @@ class OrthrusRunner(TensorParallelRunner):
+         if not active:
+             return super()._run_batch(slots, publish_outputs)
+         draft_requests = [item for _, item in active]
+-        group_width = (ORTHRUS_VERIFY_GROUP if self.settings.max_model_len in WIDE_DRAFT_CONTEXTS
++        group_width = (verify_group if self.settings.max_model_len in WIDE_DRAFT_CONTEXTS
+                        else DRAFT_SCALAR_SLOTS)
+         if not getattr(self, "_group_four_draft", True):
+             group_width = 2
