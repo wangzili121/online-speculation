@@ -1,0 +1,95 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index ae1b955..1dbbb1a 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -2173 +2173 @@ def write_target_kv(k: pl.Tensor, v: pl.Tensor, counts: pl.Tensor, row_offsets:
+-def gqa_decode_pack(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, row_offsets: pl.Tensor, positions: pl.Tensor, slots: pl.Tensor, tables: pl.Tensor, kpool: pl.Tensor, vpool: pl.Tensor, qpacked: pl.Tensor, gpacked: pl.Tensor, ktail: pl.Tensor, vtail: pl.Tensor, layer: pl.Scalar[pl.INT32]):
++def gqa_decode_pack(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, row_offsets: pl.Tensor, positions: pl.Tensor, slots: pl.Tensor, tables: pl.Tensor, kpool: pl.Tensor, vpool: pl.Tensor, qpacked: pl.Tensor, gpacked: pl.Tensor, ktail: pl.Tensor, vtail: pl.Tensor, layer: pl.Scalar[pl.INT32], query_tokens: pl.constexpr):
+@@ -2175,0 +2176 @@ def gqa_decode_pack(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, row_offset
++    query_rows = query_tokens * 8
+@@ -2187 +2188 @@ def gqa_decode_pack(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, row_offset
+-            packed_row = pack_task * 32
++            packed_row = pack_task * query_rows
+@@ -2189,2 +2190,2 @@ def gqa_decode_pack(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, row_offset
+-                if count <= 4:
+-                    for token in pl.range(4):
++                if count <= query_tokens:
++                    for token in pl.range(query_tokens):
+@@ -2198,3 +2199,3 @@ def gqa_decode_pack(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, row_offset
+-                    padding = pl.tile.full([8, 256], dtype=pl.BF16, value=0.0)
+-                    pl.store(padding, [packed_row + 24, 0], qpacked)
+-                    pl.store(padding, [packed_row + 24, 0], gpacked)
++                    padding = pl.tile.full([query_tokens * 2, 256], dtype=pl.BF16, value=0.0)
++                    pl.store(padding, [packed_row + query_tokens * 6, 0], qpacked)
++                    pl.store(padding, [packed_row + query_tokens * 6, 0], gpacked)
+@@ -2330,0 +2332,5 @@ def gqa_paged_workers(q: pl.Tensor, gate: pl.Tensor, ktail: pl.Tensor, vtail: pl
++    decode_packed_rows = 32
++    decode_max_tokens = 4
++    if decode_rows == 64:
++        decode_packed_rows = 64
++        decode_max_tokens = 8
+@@ -2363 +2369 @@ def gqa_paged_workers(q: pl.Tensor, gate: pl.Tensor, ktail: pl.Tensor, vtail: pl
+-                if decode_count > 0 and decode_count <= 4:
++                if decode_count > 0 and decode_count <= decode_max_tokens:
+@@ -2369 +2375 @@ def gqa_paged_workers(q: pl.Tensor, gate: pl.Tensor, ktail: pl.Tensor, vtail: pl
+-                    decode_query = pl.load(qpacked, [task * 32, 0], [decode_rows, 256], target_memory=pl.MemorySpace.Mat)
++                    decode_query = pl.load(qpacked, [task * decode_packed_rows, 0], [decode_rows, 256], target_memory=pl.MemorySpace.Mat)
+@@ -2409,0 +2416,9 @@ def gqa_paged_workers(q: pl.Tensor, gate: pl.Tensor, ktail: pl.Tensor, vtail: pl
++                        if decode_rows == 64:
++                            token4 = pl.tile.select(pl.tile.cmps(decode_row_ids, 24.0, cmp_type=5), decode_one, 0.0)
++                            token5 = pl.tile.select(pl.tile.cmps(decode_row_ids, 30.0, cmp_type=5), decode_one, 0.0)
++                            token6 = pl.tile.select(pl.tile.cmps(decode_row_ids, 36.0, cmp_type=5), decode_one, 0.0)
++                            token7 = pl.tile.select(pl.tile.cmps(decode_row_ids, 42.0, cmp_type=5), decode_one, 0.0)
++                            offset4 = pl.tile.add(decode_token_offset, token4)
++                            offset5 = pl.tile.add(offset4, token5)
++                            offset6 = pl.tile.add(offset5, token6)
++                            decode_token_offset = pl.tile.add(offset6, token7)
+@@ -2454 +2469 @@ def gqa_paged_workers(q: pl.Tensor, gate: pl.Tensor, ktail: pl.Tensor, vtail: pl
+-                        decode_gate = pl.tile.cast(pl.load(gpacked, [task * 32 + decode_lane_row, 0], [decode_lane_rows, 256], target_memory=pl.MemorySpace.Vec), pl.FP32)
++                        decode_gate = pl.tile.cast(pl.load(gpacked, [task * decode_packed_rows + decode_lane_row, 0], [decode_lane_rows, 256], target_memory=pl.MemorySpace.Vec), pl.FP32)
+@@ -3502 +3517 @@ def paged_attention(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, row_offset
+-    gqa_decode_pack(q, gate, counts, row_offsets, positions, slots, tables, kpool, vpool, qpacked, gpacked, ktail, vtail, layer)
++    gqa_decode_pack(q, gate, counts, row_offsets, positions, slots, tables, kpool, vpool, qpacked, gpacked, ktail, vtail, layer, 4)
+@@ -3789 +3804 @@ def verify_attention_groups(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, of
+-                    tables, kpool, vpool, qpacked, gpacked, ktail, vtail, layer)
++                    tables, kpool, vpool, qpacked, gpacked, ktail, vtail, layer, 4)
+@@ -3796,0 +3812,19 @@ def verify_attention_groups(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, of
++@pl.jit.inline(auto_scope=False)
++def verify_attention_eight_queries(q: pl.Tensor, gate: pl.Tensor, counts: pl.Tensor, offsets: pl.Tensor,
++                                   positions: pl.Tensor, slots: pl.Tensor, tables: pl.Tensor,
++                                   kpool: pl.Tensor, vpool: pl.Tensor, out: pl.Tensor,
++                                   layer: pl.Scalar[pl.INT32], minimum_position: pl.Scalar[pl.INT32]):
++    batch = pl.tensor.dim(counts, 0)
++    qpacked = pl.create_tensor([batch * 128, 256], dtype=pl.BF16)
++    gpacked = pl.create_tensor([batch * 128, 256], dtype=pl.BF16)
++    ktail = pl.create_tensor([batch * 256, 256], dtype=pl.BF16)
++    vtail = pl.create_tensor([batch * 256, 256], dtype=pl.BF16)
++    gqa_decode_pack(q, gate, counts, offsets, positions, slots, tables,
++                    kpool, vpool, qpacked, gpacked, ktail, vtail, layer, 8)
++    out = gqa_paged_workers(q, gate, ktail, vtail, counts, offsets, positions, slots,
++                            tables, kpool, vpool, out, layer, minimum_position, qpacked, gpacked,
++                            False, True, 64, 32, False, 64, 32, striped_prefill=False)
++    zero_tail(out, counts, offsets)
++    return out
++
++
+@@ -3800 +3834,2 @@ def full_attention_scratch(x: pl.Tensor, qkv_w: pl.Tensor, qgamma: pl.Tensor, kg
+-                           direct_tp: pl.Scalar[pl.INT32], wide_snapshot: pl.Scalar[pl.INT32]):
++                           direct_tp: pl.Scalar[pl.INT32], wide_snapshot: pl.Scalar[pl.INT32],
++                           pipeline_verification: pl.Scalar[pl.INT32]):
+@@ -3825 +3860,4 @@ def full_attention_scratch(x: pl.Tensor, qkv_w: pl.Tensor, qgamma: pl.Tensor, kg
+-    if wide_snapshot == 2:
++    if wide_snapshot == 2 and pipeline_verification == 1:
++        verify_attention_eight_queries(fa_q_ws, fa_gate_ws, counts, row_offsets, positions, slots, tables,
++                                       kpool, vpool, fa_attended_ws, layer, minimum_position)
++    elif wide_snapshot == 2:
+@@ -6125 +6163 @@ def model_fwd_body(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[24
+-                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, verify_mode, attention_output, use_large_mixed, direct_attention)
++                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, verify_mode, attention_output, use_large_mixed, direct_attention, 0, 0)
+@@ -6683 +6721,2 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+-        paired_target = pl.cast(qkv_mode == 13, pl.INT32)
++        pipeline_verification = pl.cast(qkv_mode == 16, pl.INT32)
++        paired_target = pl.cast(qkv_mode == 13, pl.INT32) + pipeline_verification
+@@ -7027 +7066 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+-                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, forward_mode, attention_output, use_large_mixed, direct_attention, snapshot_mode)
++                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, forward_mode, attention_output, use_large_mixed, direct_attention, snapshot_mode, pipeline_verification)
