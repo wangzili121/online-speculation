@@ -1929,3 +1929,7 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 黄区评测入口 `a7c323f0` 使用共同的 GDN 短块修复。性能矩阵使用带同一修复的原生主仓 `adeaeb1` 和紧凑 verifier 候选 `e6ce476`。在 61 的 0/1 卡，32 个槽、1024 全局预算、单请求 prefill 32，纯 AR 已完成 1、2、3、4、8 和 32 活跃请求。32 路还连续补入八条请求。原始未修复版的输出和吞吐独立保留。 [纯 AR 摘要](validation/pypto-qwen38/tp2-gdn-refill-20261207/repaired-native-ar-summary.json)
 
 短 prefill 候选把独立请求的归一化与递推合批，沿用单请求内逐 token 的计算顺序。61 卡 4 上用真实 TP2 单 rank 形状、打乱的物理槽、非零初始状态和 NaN 填充对照，1、2、4、8、16、32 路的有效 BF16 输出和 FP32 状态均逐位一致。8 路单层中位耗时由 3.036 降到 2.762 ms，32 路由 6.333 变为 6.446 ms，其余档没有一致收益。部署保留当前短块递推。 [测点](validation/pypto-qwen38/tp2-gdn-refill-20261207/grouped-short-prefill.json) · [独立探针](validation/pypto-qwen38/tp2-gdn-refill-20261207/grouped-short-prefill-check.py) · [候选差异](validation/pypto-qwen38/tp2-gdn-refill-20261207/grouped-short-prefill.patch)
+
+修复版原生 MTP3 在同卡、同输入、同配置下完成 1、2、3、4、8、32 路，与 AR 逐 token 一致。各档为 48.54、76.57、92.57、112.61、143.81、340.78 tok/s。 [同卡基线与阶段时间](validation/pypto-qwen38/tp2-gdn-refill-20261207/ar-mtp3-summary.json)
+
+在 61 卡 6/7，用同一个 32 槽服务进程比较按实际小批次选择 M16/M32 融合 greedy 输出。1、2、4、8 并发的 greedy 输出均等于普通目标解码，混合温度 1 的输出和随机数状态逐位一致。单、双并发的端到端中位变化都小于 0.2%。四并发设备验证累计由 1.122–1.124 秒降到 1.104–1.105 秒，但该臂接受数也略低，端到端中位吞吐由 108.68 变为 106.37 tok/s。八并发只命中一次小批次融合，仍保留现有路径。 [同进程 A/B](validation/pypto-qwen38/tp2-gdn-refill-20261207/live-greedy-epilogue-ab.json) · [探针](validation/pypto-qwen38/tp2-gdn-refill-20261207/live-greedy-epilogue-ab.py) · [候选差异](validation/pypto-qwen38/tp2-gdn-refill-20261207/live-greedy-epilogue.patch)

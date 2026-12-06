@@ -1,0 +1,242 @@
+{
+  "complete": false,
+  "identity": {
+    "ar": {
+      "host": "liteserver-cf0e-2.novalocal",
+      "cards": "0,1",
+      "tp": 2,
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+      "source": "adeaeb1cb0426bc2052815e843b177188a100ef8",
+      "max_live": 32,
+      "budget": 1024,
+      "per_request_prefill": 32,
+      "temperature": 0
+    },
+    "mtp3": {
+      "host": "liteserver-cf0e-2.novalocal",
+      "cards": "0,1",
+      "tp": 2,
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+      "source": "adeaeb1cb0426bc2052815e843b177188a100ef8",
+      "max_live": 32,
+      "budget": 1024,
+      "per_request_prefill": 32,
+      "temperature": 0
+    }
+  },
+  "concurrencies": {
+    "1": {
+      "ar": {
+        "baseline": {
+          "tok_s": 19.504949017038154,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 10733.23,
+            "prefill": 1951.0,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 48.54133287136951,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 42.37,
+            "mtp-fused": 2991.48,
+            "prefill": 2010.13,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "crossover": null
+    },
+    "2": {
+      "ar": {
+        "baseline": {
+          "tok_s": 35.204905378465256,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 5573.68,
+            "mixed": 180.6,
+            "prefill": 1250.01,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 76.57145101848616,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 55.02,
+            "mtp-fused": 1926.53,
+            "prefill": 1213.5,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "crossover": null
+    },
+    "3": {
+      "ar": {
+        "baseline": {
+          "tok_s": 47.317424672897324,
+          "requests": 6,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 5632.41,
+            "mixed": 220.98,
+            "prefill": 1817.68,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 92.5735760577043,
+          "requests": 6,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 53.7,
+            "mtp-fused": 2183.4,
+            "prefill": 1761.22,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "crossover": null
+    },
+    "4": {
+      "ar": {
+        "baseline": {
+          "tok_s": 59.33458062239496,
+          "requests": 8,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 5651.65,
+            "mixed": 550.8,
+            "prefill": 1869.3,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 112.60487414816309,
+          "requests": 8,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 80.49,
+            "mtp-fused": 2223.43,
+            "prefill": 2012.47,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "crossover": null
+    },
+    "8": {
+      "ar": {
+        "baseline": {
+          "tok_s": 91.25141082300269,
+          "requests": 16,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 5797.02,
+            "mixed": 2415.7,
+            "prefill": 2509.37,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 143.81157778540947,
+          "requests": 16,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 257.03,
+            "mtp-fused": 4575.07,
+            "prefill": 1955.51,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "crossover": null
+    },
+    "32": {
+      "ar": {
+        "baseline": {
+          "tok_s": 203.13594873317388,
+          "requests": 40,
+          "output_limit": 128,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 13604.8,
+            "mixed": 4374.57,
+            "prefill": 5694.18,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 340.781677748178,
+          "requests": 40,
+          "output_limit": 128,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 250.12,
+            "mtp-fused": 8995.32,
+            "prefill": 5079.13,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "crossover": null
+    }
+  }
+}

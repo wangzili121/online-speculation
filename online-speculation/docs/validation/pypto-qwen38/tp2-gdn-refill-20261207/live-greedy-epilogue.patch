@@ -1,0 +1,37 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 893a425..321ddf0 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -714,14 +714,16 @@ class TensorParallelRunner:
+         host, output = self._scratch(kind, batch, rows)
+         mixed_fused = kind == 'target' and fused and any(slot.phase == 'prefill' for slot in slots)
+         fused_mode = 2 if mixed_fused else (1 if fused else 0)
+-        inline_restore = (
++        greedy_verify = (
+             kind == 'target' and snapshot_mode in (1, 2) and not fused
+             and self.settings.speculative_method == 'orthrus'
+             and self.settings.orthrus_online_layers == 0 and self.settings.draft_width == 8
+-            and self.settings.max_num_seqs <= ORTHRUS_VERIFY_GROUP
+-            and getattr(self, '_inline_verify_restore', True)
+             and all(slot.phase == 'decode' and slot.request.sampling.temperature == 0 for slot in slots)
+         )
++        inline_restore = (
++            greedy_verify and self.settings.max_num_seqs <= ORTHRUS_VERIFY_GROUP
++            and getattr(self, '_inline_verify_restore', True)
++        )
+         if inline_restore:
+             fused_mode = 3
+         # Only the inline decode body and standalone drafter read lookahead RoPE.
+@@ -832,7 +834,11 @@ class TensorParallelRunner:
+                 if stable_wide_prefill:
+                     qkv_mode = 9
+             fuse_target_top1 = 0
+-            if inline_restore and getattr(self, "_orthrus_fuse_target_top1", True):
++            live_fused_top1 = (
++                greedy_verify and self.settings.max_num_seqs > ORTHRUS_VERIFY_GROUP
++                and getattr(self, "_orthrus_live_fused_top1", True)
++            )
++            if (inline_restore or live_fused_top1) and getattr(self, "_orthrus_fuse_target_top1", True):
+                 logit_extent = logit_stride * len(slots)
+                 if rows == ROWS and len(slots) <= 2:
+                     fuse_target_top1 = 1
