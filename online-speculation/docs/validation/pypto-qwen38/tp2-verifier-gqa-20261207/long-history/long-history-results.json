@@ -1,0 +1,554 @@
+[
+  {
+    "batch": 1,
+    "scenario": 0,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 1056.8764999999999,
+      "q8_pipeline": 1029.1170000000002
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 69.1095,
+      "q8_pipeline": 45.019999999999996
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        71.98,
+        68.96,
+        69.259,
+        70.58,
+        68.78,
+        68.92,
+        68.02,
+        68.82,
+        69.74,
+        69.88
+      ],
+      "q8_pipeline": [
+        48.6,
+        45.68,
+        44.72,
+        44.8,
+        44.28,
+        45.24,
+        45.24,
+        44.6,
+        45.44,
+        44.199
+      ]
+    }
+  },
+  {
+    "batch": 1,
+    "scenario": 1,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 1142.8870000000002,
+      "q8_pipeline": 1072.4315
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 176.38,
+      "q8_pipeline": 96.13
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        177.18,
+        177.899,
+        175.0,
+        176.62,
+        176.14,
+        175.64,
+        175.38,
+        175.38,
+        178.5,
+        179.08
+      ],
+      "q8_pipeline": [
+        95.699,
+        96.76,
+        95.26,
+        95.48,
+        96.46,
+        96.42,
+        96.539,
+        96.48,
+        95.619,
+        95.84
+      ]
+    }
+  },
+  {
+    "batch": 1,
+    "scenario": 2,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 1579.268,
+      "q8_pipeline": 1272.587
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 606.8889999999999,
+      "q8_pipeline": 300.56
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        607.8,
+        604.64,
+        606.24,
+        617.68,
+        607.9,
+        606.699,
+        607.079,
+        604.74,
+        619.16,
+        604.34
+      ],
+      "q8_pipeline": [
+        300.44,
+        300.5,
+        300.62,
+        300.98,
+        299.9,
+        301.12,
+        299.88,
+        302.1,
+        301.46,
+        300.099
+      ]
+    }
+  },
+  {
+    "batch": 1,
+    "scenario": 3,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 1584.363,
+      "q8_pipeline": 1285.042
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 606.54,
+      "q8_pipeline": 301.55949999999996
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        605.5,
+        604.44,
+        619.02,
+        609.08,
+        605.04,
+        607.58,
+        608.0,
+        609.0,
+        604.599,
+        604.56
+      ],
+      "q8_pipeline": [
+        300.5,
+        300.88,
+        302.06,
+        301.539,
+        301.38,
+        301.64,
+        301.58,
+        300.98,
+        301.96,
+        301.659
+      ]
+    }
+  },
+  {
+    "batch": 8,
+    "scenario": 0,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 1105.0720000000001,
+      "q8_pipeline": 1025.9615
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 132.74,
+      "q8_pipeline": 61.92
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        132.94,
+        132.64,
+        131.32,
+        131.94,
+        132.34,
+        133.68,
+        132.02,
+        134.92,
+        141.78,
+        132.84
+      ],
+      "q8_pipeline": [
+        61.72,
+        60.779,
+        60.68,
+        62.12,
+        62.22,
+        62.44,
+        63.559,
+        60.24,
+        63.3,
+        61.699
+      ]
+    }
+  },
+  {
+    "batch": 8,
+    "scenario": 1,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 1321.937,
+      "q8_pipeline": 1077.297
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 351.86,
+      "q8_pipeline": 115.42949999999999
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        352.219,
+        354.18,
+        352.28,
+        350.46,
+        352.16,
+        350.7,
+        353.14,
+        351.56,
+        348.56,
+        349.82
+      ],
+      "q8_pipeline": [
+        117.04,
+        115.78,
+        115.699,
+        115.08,
+        115.16,
+        114.9,
+        116.399,
+        114.4,
+        114.8,
+        115.78
+      ]
+    }
+  },
+  {
+    "batch": 8,
+    "scenario": 2,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 2233.739,
+      "q8_pipeline": 1315.3175
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 1263.38,
+      "q8_pipeline": 346.95
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        1257.28,
+        1268.76,
+        1262.939,
+        1264.94,
+        1266.08,
+        1246.659,
+        1246.78,
+        1263.66,
+        1263.36,
+        1263.4
+      ],
+      "q8_pipeline": [
+        347.96,
+        346.28,
+        348.76,
+        352.7,
+        344.82,
+        346.159,
+        347.62,
+        349.4,
+        346.159,
+        344.68
+      ]
+    }
+  },
+  {
+    "batch": 8,
+    "scenario": 3,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 2241.5385,
+      "q8_pipeline": 1334.8020000000001
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 1251.19,
+      "q8_pipeline": 349.63
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        1252.4,
+        1247.76,
+        1259.04,
+        1246.2,
+        1260.32,
+        1258.879,
+        1247.56,
+        1260.06,
+        1249.98,
+        1242.98
+      ],
+      "q8_pipeline": [
+        347.34,
+        350.0,
+        346.52,
+        352.56,
+        352.84,
+        349.5,
+        349.76,
+        357.64,
+        345.04,
+        348.88
+      ]
+    }
+  },
+  {
+    "batch": 32,
+    "scenario": 0,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 1370.712,
+      "q8_pipeline": 1137.507
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 385.59000000000003,
+      "q8_pipeline": 156.67000000000002
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        387.419,
+        386.28,
+        385.02,
+        405.719,
+        393.02,
+        374.04,
+        380.42,
+        385.26,
+        385.92,
+        383.099
+      ],
+      "q8_pipeline": [
+        157.88,
+        159.519,
+        152.84,
+        154.74,
+        157.62,
+        157.28,
+        156.06,
+        149.4,
+        153.019,
+        163.32
+      ]
+    }
+  },
+  {
+    "batch": 32,
+    "scenario": 1,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 2269.149,
+      "q8_pipeline": 1374.917
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 1281.23,
+      "q8_pipeline": 390.57
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        1291.86,
+        1274.06,
+        1281.54,
+        1265.7,
+        1280.92,
+        1290.72,
+        1264.94,
+        1267.48,
+        1287.82,
+        1283.28
+      ],
+      "q8_pipeline": [
+        391.56,
+        397.06,
+        388.88,
+        396.48,
+        391.62,
+        386.84,
+        385.2,
+        394.16,
+        389.58,
+        388.88
+      ]
+    }
+  },
+  {
+    "batch": 32,
+    "scenario": 2,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 5803.68,
+      "q8_pipeline": 2393.439
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 4806.29,
+      "q8_pipeline": 1403.6399999999999
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        4793.08,
+        4794.7,
+        4800.38,
+        4812.98,
+        4825.86,
+        4839.2,
+        4797.52,
+        4797.18,
+        4820.44,
+        4812.2
+      ],
+      "q8_pipeline": [
+        1388.439,
+        1404.92,
+        1406.08,
+        1414.44,
+        1407.379,
+        1401.92,
+        1401.96,
+        1402.36,
+        1409.06,
+        1395.44
+      ]
+    }
+  },
+  {
+    "batch": 32,
+    "scenario": 3,
+    "different_bits": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "nonfinite": {
+      "q4_page_local_mask": 0,
+      "q8_pipeline": 0
+    },
+    "wall_medians_us": {
+      "q4_page_local_mask": 4793.108,
+      "q8_pipeline": 2463.5339999999997
+    },
+    "device_medians_us": {
+      "q4_page_local_mask": 3737.51,
+      "q8_pipeline": 1405.38
+    },
+    "device_samples_us": {
+      "q4_page_local_mask": [
+        3707.82,
+        3778.9,
+        3750.58,
+        3738.34,
+        3714.14,
+        3773.78,
+        3717.54,
+        3736.68,
+        3722.02,
+        3738.54
+      ],
+      "q8_pipeline": [
+        1419.04,
+        1396.6,
+        1410.48,
+        1390.42,
+        1423.46,
+        1394.24,
+        1410.54,
+        1400.28,
+        1431.04,
+        1392.159
+      ]
+    }
+  }
+]
