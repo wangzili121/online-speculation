@@ -93,7 +93,7 @@ class Qwen38OrthrusProposer:
         allowed = {"mask_token_id", "online", "last_layers", "update_stride", "learning_rate",
                    "head_dir", "checkpoint_dir", "checkpoint_every", "all_draft_layers", "offline",
                    "optimizer_device", "checkpoint_layers", "training_gdn_backend", "training_loss_backend",
-                   "offline_target_features", "offline_position_decay"}
+                   "offline_target_features", "offline_position_decay", "offline_teacher_top1_weight"}
         if not isinstance(options, dict) or set(options) - allowed:
             raise ValueError("invalid qwen38_orthrus options")
         self.options = dict(options)
@@ -115,6 +115,12 @@ class Qwen38OrthrusProposer:
             decay = options["offline_position_decay"]
             if not options.get("offline", False) or type(decay) not in (int, float) or not 0 < decay <= 1:
                 raise ValueError("position decay requires offline fitting and a value in (0, 1]")
+        if "offline_teacher_top1_weight" in options:
+            weight = options["offline_teacher_top1_weight"]
+            if (not options.get("offline", False) or type(weight) not in (int, float)
+                    or not 0 <= weight <= 1
+                    or (weight and options.get("training_loss_backend", "gathered") != "gathered")):
+                raise ValueError("teacher top-1 weight requires offline fitting and gathered loss")
         if options.get("offline_target_features", False) and (
                 not options.get("offline", False) or options.get("all_draft_layers", False)
                 or options.get("last_layers") not in (8, 16)):
@@ -190,7 +196,8 @@ class Qwen38OrthrusProposer:
                                       checkpoint_layers=self.options.get("checkpoint_layers", False))
                 self.learner = NativeSuffixLearner(self.model, policy, self.tp,
                     vocab_parallel_loss=self.options.get("training_loss_backend", "gathered") == "vocab_parallel",
-                    position_decay=self.options.get("offline_position_decay", 1.0))
+                    position_decay=self.options.get("offline_position_decay", 1.0),
+                    teacher_top1_weight=self.options.get("offline_teacher_top1_weight", 0.0))
         mode = "offline" if self.options.get("offline", False) else "online" if self.learner is not None else "fixed"
         logger.info("Orthrus native target ready: TP=%d, K=%d, mode=%s, history=shared_target_snapshot",
                     self.tp.size, self.block_size, mode)
