@@ -2,6 +2,7 @@
 
 from collections import Counter
 
+from chunk_replay import run_chunk_replay
 from compare_inputs import PATTERNS, OUTPUT, VOCAB, first_difference, run
 from serving.orthrus.runner import OrthrusRunner
 
@@ -80,3 +81,6 @@ def compare(engine, prompts, references, report, save):
                   "first difference", first, "tok/s", round(row["tok_s"], 2), flush=True)
     finally:
         runner._execute, runner._run_batch, runner._propose = execute, speculative, propose
+
+    report["isolated_chunk_replay"] = run_chunk_replay(runner, prompts, canonical)
+    save()
