@@ -1,0 +1,47 @@
+{
+  "arm": "mtp",
+  "native_pin": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+  "devices": "0,1",
+  "stage": "stream",
+  "batch_index": 180,
+  "max_tokens": 256,
+  "from_start": true,
+  "speculative_counters": {
+    "proposed": 30803,
+    "accepted": 22888,
+    "rejected_rounds": 4066,
+    "draft_ns": 0,
+    "verify_ns": 486949259379,
+    "decode_rounds": 10329,
+    "decode_request_rounds": 10329,
+    "mixed_decode_steps": 0,
+    "decode_round_ns": 450775321762,
+    "decode_target_ns": 445950963833,
+    "decode_draft_ns": 0,
+    "decode_batch_1": 10329,
+    "draft_batch_1": 0,
+    "decode_batch_2": 0,
+    "draft_batch_2": 0,
+    "decode_batch_3": 0,
+    "draft_batch_3": 0,
+    "decode_batch_4": 0,
+    "draft_batch_4": 0
+  },
+  "orthqwen_pin": null,
+  "last_stage": "stream",
+  "last_batch_index": 151,
+  "original_failure": {
+    "arm": "ar",
+    "error_type": "RuntimeError",
+    "error": "deepspec:arena-hard-v2:117: HTTP 500: Packed greedy producer reported invalid logits"
+  },
+  "results": [
+    {
+      "id": "deepspec:mt-bench:16",
+      "prompt_tokens": 85,
+      "status": 500,
+      "error": "{\"detail\":\"Packed greedy producer reported invalid logits\"}"
+    }
+  ],
+  "captured_logits": true
+}

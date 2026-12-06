@@ -1913,3 +1913,13 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 ### M1024 投影与 TP 通信隔离
 
 候选 `73a73e4` 保留宽投影并新增使用常规 TP 归约的模式 11。61 卡 2/3 的 32 路基准在第一条控制流的 M1024 标准投影（模式 0）报设备错误 507018，候选模式还没有运行。这轮没有对照吞吐。此错误的失败形状和现象均与单请求续接块的 NaN 分开记录。 [失败前派发记录](validation/pypto-qwen38/tp2-round7-20261205/m1024-collective-standard-control-device-fault.json)
+
+### GDN 短尾状态交接修复
+
+原生 MTP3 在 61 卡 0/1 的第 151 批 MT-Bench 第 16 题也报告无效 logits。失败时处理续接的 21 个输入 token，两个 rank 进入 LM head 前的隐藏向量均为 NaN。短尾异常会影响共用此 prefill 代码的模式。 [MTP3 重放](validation/pypto-qwen38/tp2-round7-20261205/company-native-mtp3-prefill-nan-replay.json) · [实际设备输出](validation/pypto-qwen38/tp2-round7-20261205/company-native-mtp3-prefill-nan.json)
+
+两段串行递推在 61 卡 6/7 跑完同一短流，但 32 条请求中有三条的 greedy token 序列哈希与原版不同。只清零 C128 残差的无效行也无法消除故障，AR 在 AIME25 第 3 题复现，Orthrus 在 MBPP 第 116 题复现。这两种改动保留为定位对照。
+
+61 卡 4 的单算子对照直接复现了异常。两臂使用同样的模型源代码基线、CANN 和合成 GDN 前态。原版首次执行 17-token 块时，有效输出有 4,352 个非有限值，GDN 状态有 32,768 个非有限值，等于两个完整 head。替换短尾的跨核交接为明确的设备任务依赖后，五档长度的 40 次全部有限，原版同卡其余 32 次正常调用与候选逐位一致。此前卡 0 正常完成的 40 次也与候选逐位一致。
+
+候选保留 C128 的 FP32 矩阵乘与 BF16 舍入，只在单请求的不足 128 token 的算子调用中分开执行预测、残差、贡献和状态提交。128-token 完整块和更长的 fused scan 继续走原路径。原生分支候选为 `9b87ffb`，Orthrus 分支候选为 `1538410`。本记录提交时，真实 TP2 故障流仍在验收。 [同卡原版](validation/pypto-qwen38/tp2-round7-20261205/c128-ordered-tail-npu4-baseline.json) · [同卡候选](validation/pypto-qwen38/tp2-round7-20261205/c128-ordered-tail-npu4-candidate.json) · [改动](validation/pypto-qwen38/tp2-round7-20261205/c128-ordered-tail-patch.py)

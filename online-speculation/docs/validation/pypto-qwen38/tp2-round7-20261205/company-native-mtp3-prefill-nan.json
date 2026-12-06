@@ -1,0 +1,276 @@
+{
+  "output_key": [
+    "target",
+    1,
+    32
+  ],
+  "layout": {
+    "key": [
+      1,
+      32
+    ],
+    "output_key": [
+      "target",
+      1,
+      32
+    ],
+    "counts": [
+      21
+    ],
+    "requests": [
+      "3b4d5adebffc413082067786fc9c767b"
+    ],
+    "greedy_indices": [
+      0
+    ],
+    "greedy_rows": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "decision_epoch": 10817
+  },
+  "rows": [
+    {
+      "row": 0,
+      "ranks": [
+        {
+          "rank": 0,
+          "token": -1,
+          "score": 0.0,
+          "status": 2,
+          "logits": {
+            "size": 124160,
+            "finite": 0,
+            "nan": 124160,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          },
+          "hidden": {
+            "size": 5120,
+            "finite": 0,
+            "nan": 5120,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          }
+        },
+        {
+          "rank": 1,
+          "token": -1,
+          "score": 0.0,
+          "status": 2,
+          "logits": {
+            "size": 124160,
+            "finite": 0,
+            "nan": 124160,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          },
+          "hidden": {
+            "size": 5120,
+            "finite": 0,
+            "nan": 5120,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          }
+        }
+      ],
+      "hidden_row": 17
+    },
+    {
+      "row": 1,
+      "ranks": [
+        {
+          "rank": 0,
+          "token": -1,
+          "score": 0.0,
+          "status": 2,
+          "logits": {
+            "size": 124160,
+            "finite": 0,
+            "nan": 124160,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          },
+          "hidden": {
+            "size": 5120,
+            "finite": 0,
+            "nan": 5120,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          }
+        },
+        {
+          "rank": 1,
+          "token": -1,
+          "score": 0.0,
+          "status": 2,
+          "logits": {
+            "size": 124160,
+            "finite": 0,
+            "nan": 124160,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          },
+          "hidden": {
+            "size": 5120,
+            "finite": 0,
+            "nan": 5120,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          }
+        }
+      ],
+      "hidden_row": 18
+    },
+    {
+      "row": 2,
+      "ranks": [
+        {
+          "rank": 0,
+          "token": -1,
+          "score": 0.0,
+          "status": 2,
+          "logits": {
+            "size": 124160,
+            "finite": 0,
+            "nan": 124160,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          },
+          "hidden": {
+            "size": 5120,
+            "finite": 0,
+            "nan": 5120,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          }
+        },
+        {
+          "rank": 1,
+          "token": -1,
+          "score": 0.0,
+          "status": 2,
+          "logits": {
+            "size": 124160,
+            "finite": 0,
+            "nan": 124160,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          },
+          "hidden": {
+            "size": 5120,
+            "finite": 0,
+            "nan": 5120,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          }
+        }
+      ],
+      "hidden_row": 19
+    },
+    {
+      "row": 3,
+      "ranks": [
+        {
+          "rank": 0,
+          "token": -1,
+          "score": 0.0,
+          "status": 2,
+          "logits": {
+            "size": 124160,
+            "finite": 0,
+            "nan": 124160,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          },
+          "hidden": {
+            "size": 5120,
+            "finite": 0,
+            "nan": 5120,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          }
+        },
+        {
+          "rank": 1,
+          "token": -1,
+          "score": 0.0,
+          "status": 2,
+          "logits": {
+            "size": 124160,
+            "finite": 0,
+            "nan": 124160,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          },
+          "hidden": {
+            "size": 5120,
+            "finite": 0,
+            "nan": 5120,
+            "posinf": 0,
+            "neginf": 0,
+            "first_invalid": 0,
+            "max_finite": null
+          }
+        }
+      ],
+      "hidden_row": 20
+    }
+  ],
+  "last_completed_invocation": {
+    "id": 10969,
+    "kind": "target",
+    "bucket": 1,
+    "effective_batch": 1,
+    "allocated_rows": 32,
+    "actual_rows": 21,
+    "max_request_tokens": 21,
+    "row_layout": "packed-prefix-sum-global-tail",
+    "program_identity": "/jit/artifacts/00acde4ee271a1be271a4fe98cae6f6ab72217cfbd59947eb7c06e7c797bae88/0f4d63189e46c75337a47650190647697d529d496a9ba81534d2c1b270c3c9bb/f428e81a96807bb59dd54cbe963fb3e357a3707f5b44583f39e7912c1d034c61/ready",
+    "long_prefill_token_threshold": 64,
+    "prefill_chunk_mode": "capped",
+    "elapsed_ns": 66981233,
+    "slots": [
+      {
+        "request_id": "3b4d5adebffc413082067786fc9c767b",
+        "slot": 0,
+        "phase": "prefill",
+        "position": 64,
+        "tokens": 21,
+        "row_offset": 0
+      }
+    ]
+  }
+}
