@@ -1,0 +1,387 @@
+{
+  "source": "1ccbd4220c8155e042989be93ea5b819fa64070d",
+  "host": "liteserver-cf0e-2.novalocal",
+  "cards": "6,7",
+  "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "head_manifest": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+  "budget": 1024,
+  "per_request_prefill": 32,
+  "complete": true,
+  "samples": [
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 30.285059627000003,
+      "tok_s": 169.06025819527767,
+      "rng_hashes": null,
+      "ttft_p50_ms": 8486.961639500001,
+      "tpot_p50_ms": 108.55648449606298,
+      "tpot_p95_ms": 112.47951781102363,
+      "stats": {
+        "proposed": 9439,
+        "accepted": 3435,
+        "rejected_rounds": 1325,
+        "draft_ns": 8718834773,
+        "verify_ns": 20663597505,
+        "rounds": 1375,
+        "verify_calls": 98,
+        "restore_ns": 461856697
+      },
+      "pattern": "real",
+      "first_difference": null,
+      "accepted_per_round": 2.498181818181818
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 18.557786525,
+      "tok_s": 275.89497233964977,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5248.134443999999,
+      "tpot_p50_ms": 59.67335811023622,
+      "tpot_p95_ms": 65.64965332283465,
+      "stats": {
+        "proposed": 5742,
+        "accepted": 4143,
+        "rejected_rounds": 804,
+        "draft_ns": 4645921291,
+        "verify_ns": 13207161444,
+        "rounds": 839,
+        "verify_calls": 42,
+        "restore_ns": 382262225
+      },
+      "pattern": "near",
+      "first_difference": null,
+      "accepted_per_round": 4.938021454112038
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 15.92072287,
+      "tok_s": 321.59343779846847,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5183.2699995,
+      "tpot_p50_ms": 47.40448316141732,
+      "tpot_p95_ms": 54.42277336220472,
+      "stats": {
+        "proposed": 4636,
+        "accepted": 4316,
+        "rejected_rounds": 320,
+        "draft_ns": 3763925233,
+        "verify_ns": 11669193641,
+        "rounds": 680,
+        "verify_calls": 34,
+        "restore_ns": 205677514
+      },
+      "pattern": "high",
+      "first_difference": null,
+      "accepted_per_round": 6.347058823529411
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 15.297304617000002,
+      "tok_s": 334.6994864905879,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5401.2177475,
+      "tpot_p50_ms": 43.63434402755905,
+      "tpot_p95_ms": 51.07223172440945,
+      "stats": {
+        "proposed": 4357,
+        "accepted": 4357,
+        "rejected_rounds": 0,
+        "draft_ns": 3542359897,
+        "verify_ns": 11473189639,
+        "rounds": 640,
+        "verify_calls": 32,
+        "restore_ns": 15656067
+      },
+      "pattern": "all_candidates",
+      "first_difference": null,
+      "accepted_per_round": 6.8078125
+    }
+  ],
+  "cross_page": [
+    {
+      "width": 8,
+      "slots": [
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0
+      ],
+      "used_rows": [
+        256,
+        1024
+      ],
+      "accepted_positions": [
+        1,
+        8
+      ],
+      "state_exact": [
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        }
+      ],
+      "next_logits_exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "cross_page_cards": "4,5",
+  "baseline_mtp3": 343.101701484165
+}

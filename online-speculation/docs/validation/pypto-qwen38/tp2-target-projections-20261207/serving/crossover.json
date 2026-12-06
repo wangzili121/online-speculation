@@ -1,0 +1,35 @@
+{
+  "deployment": "1ccbd4220c8155e042989be93ea5b819fa64070d",
+  "reference": "adeaeb1cb0426bc2052815e843b177188a100ef8",
+  "cards": "6,7",
+  "AR_tok_s": 204.08254841330069,
+  "MTP3_tok_s": 343.101701484165,
+  "samples": [
+    {
+      "pattern": "real",
+      "acceptance": 2.498181818181818,
+      "tok_s": 169.06025819527767,
+      "gap_to_mtp3_percent": -50.72590504099257
+    },
+    {
+      "pattern": "near",
+      "acceptance": 4.938021454112038,
+      "tok_s": 275.89497233964977,
+      "gap_to_mtp3_percent": -19.58799063187304
+    },
+    {
+      "pattern": "high",
+      "acceptance": 6.347058823529411,
+      "tok_s": 321.59343779846847,
+      "gap_to_mtp3_percent": -6.268772084970031
+    },
+    {
+      "pattern": "all_candidates",
+      "acceptance": 6.8078125,
+      "tok_s": 334.6994864905879,
+      "gap_to_mtp3_percent": -2.448899249765124
+    }
+  ],
+  "first_measured_win": null,
+  "interpolated_brackets": []
+}

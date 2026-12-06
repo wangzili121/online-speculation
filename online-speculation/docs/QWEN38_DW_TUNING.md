@@ -1964,3 +1964,5 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 ### 成对 target 投影
 
 在同两张 A2、真实 27B worker 的 32 并发连续补请求回放中，平均接受数约 4.939，成对 FFN 与 Q/Z 投影使吞吐从 258.85 提到 282.12 tok/s。七次 M1024 普通 target 合计 4.775 → 3.960 秒，二十一次 M256 验证合计 4.232 → 3.582 秒。相同真实冻结 head 为 178.97 → 188.56 tok/s。六组 greedy 逐 token 匹配 AR，混合采样输出与 RNG 一致。另验了 GDN 延迟提交，状态精确，按 48 层与 32 槽估算每 rank 可减少 2.039 GiB recurrent snapshot。全接受时额外回放使总时间增加，保留为显存实验。[形状、数据与复现](validation/pypto-qwen38/tp2-target-projections-20261207/)
+
+正式部署分支更新为 `1ccbd42`。32 槽跨页验证的已提交 KV、卷积、FP32 GDN 状态和下一步 logits 全部逐位一致。同两张 A2 的原生 AR/MTP3 为 204.08/343.10 tok/s。部署版回放在平均接受 4.938、6.347、6.808 时分别为 275.89、321.59、334.70 tok/s，四组含真实 head 的输出均与原生 AR 逐 token 一致。最高测点仍低于 MTP3 约 2.4%，未形成可插值的超越区间。[原始运行和对齐检查](validation/pypto-qwen38/tp2-target-projections-20261207/serving/)
