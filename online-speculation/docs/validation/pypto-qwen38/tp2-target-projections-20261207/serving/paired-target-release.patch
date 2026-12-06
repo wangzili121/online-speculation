@@ -1,0 +1,57 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 15f4546..ae1b955 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -6680,7 +6680,8 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             active_rows = rows
+         native_prefill = pl.cast(qkv_mode == 9, pl.INT32)
+         forward_mode = verify_mode + (2 - verify_mode) * native_prefill
+-        projection_mode = qkv_mode * (1 - native_prefill)
++        paired_target = pl.cast(qkv_mode == 13, pl.INT32)
++        projection_mode = qkv_mode * (1 - native_prefill) * (1 - paired_target)
+         short_decode = 0
+         rowwise_tp = 0
+         if verify_mode == 1:
+@@ -6889,7 +6890,10 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                         else:
+                             linear_bf16_qz_decode_fixpipe(normalized, qw, zw, projected, z, 128)
+                     else:
+-                        if use_prefill_pair_qz == 1:
++                        if paired_target == 1:
++                            linear_projection_pair_m128(normalized, qw, projected, use_row_bands=True)
++                            linear_projection_pair_m128(normalized, zw, z, use_row_bands=True)
++                        elif use_prefill_pair_qz == 1:
+                             if rows % 256 == 0:
+                                 linear_projection_pair_m128(normalized, qw, projected, use_row_bands=False)
+                                 linear_projection_pair_m128(normalized, zw, z, use_row_bands=False)
+@@ -7150,6 +7154,12 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                                 ffn_gate_up_nz_m128(post_norm, gate_up_weight, ff_middle, 16, 64, 48, tail_only=False)
+                             with pl.scope():
+                                 mlp_down_decode_band(ff_middle, down_weight, mlp_part, 48, 0)
++                        elif paired_target == 1:
++                            # Share each NZ weight panel across both 128-row halves.
++                            with pl.scope():
++                                prefill_gate_up_pair_rows(post_norm, gate_up_weight, ff_middle)
++                            with pl.scope():
++                                linear_partial_down_pair_m128(ff_middle, down_weight, mlp_part)
+                         else:
+                             mlp_partial_scratch(post_norm, gate_up_weight, down_weight, mlp_part, ff_middle,
+                                                 full_decode_qz, grouped_decode_tp, use_prefill_pair_qz)
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 823ef87..8573962 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -841,6 +841,13 @@ class TensorParallelRunner:
+                                        or self.settings.max_num_seqs <= ORTHRUS_VERIFY_GROUP)
+                 if stable_wide_prefill:
+                     qkv_mode = 9
++            if (tuned_orthrus and qkv_mode == 0 and self.chunk_threshold == 32
++                    and getattr(self, "compact_verify_capacity", 0) == SLOTS
++                    and ((snapshot_mode == 2 and rows == 256)
++                         or (snapshot_mode == 0 and rows == 1024))):
++                # Paired projections reuse weights without selecting the native
++                # mixed attention or TP path on the full prefill shape.
++                qkv_mode = 13
+             fuse_target_top1 = 0
+             if inline_restore and getattr(self, "_orthrus_fuse_target_top1", True):
+                 logit_extent = logit_stride * len(slots)

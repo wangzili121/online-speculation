@@ -1,0 +1,40 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 15f4546..6e81bdc 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -6680,7 +6680,9 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             active_rows = rows
+         native_prefill = pl.cast(qkv_mode == 9, pl.INT32)
+         forward_mode = verify_mode + (2 - verify_mode) * native_prefill
+-        projection_mode = qkv_mode * (1 - native_prefill)
++        paired_ffn = pl.cast(qkv_mode >= 12, pl.INT32)
++        paired_qz = pl.cast(qkv_mode == 13, pl.INT32)
++        projection_mode = qkv_mode * (1 - native_prefill) * (1 - paired_ffn)
+         short_decode = 0
+         rowwise_tp = 0
+         if verify_mode == 1:
+@@ -6889,7 +6891,10 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                         else:
+                             linear_bf16_qz_decode_fixpipe(normalized, qw, zw, projected, z, 128)
+                     else:
+-                        if use_prefill_pair_qz == 1:
++                        if paired_qz == 1:
++                            linear_projection_pair_m128(normalized, qw, projected, use_row_bands=True)
++                            linear_projection_pair_m128(normalized, zw, z, use_row_bands=True)
++                        elif use_prefill_pair_qz == 1:
+                             if rows % 256 == 0:
+                                 linear_projection_pair_m128(normalized, qw, projected, use_row_bands=False)
+                                 linear_projection_pair_m128(normalized, zw, z, use_row_bands=False)
+@@ -7150,6 +7155,12 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                                 ffn_gate_up_nz_m128(post_norm, gate_up_weight, ff_middle, 16, 64, 48, tail_only=False)
+                             with pl.scope():
+                                 mlp_down_decode_band(ff_middle, down_weight, mlp_part, 48, 0)
++                        elif paired_ffn == 1:
++                            # Share each NZ weight panel across both 128-row halves.
++                            with pl.scope():
++                                prefill_gate_up_pair_rows(post_norm, gate_up_weight, ff_middle)
++                            with pl.scope():
++                                linear_partial_down_pair_m128(ff_middle, down_weight, mlp_part)
+                         else:
+                             mlp_partial_scratch(post_norm, gate_up_weight, down_weight, mlp_part, ff_middle,
+                                                 full_decode_qz, grouped_decode_tp, use_prefill_pair_qz)
