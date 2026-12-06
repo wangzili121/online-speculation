@@ -1,0 +1,119 @@
+{
+  "complete": true,
+  "card": "2",
+  "shard_rank": 1,
+  "vocab": 124160,
+  "hidden": 5120,
+  "rows": 64,
+  "packed_decisions": 128,
+  "cases": {
+    "32": {
+      "baseline": {
+        "logits_exact": true,
+        "exact": true,
+        "median_ms": 3.259647,
+        "raw_ms": [
+          3.3192779999999997,
+          3.2750369999999998,
+          3.279158,
+          3.245587,
+          3.2622169999999997,
+          3.260227,
+          3.273278,
+          3.236097,
+          3.247747,
+          3.2396469999999997,
+          3.259067,
+          3.2386169999999996
+        ]
+      }
+    },
+    "48": {
+      "baseline": {
+        "logits_exact": true,
+        "exact": true,
+        "median_ms": 3.433214,
+        "raw_ms": [
+          3.4630099999999997,
+          3.434199,
+          3.421109,
+          3.4452789999999998,
+          3.4557599999999997,
+          3.4647189999999997,
+          3.431999,
+          3.428879,
+          3.416668,
+          3.432229,
+          3.435809,
+          3.4252789999999997
+        ]
+      }
+    },
+    "56": {
+      "baseline": {
+        "logits_exact": true,
+        "exact": true,
+        "median_ms": 3.5288354999999996,
+        "raw_ms": [
+          3.56691,
+          3.53483,
+          3.52458,
+          3.5230699999999997,
+          3.5299609999999997,
+          3.52265,
+          3.53618,
+          3.545721,
+          3.50413,
+          3.53423,
+          3.5214999999999996,
+          3.52771
+        ]
+      }
+    },
+    "62": {
+      "baseline": {
+        "logits_exact": true,
+        "exact": true,
+        "median_ms": 3.6183059999999996,
+        "raw_ms": [
+          3.621581,
+          3.620802,
+          3.618311,
+          3.6070409999999997,
+          3.605451,
+          3.609301,
+          3.6029109999999998,
+          3.6183009999999998,
+          3.5976809999999997,
+          3.618311,
+          3.636002,
+          3.6275809999999997
+        ]
+      }
+    },
+    "64": {
+      "baseline": {
+        "logits_exact": true,
+        "exact": true,
+        "median_ms": 3.648461,
+        "raw_ms": [
+          3.654972,
+          3.6733719999999996,
+          3.671162,
+          3.671942,
+          3.651761,
+          3.6363119999999998,
+          3.641241,
+          3.637542,
+          3.6554119999999997,
+          3.6395009999999997,
+          3.6343919999999996,
+          3.645161
+        ]
+      }
+    }
+  },
+  "errors": {
+    "fused": "Vec buffer usage (198720 bytes) exceeds platform limit (188416 bytes). The first 65536 bytes of that space are reserved by system.reserve_buffer, so tiles are allocated above them \u2014 this is the cross-core pipe ring. Lower its depth with optimizations=[pl.cross_core_slot(slot_num=N)] on the enclosing pl.at(...), or shrink the tile that crosses the cube/vector boundary\nCheck failed: limit == 0 || used <= limit at /results/pypto-core/src/ir/transforms/allocate_memory_addr_pass.cpp:483"
+  }
+}

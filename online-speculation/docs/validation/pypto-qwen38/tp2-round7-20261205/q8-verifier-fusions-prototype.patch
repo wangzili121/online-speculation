@@ -1,0 +1,202 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 4b698a0..bc449a0 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -4460,6 +4460,7 @@ def delta_serial_prefix_gated(
+     layer: pl.Scalar[pl.INT32], snapshot_mode: pl.Scalar[pl.INT32], resume_counts: pl.Tensor,
+     z: pl.Tensor, norm: pl.Tensor, compress_third: pl.constexpr,
+     local_snapshots: pl.constexpr = False,
++    tile_rows: pl.constexpr = 4,
+ ):
+     batch = pl.tensor.dim(counts, 0)
+     bank_rows = pl.tensor.dim(snapshots, 1) * 48 * 3072
+@@ -4467,14 +4468,14 @@ def delta_serial_prefix_gated(
+     state_rows = pl.reshape(states, [32 * 48 * 3072, 128])
+     logical = batch * 24
+     physical = pl.min(logical, 64)
+-    if snapshot_mode > 0:
++    if tile_rows == 4 and snapshot_mode > 0:
+         physical = pl.min(logical, pl.system.available_aiv_count())
+     with pl.spmd(physical, name_hint="gdn_serial_prefix_with_gate"):
+         for task in pl.range(pl.tile.get_block_idx(), logical, pl.tile.get_block_num()):
+             sequence = task // 24
+             head = task % 24
+             count = pl.cast(pl.read(counts, [sequence]), pl.INDEX)
+-            if count > 0 and count <= 4:
++            if count > 0 and count <= tile_rows:
+                 slot = pl.cast(pl.read(slots, [sequence]), pl.INDEX)
+                 offset = pl.cast(pl.read(row_offsets, [sequence]), pl.INDEX)
+                 resume = pl.cast(0, pl.INT32)
+@@ -4485,14 +4486,14 @@ def delta_serial_prefix_gated(
+                 source = offset
+                 source_count = count
+                 token_base = pl.cast(0, pl.INDEX)
+-                q_chunk = pl.load(qn, [source, qk_col], [4, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
+-                k_chunk = pl.load(kn, [source, qk_col], [4, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
+-                v_chunk = pl.load(conv, [source, 2048 + head * 128], [4, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
++                q_chunk = pl.load(qn, [source, qk_col], [tile_rows, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
++                k_chunk = pl.load(kn, [source, qk_col], [tile_rows, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
++                v_chunk = pl.load(conv, [source, 2048 + head * 128], [tile_rows, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
+                 # The token loop only slices rows loaded above. Expose the
+                 # physical shape for tile views without initializing unused rows.
+-                q_tile = pl.tile.set_validshape(q_chunk, 4, 128)
+-                k_tile = pl.tile.set_validshape(k_chunk, 4, 128)
+-                v_tile = pl.tile.set_validshape(v_chunk, 4, 128)
++                q_tile = pl.tile.set_validshape(q_chunk, tile_rows, 128)
++                k_tile = pl.tile.set_validshape(k_chunk, tile_rows, 128)
++                v_tile = pl.tile.set_validshape(v_chunk, tile_rows, 128)
+                 base_state = (slot * 48 + layer) * 3072 + head * 128
+                 reduce_scratch = pl.create_tile([64, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
+                 head_output = pl.tile.full([16, 64], dtype=pl.BF16, value=0.0)
+@@ -4526,7 +4527,10 @@ def delta_serial_prefix_gated(
+                         rounded = pl.cast(result, pl.BF16, mode="rint")
+                         rounded_row = pl.tile.slice(rounded, [1, 64], [0, 0])
+                         completed = pl.tile.assemble(token_output, rounded_row, [token * 2 + value_half, 0])
+-                        if snapshot_mode > 0 and count <= 4 and token + 1 < count:
++                        if snapshot_mode == 2:
++                            if token + 1 < count:
++                                pl.store(updated, [token * (bank_rows // 2) + snapshot_offset, 0], snapshot_rows)
++                        elif snapshot_mode > 0 and count <= 4 and token + 1 < count:
+                             snapshot_row = token * bank_rows + snapshot_offset
+                             if compress_third:
+                                 if token == 2:
+@@ -5990,11 +5994,11 @@ def model_fwd_body(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[24
+                         if full_decode_qz == 1:
+                             delta_serial_prefix_gated(convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                                                 slot_ids, recurrent_states, recurrent_snapshots, gated,
+-                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=False)
++                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=False, tile_rows=4)
+                         else:
+                             delta_serial_prefix_gated(convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                                                 slot_ids, recurrent_states, recurrent_snapshots, gated,
+-                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=True)
++                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=True, tile_rows=4)
+                         if short_decode == 0:
+                             delta_zero_padding(gated, counts, row_offsets)
+                     else:
+@@ -6604,6 +6608,9 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+         native_prefill = pl.cast(qkv_mode == 9, pl.INT32)
+         forward_mode = verify_mode + (2 - verify_mode) * native_prefill
+         projection_mode = qkv_mode * (1 - native_prefill)
++        wide_gdn_gate = pl.cast(qkv_mode == 10, pl.INT32)
++        if wide_gdn_gate == 1:
++            projection_mode = 6
+         short_decode = 0
+         rowwise_tp = 0
+         if verify_mode == 1:
+@@ -6878,11 +6885,11 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                         if full_decode_qz == 1:
+                             delta_serial_prefix_gated(convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                                                 slot_ids, recurrent_states, recurrent_snapshots, gated,
+-                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=False, local_snapshots=local_snapshots)
++                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=False, local_snapshots=local_snapshots, tile_rows=4)
+                         else:
+                             delta_serial_prefix_gated(convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                                                 slot_ids, recurrent_states, recurrent_snapshots, gated,
+-                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=True, local_snapshots=local_snapshots)
++                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=True, local_snapshots=local_snapshots, tile_rows=4)
+                         if short_decode == 0:
+                             delta_zero_padding(gated, counts, row_offsets)
+                     elif qkv_mode == 4:
+@@ -6890,7 +6897,15 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                         delta_serial_prefix_gated(
+                             convolved, qn, kn, decay_values, beta_values, counts, row_offsets, slot_ids,
+                             recurrent_states, recurrent_snapshots, gated, linear, snapshot_mode,
+-                            accepted_counts, z, nw, compress_third=False, local_snapshots=local_snapshots,
++                            accepted_counts, z, nw, compress_third=False, local_snapshots=local_snapshots, tile_rows=4,
++                        )
++                        delta_zero_padding(gated, counts, row_offsets)
++                    elif wide_gdn_gate == 1:
++                        delta_serial_prefix_gated(
++                            convolved, qn, kn, decay_values, beta_values, counts, row_offsets, slot_ids,
++                            recurrent_states, recurrent_snapshots, gated, linear, snapshot_mode,
++                            accepted_counts, z, nw, compress_third=False,
++                            local_snapshots=local_snapshots, tile_rows=8,
+                         )
+                         delta_zero_padding(gated, counts, row_offsets)
+                     else:
+@@ -7109,7 +7124,12 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+         else:
+             rms_norm(hidden_out, final_gamma, hidden_out, 128)
+         zero_tail(hidden_out, counts, row_offsets)
+-        if fuse_target_top1 == 2:
++        if fuse_target_top1 == 3:
++            m64_hidden = pl.create_tensor([64, HIDDEN], dtype=pl.BF16)
++            compact_hidden(hidden_out, counts, row_offsets, m64_hidden, 8)
++            project_greedy_rows(m64_hidden, lm_head, logits_out, decision_valid, decision_out,
++                                rank, 64, clear_inactive_tail=True)
++        elif fuse_target_top1 == 2:
+             wide_hidden = pl.create_tensor([32, HIDDEN], dtype=pl.BF16)
+             compact_hidden(hidden_out, counts, row_offsets, wide_hidden, 8)
+             project_greedy_rows(wide_hidden, lm_head, logits_out, decision_valid, decision_out,
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+index 864e82d..4749df2 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+@@ -26,17 +26,32 @@ def project_greedy_rows(x: pl.Tensor, weight: pl.Tensor, output: pl.Tensor,
+                 acc = pl.matmul_acc(acc, lhs, rhs, b_trans=True, init_cond=k == 0)
+             logits = pl.cast(acc, pl.BF16, mode="rint")
+             output[:rows, column:column + 128] = logits
+-            x32 = pl.cast(logits, pl.FP32)
+-            ramp = pl.col_expand(pl.full([rows, 128], dtype=pl.INT32, value=0),
+-                                 pl.arange(0, [1, 128], dtype=pl.INT32))
+-            ok = pl.row_min(pl.cmp(pl.abs(x32), MAX_VALUE, cmp_type=3))
+-            s = pl.row_max(x32)
+-            target = pl.row_expand_add(pl.full([rows, 128], dtype=pl.FP32, value=0.), s)
+-            hit = pl.cast(pl.cmp(x32, target, cmp_type=0), pl.INT32)
+-            token = pl.row_min(pl.add(pl.mul(hit, pl.sub(ramp, MISSING)), MISSING))
+-            best[block:block + 1, :] = pl.reshape(s, [1, rows])
+-            ids[block:block + 1, :] = pl.reshape(token, [1, rows])
+-            flags[block:block + 1, :] = pl.reshape(ok, [1, rows])
++            if rows == 64:
++                for band in pl.unroll(2):
++                    first = band * 32
++                    wide_x32 = pl.cast(pl.slice(logits, [32, 128], [first, 0]), pl.FP32)
++                    wide_ramp = pl.col_expand(pl.full([32, 128], dtype=pl.INT32, value=0),
++                                         pl.arange(0, [1, 128], dtype=pl.INT32))
++                    wide_ok = pl.row_min(pl.cmp(pl.abs(wide_x32), MAX_VALUE, cmp_type=3))
++                    panel_score = pl.row_max(wide_x32)
++                    wide_ref = pl.row_expand_add(pl.full([32, 128], dtype=pl.FP32, value=0.), panel_score)
++                    wide_hit = pl.cast(pl.cmp(wide_x32, wide_ref, cmp_type=0), pl.INT32)
++                    panel_token = pl.row_min(pl.add(pl.mul(wide_hit, pl.sub(wide_ramp, MISSING)), MISSING))
++                    best[block:block + 1, first:first + 32] = pl.reshape(panel_score, [1, 32])
++                    ids[block:block + 1, first:first + 32] = pl.reshape(panel_token, [1, 32])
++                    flags[block:block + 1, first:first + 32] = pl.reshape(wide_ok, [1, 32])
++            else:
++                x32 = pl.cast(logits, pl.FP32)
++                ramp = pl.col_expand(pl.full([rows, 128], dtype=pl.INT32, value=0),
++                                     pl.arange(0, [1, 128], dtype=pl.INT32))
++                ok = pl.row_min(pl.cmp(pl.abs(x32), MAX_VALUE, cmp_type=3))
++                s = pl.row_max(x32)
++                target = pl.row_expand_add(pl.full([rows, 128], dtype=pl.FP32, value=0.), s)
++                hit = pl.cast(pl.cmp(x32, target, cmp_type=0), pl.INT32)
++                panel_winner = pl.row_min(pl.add(pl.mul(hit, pl.sub(ramp, MISSING)), MISSING))
++                best[block:block + 1, :] = pl.reshape(s, [1, rows])
++                ids[block:block + 1, :] = pl.reshape(panel_winner, [1, rows])
++                flags[block:block + 1, :] = pl.reshape(ok, [1, rows])
+     for pad in pl.spmd(54, name_hint="orth_vocab_candidates_pad"):
+         i = pad + VOCAB // 128
+         best[i:i + 1, :] = pl.full([1, rows], dtype=pl.FP32, value=MIN_SCORE)
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 71d206c..7539494 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -816,6 +816,8 @@ class TensorParallelRunner:
+             if tuned_orthrus and snapshot_mode == 2 and 2 * ROWS <= rows <= 4 * ROWS:
+                 # Reuse native grouped TP reductions and decode projections.
+                 qkv_mode = 6
++                if max(counts) == 8 and getattr(self, "_orthrus_q8_gdn_gate", False):
++                    qkv_mode = 10
+             elif (tuned_orthrus and snapshot_mode == 0 and rows >= 8 * ROWS
+                   and len(slots) > 1 and any(slot.phase == 'prefill' for slot in slots)):
+                 # Ordinary prefill shares the native wide row-band projections.
+@@ -828,6 +830,9 @@ class TensorParallelRunner:
+                 elif (rows == 2 * ROWS and logit_extent <= 2 * ROWS and snapshot_mode == 2
+                       and getattr(self, "_orthrus_m32_top1", True)):
+                     fuse_target_top1 = 2
++            if (tuned_orthrus and snapshot_mode == 2 and rows == 4 * ROWS and batch == 8
++                    and getattr(self, "_orthrus_m64_top1", False)):
++                fuse_target_top1 = 3
+             # The unused inputs still have the declared row shape.
+             lookahead_rope = rope_buffers[1:] if steps else [rope_buffers[0]] * 3
+             args += [fused_mode, *(tensor for pair in lookahead_rope for tensor in pair),

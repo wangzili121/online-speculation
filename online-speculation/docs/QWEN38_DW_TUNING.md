@@ -1817,3 +1817,23 @@ Orthrus 回放比 MTP3 慢 26.46%。其普通目标步骤 9.174 秒，其中混�
 在 6/7 卡补做固定历史对照，使用同一已知前缀独立构造相同缓存，比较一请求逐 token、32 请求逐 token、一请求八行验证、八请求八行验证。四种布局在该位置的全词表 logits 逐位一致，两个近似平分 token 都是 25.875。处理前三行并提交后，卷积和 FP32 GDN 状态也逐位一致。这组样本表明单独改变最后一次调用的 batch 或 query 宽度不足以造成此次分叉，后续复现需要按原请求流追踪到该位置前的状态形成过程。 [固定历史输出](validation/pypto-qwen38/tp2-round7-20261205/frozen-prefix-target-layouts.json) · [探针](validation/pypto-qwen38/tp2-round7-20261205/frozen-prefix-target-layouts.py)
 
 发布验收使用 61 空闲 0/1 卡，BF16 TP2、K8、1K、预填上限 32。9／16／24／32 路短回放、32 路真实 head 和 32 路 128-token 回放的全部 greedy 输出逐 token 匹配 3/4 卡保存的 AR 输出。30／31 号槽的跨页 KV、卷积、GDN 及下一步 logits 逐位通过。另用本卡对的普通目标步验证 36 条混合请求和上下文尾部，输出与固定种子 RNG 状态一致。这一轮仅用于正确性验收。部署提交 `8e343a0` 在此档的执行逻辑与实测的 `d22786f` 相同，另外保留其他配置原有的无候选尾批形状，并补充回归检查。32 项 CPU 检查通过。 [发布正确性原始记录](validation/pypto-qwen38/tp2-round7-20261205/continuous-32-draft-compaction-production-parity.json)
+
+### 32 路长输出的调度与验证台架
+
+在 61 卡 0/1 上复用同一进程，K8、TP2 BF16、1024 上下文、单请求预填上限 32、步预算 1024。32 条并发加八条补入，每条输出 128 token，受控回放逐 token 匹配同一 AR 输出。中间三项仅改变调度，目标图与 draft head 相同。
+
+| 调度 | tok/s | 平均接受 | TTFT P50 ms | TPOT P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 基线，首次 | 238.16 | 4.860 | 6298 | 82.8 |
+| 混合时优先预填，最多连续两步 | 235.81 | 4.753 | 6275 | 86.2 |
+| 临近结束时优先验证 | 237.37 | 4.802 | 6059 | 82.0 |
+| 将所有混合步改为仅预填 | 236.85 | 4.773 | 6110 | 84.7 |
+| 基线，结束时 | 239.52 | 4.854 | 6108 | 81.5 |
+
+首轮基线的 13 个混合步共用 3.660 秒，其中最重的两个混合步分别有 971 个预填位置和 1 个解码位置、776 个预填位置和 4 个解码位置。只预填的候选消除了混合调用，但普通目标调用合计只从 9.198 降到 8.955 秒，验证组从 106 增到 110 次，整流未提速。结果保留发布版调度。 [形状与计时](validation/pypto-qwen38/tp2-round7-20261205/long-flow-orthrus-phase-profile.json) · [采集脚本](validation/pypto-qwen38/tp2-round7-20261205/long-flow-phase-profile.py)
+
+独立验证器台架在 61 卡 2 上使用真实 27B 的 TP rank 1 BF16 词表权重，64 行投影、每 rank 124160 词。旧方案先投影并写出 logits，再读取选词。融合方案在 64 行 Cube 投影后，每次归约 32 行，仍保留完整 BF16 logits。直接归约 64 行会使用 198720 字节，超过 A2 的 188416 字节限制。分为两段后五档有效行数均编译通过，BF16 logits 和选词记录逐位一致，也覆盖零分并列、NaN 及 Inf。有效行数 64 时，12 个交错驻留测量的中位数为 3.718 ms（原始）、3.300 ms（只流水投影）、2.333 ms（融合）。 [计时与精度](validation/pypto-qwen38/tp2-round7-20261205/target-m64-vocab-three-way.json) · [编译边界](validation/pypto-qwen38/tp2-round7-20261205/target-m64-vocab-memory-limit.json)
+
+61 卡 5 的独立 GDN 台架使用实际 TP2 rank 的 48 层、24 个 value head 和显式八行滚动状态布局。GDN 递推完成时保留同样的 BF16 舍入，再在同一核执行 RMSNorm 和门控，继续保留 FP32 state 和各位置快照。8 路 × 8 行全部有效时，48 层整体从 11.717 降到 10.781 ms。其他有效布局从 6.877／9.917／8.072 降至 6.305／9.350／7.528 ms。四档有效输出、FP32 已提交状态和快照逐位一致。真实双卡整流候选与发布版分开。 [GDN 原始数据](validation/pypto-qwen38/tp2-round7-20261205/target-q8-gdn-gate.json) · [接入补丁](validation/pypto-qwen38/tp2-round7-20261205/q8-verifier-fusions-prototype.patch)
+
+同卡原生 MTP3 `3e5d21c` 的整流为 312.53 tok/s，所有输出逐 token 匹配 AR。纯预填的量级相近，Orthrus／MTP3 分别为 5.539／5.638 秒。MTP3 进行了 65 次纯解码融合调用和 20 次混合融合调用，合计 10.049 秒，其中均含验证，纯解码融合还含下一步起草。另有 0.340 秒的独立 MTP 起草。Orthrus 第一个基线有 106 次验证，合计 6.952 秒，独立起草 4.726 秒，混合普通目标步再用 3.660 秒。同一流的差距主要发生在共同的纯预填之后。 [同卡原生形状与时长](validation/pypto-qwen38/tp2-round7-20261205/long-flow-mtp3-phase-profile.json)
