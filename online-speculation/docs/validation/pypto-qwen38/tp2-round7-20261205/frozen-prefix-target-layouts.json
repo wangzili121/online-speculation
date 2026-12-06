@@ -1,0 +1,91 @@
+{
+  "complete": true,
+  "cards": "6,7",
+  "position": 336,
+  "top2_case_tokens": [
+    10583,
+    1324
+  ],
+  "comparisons": [
+    {
+      "requests": 1,
+      "queries_per_request": 1,
+      "top1": 1324,
+      "top2_case_logits": [
+        25.875,
+        25.875
+      ],
+      "state_before": [
+        "d65d6b5252b3bc9881b390e9bf192d659221a5933a36a474f17b9061f7553e39",
+        "7c3e972033acde9002819b7d7d646d40cbbd3bfc87a98f8fa71a286056a29e10"
+      ],
+      "state_after": [
+        "8cd764a6a6a7b60f3742a4c261a4c3db8b7720a516ec533eb3f04e3e0aa4b7f7",
+        "c173b8ba4b1dc6194d73eb0cb37371d37020e1ab775d5f91536e9c94a33f8183"
+      ],
+      "physical_slot": 0,
+      "max_logit_error": 0.0,
+      "exact_logits": true
+    },
+    {
+      "requests": 32,
+      "queries_per_request": 1,
+      "top1": 1324,
+      "top2_case_logits": [
+        25.875,
+        25.875
+      ],
+      "state_before": [
+        "d65d6b5252b3bc9881b390e9bf192d659221a5933a36a474f17b9061f7553e39",
+        "7c3e972033acde9002819b7d7d646d40cbbd3bfc87a98f8fa71a286056a29e10"
+      ],
+      "state_after": [
+        "8cd764a6a6a7b60f3742a4c261a4c3db8b7720a516ec533eb3f04e3e0aa4b7f7",
+        "c173b8ba4b1dc6194d73eb0cb37371d37020e1ab775d5f91536e9c94a33f8183"
+      ],
+      "physical_slot": 0,
+      "max_logit_error": 0.0,
+      "exact_logits": true
+    },
+    {
+      "requests": 1,
+      "queries_per_request": 8,
+      "top1": 1324,
+      "top2_case_logits": [
+        25.875,
+        25.875
+      ],
+      "state_before": [
+        "d65d6b5252b3bc9881b390e9bf192d659221a5933a36a474f17b9061f7553e39",
+        "7c3e972033acde9002819b7d7d646d40cbbd3bfc87a98f8fa71a286056a29e10"
+      ],
+      "state_after": [
+        "8cd764a6a6a7b60f3742a4c261a4c3db8b7720a516ec533eb3f04e3e0aa4b7f7",
+        "c173b8ba4b1dc6194d73eb0cb37371d37020e1ab775d5f91536e9c94a33f8183"
+      ],
+      "physical_slot": 0,
+      "max_logit_error": 0.0,
+      "exact_logits": true
+    },
+    {
+      "requests": 8,
+      "queries_per_request": 8,
+      "top1": 1324,
+      "top2_case_logits": [
+        25.875,
+        25.875
+      ],
+      "state_before": [
+        "d65d6b5252b3bc9881b390e9bf192d659221a5933a36a474f17b9061f7553e39",
+        "7c3e972033acde9002819b7d7d646d40cbbd3bfc87a98f8fa71a286056a29e10"
+      ],
+      "state_after": [
+        "8cd764a6a6a7b60f3742a4c261a4c3db8b7720a516ec533eb3f04e3e0aa4b7f7",
+        "c173b8ba4b1dc6194d73eb0cb37371d37020e1ab775d5f91536e9c94a33f8183"
+      ],
+      "physical_slot": 0,
+      "max_logit_error": 0.0,
+      "exact_logits": true
+    }
+  ]
+}
