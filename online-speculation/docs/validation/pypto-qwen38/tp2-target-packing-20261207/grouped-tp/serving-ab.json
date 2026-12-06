@@ -1,0 +1,218 @@
+{
+  "identity": {
+    "cards": "4,5",
+    "host": "liteserver-cf0e-2.novalocal",
+    "source": "4f1db4d965583bec6c68f67df7e9ccd853074ae6",
+    "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+    "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+    "head_manifest": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da"
+  },
+  "samples": [
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 29.183527766,
+      "tok_s": 175.44143535535852,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6220.688497,
+      "tpot_p50_ms": 117.51197376771654,
+      "tpot_p95_ms": 122.31886687401575,
+      "stats": {
+        "proposed": 9420,
+        "accepted": 3437,
+        "rejected_rounds": 1320,
+        "draft_ns": 8756267757,
+        "verify_ns": 19421194324,
+        "rounds": 1370,
+        "verify_calls": 96,
+        "restore_ns": 464798518
+      },
+      "arm": "control",
+      "pattern": "real",
+      "first_difference": null,
+      "accepted_per_round": 2.5087591240875913
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 29.226629837,
+      "tok_s": 175.1827025064053,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6657.7179215,
+      "tpot_p50_ms": 116.00196506692913,
+      "tpot_p95_ms": 119.74041702362206,
+      "stats": {
+        "proposed": 9517,
+        "accepted": 3470,
+        "rejected_rounds": 1332,
+        "draft_ns": 8510095335,
+        "verify_ns": 19147319081,
+        "rounds": 1383,
+        "verify_calls": 93,
+        "restore_ns": 467822011
+      },
+      "arm": "grouped",
+      "pattern": "real",
+      "first_difference": null,
+      "accepted_per_round": 2.5090383224873465
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 19.669644242,
+      "tok_s": 260.2995731395801,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6120.2515535,
+      "tpot_p50_ms": 64.93620346850395,
+      "tpot_p95_ms": 71.15406863779526,
+      "stats": {
+        "proposed": 5744,
+        "accepted": 4145,
+        "rejected_rounds": 804,
+        "draft_ns": 4627857664,
+        "verify_ns": 14264590645,
+        "rounds": 839,
+        "verify_calls": 42,
+        "restore_ns": 387721998
+      },
+      "arm": "grouped",
+      "pattern": "near",
+      "first_difference": null,
+      "accepted_per_round": 4.940405244338498
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 19.686810747000003,
+      "tok_s": 260.07259712090325,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6141.130171,
+      "tpot_p50_ms": 65.27583816929135,
+      "tpot_p95_ms": 71.08227388188976,
+      "stats": {
+        "proposed": 5741,
+        "accepted": 4142,
+        "rejected_rounds": 804,
+        "draft_ns": 4674980559,
+        "verify_ns": 14267053785,
+        "rounds": 839,
+        "verify_calls": 42,
+        "restore_ns": 384864678
+      },
+      "arm": "control",
+      "pattern": "near",
+      "first_difference": null,
+      "accepted_per_round": 4.9368295589988085
+    }
+  ],
+  "complete": true,
+  "exact_draft": [
+    {
+      "live": 20,
+      "contexts": [
+        127,
+        255,
+        383,
+        511,
+        639,
+        767,
+        895,
+        991,
+        127,
+        255,
+        383,
+        511,
+        639,
+        767,
+        895,
+        991,
+        127,
+        255,
+        383,
+        511
+      ],
+      "bitwise_equal": true,
+      "logit_shape": [
+        20,
+        7,
+        248320
+      ],
+      "samples_ms": {
+        "control": [
+          140.635432,
+          139.146336
+        ],
+        "grouped": [
+          135.837897,
+          135.528364
+        ]
+      },
+      "median_ms": {
+        "control": 139.890884,
+        "grouped": 135.6831305
+      }
+    },
+    {
+      "live": 32,
+      "contexts": [
+        127,
+        255,
+        383,
+        511,
+        639,
+        767,
+        895,
+        991,
+        127,
+        255,
+        383,
+        511,
+        639,
+        767,
+        895,
+        991,
+        127,
+        255,
+        383,
+        511,
+        639,
+        767,
+        895,
+        991,
+        127,
+        255,
+        383,
+        511,
+        639,
+        767,
+        895,
+        991
+      ],
+      "bitwise_equal": true,
+      "logit_shape": [
+        32,
+        7,
+        248320
+      ],
+      "samples_ms": {
+        "control": [
+          161.404749,
+          158.609797
+        ],
+        "grouped": [
+          158.954501,
+          156.828986
+        ]
+      },
+      "median_ms": {
+        "control": 160.007273,
+        "grouped": 157.8917435
+      }
+    }
+  ],
+  "mixed_tokens_and_rng_exact": true
+}

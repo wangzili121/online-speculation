@@ -1,0 +1,66 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+index 823a20d..186b903 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -12,7 +12,8 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                        batch_size=1, draft_convolution="parallel128",
+                        gdn_valid_rows=False, physical_block_rows=32, context=512,
+                        row_parallel_tp=True, capture_layer=None, skip_padding_reduce=False,
+-                       fuse_paired_attention=False, stream_ffn_weights=False, fuse_draft_top1=False):
++                       fuse_paired_attention=False, stream_ffn_weights=False, fuse_draft_top1=False,
++                       grouped_m256=True):
+     if context not in CONTEXTS:
+         raise ValueError(f"draft context must be one of {CONTEXTS}")
+     from .row_layout import row_geometry, make_pack, make_expand, make_capture
+@@ -32,9 +33,13 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                     and (batch_size < 4 or compact_four))
+     if fuse_paired_attention and physical_block_rows != 8:
+         raise ValueError("Fused attention preparation requires two packed eight-row blocks")
+-    use_grouped_tp = (row_parallel_tp and batch_size in (8, 16) and physical_block_rows == 8
++    draft_groups = 64 if batch_size == 32 and grouped_m256 else 32
++    grouped_batch = batch_size in (8, 16) or (batch_size == 32 and grouped_m256)
++    use_grouped_tp = (row_parallel_tp and grouped_batch and physical_block_rows == 8
+                       and context == 1024 and group_layers == 64)
+-    signal_columns = 512 if use_grouped_tp else (16 * rows_per_dispatch if use_row_sync else 1)
++    signal_columns = 16 * (draft_groups if use_grouped_tp else rows_per_dispatch)
++    if not use_grouped_tp and not use_row_sync:
++        signal_columns = 1
+     use_fused_post_norm = use_row_sync and rows_per_dispatch == 16 and batch_size == 1
+     if fuse_draft_top1 and (rows_per_dispatch != 16 or group_layers != 64):
+         raise ValueError("Fused draft vocabulary selection requires a single M16 program")
+@@ -132,7 +137,8 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+         # The frontend resolves callees before specializing this branch.
+         return out
+ 
+-    reduce_groups = make_grouped_reduce(window_rows) if use_grouped_tp else inactive_group_reduce
++    reduce_groups = (make_grouped_reduce(window_rows, groups=draft_groups)
++                     if use_grouped_tp else inactive_group_reduce)
+     skip_padding = gdn_valid_rows and skip_padding_reduce
+     reduce_rows = make_row_reduce(window_rows, physical_block_rows, skip_padding=skip_padding)
+     reduce_and_normalize = make_row_reduce(window_rows, physical_block_rows,
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_reduce.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_reduce.py
+index c210caf..8cad292 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_reduce.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_reduce.py
+@@ -66,11 +66,10 @@ def make_row_reduce(window_rows, physical_rows, *, skip_padding, normalize=False
+     return reduce_rows
+ 
+ 
+-def make_grouped_reduce(window_rows):
++def make_grouped_reduce(window_rows, *, groups=32):
+     import pypto.language as pl
+     import pypto.language.distributed as pld
+ 
+-    groups = 32
+     group_rows = window_rows // groups
+ 
+     @pl.jit.inline(auto_scope=False)
+@@ -98,7 +97,7 @@ def make_grouped_reduce(window_rows):
+                 result = pl.cast(pl.add(residual, pl.cast(summed, pl.FP32)), pl.BF16, mode="rint")
+                 pl.store(result, [first, 0], out)
+             else:
+-                # Keep the four-row transfer but consume one row at a time in UB.
++                # Keep the grouped transfer but consume one row at a time in UB.
+                 for offset in pl.range(group_rows):
+                     row = first + offset
+                     own = pl.tile.slice(local, [1, 5120], [offset, 0])
