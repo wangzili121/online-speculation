@@ -1,0 +1,150 @@
+{
+  "source": "57b4165ece33902fdbd12d56dbcaadf077e0e695",
+  "cards": "6,7",
+  "complete": true,
+  "cases": [
+    {
+      "concurrency": 5,
+      "requests": 10,
+      "peak_active": 5,
+      "reused_slots": 5,
+      "first_difference": null,
+      "greedy_exact": true
+    },
+    {
+      "concurrency": 7,
+      "requests": 12,
+      "peak_active": 7,
+      "reused_slots": 5,
+      "first_difference": null,
+      "greedy_exact": true
+    },
+    {
+      "concurrency": 9,
+      "requests": 14,
+      "peak_active": 9,
+      "reused_slots": 5,
+      "first_difference": null,
+      "greedy_exact": true
+    },
+    {
+      "concurrency": 16,
+      "requests": 21,
+      "peak_active": 16,
+      "reused_slots": 5,
+      "first_difference": null,
+      "greedy_exact": true
+    },
+    {
+      "concurrency": 17,
+      "requests": 22,
+      "peak_active": 17,
+      "reused_slots": 5,
+      "first_difference": null,
+      "greedy_exact": true
+    },
+    {
+      "concurrency": 20,
+      "requests": 25,
+      "peak_active": 20,
+      "reused_slots": 5,
+      "first_difference": null,
+      "greedy_exact": true
+    },
+    {
+      "concurrency": 24,
+      "requests": 29,
+      "peak_active": 24,
+      "reused_slots": 5,
+      "first_difference": null,
+      "greedy_exact": true
+    },
+    {
+      "concurrency": 31,
+      "requests": 36,
+      "peak_active": 31,
+      "reused_slots": 5,
+      "first_difference": null,
+      "greedy_exact": true
+    }
+  ],
+  "high_slot_rollback": [
+    {
+      "width": 8,
+      "slots": [
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24
+      ],
+      "accepted_positions": [
+        1,
+        7
+      ],
+      "state_exact": [
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        }
+      ],
+      "next_logits_exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ]
+}
