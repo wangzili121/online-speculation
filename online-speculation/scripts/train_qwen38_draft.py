@@ -48,6 +48,8 @@ def main():
     parser.add_argument("--sequence-length", type=int, default=256)
     parser.add_argument("--fit-width", type=int, help="logical draft width for fitting and validation")
     parser.add_argument("--shallow-layers", type=int, choices=(8, 16))
+    parser.add_argument("--mix-deep-feature", action="store_true",
+                        help="Mix the pre-normalization target output into the captured boundary")
     parser.add_argument("--position-decay", type=float, default=1.0,
                         help="geometric loss weight for later draft positions")
     parser.add_argument("--teacher-top1-weight", type=float, default=0.0,
@@ -71,6 +73,8 @@ def main():
     if not 0 <= args.teacher_top1_weight <= 1 or (args.teacher_top1_weight
             and args.training_loss_backend != "gathered"):
         parser.error("top-1 weight must be in [0, 1] and use the gathered loss backend")
+    if args.mix_deep_feature and not args.shallow_layers:
+        parser.error("deep feature mixing requires shallow fitting")
     if args.validation and (min(args.validation_count, args.validation_every, args.min_steps, args.patience) < 1
                             or not 1 <= args.probe_candidates < width
                             or args.min_steps > args.steps or args.validation_every > args.steps):
@@ -106,6 +110,7 @@ def main():
     settings = native_options(args) | speculative_options(args)
     settings["additional_config"]["qwen38_orthrus"]["offline"] = True
     settings["additional_config"]["qwen38_orthrus"]["offline_target_features"] = bool(args.shallow_layers)
+    settings["additional_config"]["qwen38_orthrus"]["offline_mix_deep_feature"] = args.mix_deep_feature
     settings["additional_config"]["qwen38_orthrus"]["offline_position_decay"] = args.position_decay
     settings["additional_config"]["qwen38_orthrus"]["offline_teacher_top1_weight"] = args.teacher_top1_weight
     if args.audit or args.timing:
@@ -169,6 +174,7 @@ def main():
               "eligible_records": len(dataset), "skipped_records": dataset.skipped,
               "seed": args.seed, "loss": "kl_top1" if args.teacher_top1_weight else "forward_kl",
               "teacher_top1_weight": args.teacher_top1_weight, "learning_rate": args.learning_rate,
+              "mix_deep_feature": args.mix_deep_feature,
               "position_decay": args.position_decay,
               "fit_width": width, "optimizer_device": args.optimizer_device,
               "checkpoint_layers": args.checkpoint_layers, "head": head, "records": records,

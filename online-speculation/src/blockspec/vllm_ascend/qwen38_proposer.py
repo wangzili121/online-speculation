@@ -57,7 +57,8 @@ class OrthrusWorkerExtension:
         with torch.inference_mode(False), torch.enable_grad():
             tokens = torch.tensor([token_ids], device=draft.model.embedding.weight.device, dtype=torch.long)
             feedback = offline_feedback(draft.model, tokens, anchor, width,
-                                        start_layer=draft.learner.capture_layer)
+                                        start_layer=draft.learner.capture_layer,
+                                        mix_deep_feature=draft.options.get("offline_mix_deep_feature", False))
             result = draft.learner.observe(feedback)
             draft.learner.clear_replay()
         return {"rank": draft.tp.rank, "layers": draft.learner.config.last_layers,
@@ -80,7 +81,8 @@ class OrthrusWorkerExtension:
             raise RuntimeError("offline validation requires an offline Orthrus worker")
         tokens = torch.tensor([token_ids], device=draft.model.embedding.weight.device, dtype=torch.long)
         return offline_probe(draft.model, tokens, anchor, candidates, width,
-                             start_layer=draft.learner.capture_layer)
+                             start_layer=draft.learner.capture_layer,
+                             mix_deep_feature=draft.options.get("offline_mix_deep_feature", False))
 
 
 class Qwen38OrthrusProposer:
@@ -93,7 +95,8 @@ class Qwen38OrthrusProposer:
         allowed = {"mask_token_id", "online", "last_layers", "update_stride", "learning_rate",
                    "head_dir", "checkpoint_dir", "checkpoint_every", "all_draft_layers", "offline",
                    "optimizer_device", "checkpoint_layers", "training_gdn_backend", "training_loss_backend",
-                   "offline_target_features", "offline_position_decay", "offline_teacher_top1_weight"}
+                   "offline_target_features", "offline_position_decay", "offline_teacher_top1_weight",
+                   "offline_mix_deep_feature"}
         if not isinstance(options, dict) or set(options) - allowed:
             raise ValueError("invalid qwen38_orthrus options")
         self.options = dict(options)
@@ -106,7 +109,8 @@ class Qwen38OrthrusProposer:
             raise ValueError("qwen38_gdn_prefill_backend must be native or cann")
         if native_backend == "cann" and vllm_config.model_config.dtype != torch.bfloat16:
             raise ValueError("CANN GDN prefill requires a BF16 target")
-        for name in ("online", "offline", "all_draft_layers", "checkpoint_layers", "offline_target_features"):
+        for name in ("online", "offline", "all_draft_layers", "checkpoint_layers", "offline_target_features",
+                     "offline_mix_deep_feature"):
             if type(options.get(name, False)) is not bool:
                 raise ValueError(f"{name} must be a boolean")
         if options.get("online", False) and options.get("offline", False):
@@ -125,6 +129,8 @@ class Qwen38OrthrusProposer:
                 not options.get("offline", False) or options.get("all_draft_layers", False)
                 or options.get("last_layers") not in (8, 16)):
             raise ValueError("offline target features require an 8- or 16-layer draft suffix")
+        if options.get("offline_mix_deep_feature", False) and not options.get("offline_target_features", False):
+            raise ValueError("deep feature mixing requires offline target feature capture")
         if options.get("optimizer_device", "model") not in {"model", "cpu"}:
             raise ValueError("optimizer_device must be model or cpu")
         for name in ("last_layers", "update_stride", "checkpoint_every"):

@@ -6,7 +6,7 @@ from ..feedback import Feedback
 
 
 @torch.no_grad()
-def offline_feedback(model, tokens, anchor, width=None, *, start_layer=0):
+def offline_feedback(model, tokens, anchor, width=None, *, start_layer=0, mix_deep_feature=False):
     """Teacher-forced AR supplies all K-1 targets, unlike reached-only online feedback."""
     width = model.config.block_size if width is None else width
     if (type(width) is not int or not 2 <= width <= model.config.block_size
@@ -21,6 +21,9 @@ def offline_feedback(model, tokens, anchor, width=None, *, start_layer=0):
         if start_layer:
             prefix = model(tokens[:, :anchor], logits_to_keep=1, capture_layer=start_layer)
             history, feature = prefix.cache, prefix.boundary.hidden[:, -1:]
+            if mix_deep_feature:
+                deep = prefix.hidden[:, -1:].float()
+                feature = (feature.float() * 0.875 + deep * 0.125).to(feature.dtype)
         else:
             history = model(tokens[:, :anchor], logits_to_keep=1).cache
     clean = tokens[:, anchor:anchor + width]
@@ -33,11 +36,12 @@ def offline_feedback(model, tokens, anchor, width=None, *, start_layer=0):
 
 
 @torch.no_grad()
-def offline_probe(model, tokens, anchor, candidates, width=None, *, start_layer=0):
+def offline_probe(model, tokens, anchor, candidates, width=None, *, start_layer=0, mix_deep_feature=False):
     """Measure teacher KL and actual greedy prefix acceptance at a fixed anchor."""
     from ..losses import divergence
 
-    item = offline_feedback(model, tokens, anchor, width, start_layer=start_layer)
+    item = offline_feedback(model, tokens, anchor, width, start_layer=start_layer,
+                            mix_deep_feature=mix_deep_feature)
     if not 1 <= candidates <= item.valid or (start_layer and candidates != item.valid):
         raise ValueError("probe candidates must fit the draft block")
     history = None if item.cache is None else item.cache[start_layer:]
