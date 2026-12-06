@@ -1,0 +1,33 @@
+{
+  "complete": true,
+  "cards": "6,7",
+  "positions": [
+    1017,
+    255,
+    511
+  ],
+  "order": [
+    "tail",
+    "greedy",
+    "sampled"
+  ],
+  "tp": 2,
+  "tokens": [
+    [
+      13
+    ],
+    [
+      271
+    ],
+    [
+      4252
+    ]
+  ],
+  "committed": [
+    1018,
+    256,
+    512
+  ],
+  "rng_exact": true,
+  "speculative_calls": 1
+}
