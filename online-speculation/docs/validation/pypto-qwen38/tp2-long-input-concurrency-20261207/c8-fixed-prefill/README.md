@@ -54,3 +54,11 @@
 接近 4.8 的首个控制组含约 3 秒的首次设备调用成本，97.25 → 121.00 tok/s 的差值不能用作优化收益。全接受回放的两组都已预热且实际接受数相同，收益约 0.29%，真实 head 路径没有稳定提升。保持原路径默认。
 
 [完整记录](aligned-projection-ab.json) · [对照逻辑](aligned_projection_ab.py)
+
+## 32 并发兼容性
+
+在 61 的 A2 6、7 卡上复验候选发布版 `cdb0c3f`。40 条请求，最多 32 个活跃槽，32-token prefill 分块，每条生成 128 token。真实 head 与回放都逐 token 匹配同卡原生 AR，吞吐分别为 174.96 tok/s（平均接受 2.515）和 292.29 tok/s（平均接受 4.938）。同卡 MTP3 为 343.10 tok/s。
+
+独立混合采样用例每条生成 32 token，使用固定种子和 Top-K。普通 target 和 Orthrus 的输出以及采样请求的最终 RNG 状态一致。四组均保留名义分块、达到 32 并发并复用 8 个请求槽。
+
+[宽批复验记录](wide-release-candidate.json) · [复验入口](wide_release_candidate.py)
