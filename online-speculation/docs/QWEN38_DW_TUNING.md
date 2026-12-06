@@ -1843,3 +1843,5 @@ Orthrus 回放比 MTP3 慢 26.46%。其普通目标步骤 9.174 秒，其中混�
 当前部署在一次验证中最多保存八个请求的快照。将同一布局扩到 32 请求时，仅 FP32 GDN 快照每 rank 就要预留 18.00 GiB。新台架保存每个请求的首个完整快照，后六步各记录 FP32 decay、key 和 delta。拒绝后从首个快照重放已接受的步，沿用原始 FP32 更新顺序。布局按验证组行号存储，恢复时按真实槽号散回。按 48 层换算的 GDN 预留为 2.883 GiB/rank，两个容量值均不含卷积或 KV。
 
 61 卡 2 实测四层、每请求八行，8／16／32 条活跃请求的有效 BF16 输出及恢复后的 FP32 状态逐位一致。物理槽按逆序分配，已提交长度覆盖 1 到 8。32 请求的参与计时阶段中位数分别为 4.046→4.380 ms（递推和写快照），以及 1.494→1.733 ms（恢复）。因此该候选主要解决一次验证覆盖更多请求时的显存问题。要判断大验证组是否整体更快，还需实测减少目标模型调用后节省的时间。 [实机数据](validation/pypto-qwen38/tp2-round7-20261205/target-wide-gdn-factor-storage.json) · [内核](validation/pypto-qwen38/tp2-round7-20261205/factor_kernel.py) · [台架](validation/pypto-qwen38/tp2-round7-20261205/target-wide-gdn-factor-bench.py)
+
+另测了把 decay 和 key 合并写出、恢复时整组读取的布局。三档仍逐位一致。32 请求的递推加恢复由同轮完整快照的约 5.856 ms 增到 6.535 ms，48 层预算升至 3.094 GiB/rank。相较分开存放三个因子的布局，容量增加且相对完整快照的额外耗时扩大。保留分开的紧凑记录作为后续接入候选。 [合并搬运对照](validation/pypto-qwen38/tp2-round7-20261205/target-wide-gdn-factor-packet.json)
