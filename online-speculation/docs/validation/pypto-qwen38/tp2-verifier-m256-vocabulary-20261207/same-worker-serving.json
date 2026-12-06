@@ -1,0 +1,412 @@
+{
+  "source": "a7007008505fc96dd54934154f0e75d909a64311",
+  "cards": "6,7",
+  "host": "liteserver-cf0e-2.novalocal",
+  "cpu_tests": 34,
+  "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "head_manifest": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "samples": [
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 17.666167672,
+      "tok_s": 289.81950670121546,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5080.6008325,
+      "tpot_p50_ms": 58.05055751574803,
+      "tpot_p95_ms": 64.51916215748031,
+      "stats": {
+        "proposed": 5745,
+        "accepted": 4146,
+        "rejected_rounds": 804,
+        "draft_ns": 4602276160,
+        "verify_ns": 12371954759,
+        "rounds": 839,
+        "verify_calls": 42,
+        "restore_ns": 380733917
+      },
+      "pattern": "near",
+      "fused": false,
+      "first_difference": null,
+      "verify_vocab_routes": {
+        "0": 21
+      },
+      "target_m256_ns": {
+        "0": 3417089536
+      },
+      "accepted_per_round": 4.941597139451728
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 17.425693057,
+      "tok_s": 293.81901673880725,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5136.2971435,
+      "tpot_p50_ms": 56.43355578346457,
+      "tpot_p95_ms": 63.38556267716535,
+      "stats": {
+        "proposed": 5755,
+        "accepted": 4153,
+        "rejected_rounds": 805,
+        "draft_ns": 4602208526,
+        "verify_ns": 12134123988,
+        "rounds": 840,
+        "verify_calls": 42,
+        "restore_ns": 381998039
+      },
+      "pattern": "near",
+      "fused": true,
+      "first_difference": null,
+      "verify_vocab_routes": {
+        "3": 21
+      },
+      "target_m256_ns": {
+        "3": 3229800470
+      },
+      "accepted_per_round": 4.944047619047619
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 26.187838838,
+      "tok_s": 195.51059679543303,
+      "rng_hashes": null,
+      "ttft_p50_ms": 4960.063016,
+      "tpot_p50_ms": 103.53062264566928,
+      "tpot_p95_ms": 106.9267155511811,
+      "stats": {
+        "proposed": 9439,
+        "accepted": 3439,
+        "rejected_rounds": 1324,
+        "draft_ns": 8616740739,
+        "verify_ns": 16684783380,
+        "rounds": 1376,
+        "verify_calls": 97,
+        "restore_ns": 452668737
+      },
+      "pattern": "real",
+      "fused": true,
+      "first_difference": null,
+      "verify_vocab_routes": {
+        "3": 31
+      },
+      "target_m256_ns": {
+        "3": 4763152402
+      },
+      "accepted_per_round": 2.4992732558139537
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 26.499417225000002,
+      "tok_s": 193.21179618884995,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5189.165137,
+      "tpot_p50_ms": 105.9606590511811,
+      "tpot_p95_ms": 109.58266240944882,
+      "stats": {
+        "proposed": 9442,
+        "accepted": 3437,
+        "rejected_rounds": 1325,
+        "draft_ns": 8614130523,
+        "verify_ns": 17011983628,
+        "rounds": 1376,
+        "verify_calls": 97,
+        "restore_ns": 453109354
+      },
+      "pattern": "real",
+      "fused": false,
+      "first_difference": null,
+      "verify_vocab_routes": {
+        "0": 31
+      },
+      "target_m256_ns": {
+        "0": 5042658665
+      },
+      "accepted_per_round": 2.4978197674418605
+    }
+  ],
+  "complete": true,
+  "cross_page": [
+    {
+      "width": 8,
+      "slots": [
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0
+      ],
+      "used_rows": [
+        256
+      ],
+      "accepted_positions": [
+        1,
+        8
+      ],
+      "state_exact": [
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        }
+      ],
+      "next_logits_exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "verifier_decisions_exact": true
+    }
+  ],
+  "mixed_tokens_and_rng_exact": true
+}
