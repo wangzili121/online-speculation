@@ -1,0 +1,597 @@
+{
+  "device": "159.138.5.111 NPU 7",
+  "dtype": "BF16 input/projections and FP32 decay/beta",
+  "source_model_py_sha256": "59cf50b01f6c2ab2e2f8a5a3c9946ea3a03c10dd0c887523d2b065ad430f0829",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "cases": [
+    {
+      "layer": 0,
+      "rank": 0,
+      "rows": 16,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 984.1815,
+        "fused": 975.587
+      },
+      "device_median_us": {
+        "reference": 20.53,
+        "fused": 11.530000000000001
+      },
+      "device_samples_us": {
+        "reference": [
+          20.259,
+          21.52,
+          20.86,
+          20.64,
+          20.42,
+          20.78,
+          19.84,
+          20.42,
+          19.7,
+          27.58
+        ],
+        "fused": [
+          11.58,
+          11.32,
+          12.1,
+          11.28,
+          11.879,
+          11.64,
+          11.48,
+          11.7,
+          11.14,
+          11.48
+        ]
+      }
+    },
+    {
+      "layer": 0,
+      "rank": 0,
+      "rows": 256,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 995.2719999999999,
+        "fused": 978.3720000000001
+      },
+      "device_median_us": {
+        "reference": 39.65,
+        "fused": 21.65
+      },
+      "device_samples_us": {
+        "reference": [
+          40.339,
+          39.42,
+          39.48,
+          39.72,
+          39.78,
+          39.58,
+          40.16,
+          39.4,
+          39.58,
+          39.78
+        ],
+        "fused": [
+          21.56,
+          21.82,
+          21.88,
+          20.86,
+          21.74,
+          22.14,
+          21.8,
+          21.28,
+          21.46,
+          21.44
+        ]
+      }
+    },
+    {
+      "layer": 0,
+      "rank": 1,
+      "rows": 16,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 987.9715,
+        "fused": 976.6469999999999
+      },
+      "device_median_us": {
+        "reference": 20.07,
+        "fused": 11.15
+      },
+      "device_samples_us": {
+        "reference": [
+          20.259,
+          19.599,
+          20.12,
+          19.84,
+          20.12,
+          19.34,
+          20.259,
+          20.36,
+          20.02,
+          19.86
+        ],
+        "fused": [
+          11.02,
+          11.14,
+          11.08,
+          11.78,
+          11.84,
+          11.16,
+          11.52,
+          11.04,
+          11.7,
+          11.06
+        ]
+      }
+    },
+    {
+      "layer": 0,
+      "rank": 1,
+      "rows": 256,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 1000.467,
+        "fused": 976.562
+      },
+      "device_median_us": {
+        "reference": 39.68,
+        "fused": 21.42
+      },
+      "device_samples_us": {
+        "reference": [
+          40.44,
+          39.76,
+          39.66,
+          39.62,
+          39.54,
+          39.7,
+          39.54,
+          40.0,
+          39.08,
+          39.7
+        ],
+        "fused": [
+          21.4,
+          21.32,
+          21.8,
+          21.54,
+          21.02,
+          21.22,
+          21.44,
+          21.28,
+          21.7,
+          21.84
+        ]
+      }
+    },
+    {
+      "layer": 21,
+      "rank": 0,
+      "rows": 16,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 979.7315000000001,
+        "fused": 977.5564999999999
+      },
+      "device_median_us": {
+        "reference": 20.2595,
+        "fused": 11.29
+      },
+      "device_samples_us": {
+        "reference": [
+          20.02,
+          20.4,
+          20.279,
+          19.7,
+          20.52,
+          20.38,
+          19.919,
+          20.299,
+          20.24,
+          20.04
+        ],
+        "fused": [
+          11.32,
+          11.7,
+          11.08,
+          11.879,
+          11.68,
+          11.7,
+          11.18,
+          11.12,
+          11.26,
+          11.06
+        ]
+      }
+    },
+    {
+      "layer": 21,
+      "rank": 0,
+      "rows": 256,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 1036.5865,
+        "fused": 1005.5264999999999
+      },
+      "device_median_us": {
+        "reference": 39.55,
+        "fused": 21.39
+      },
+      "device_samples_us": {
+        "reference": [
+          39.94,
+          39.5,
+          39.12,
+          39.76,
+          39.42,
+          40.04,
+          39.9,
+          39.5,
+          39.6,
+          39.36
+        ],
+        "fused": [
+          21.2,
+          21.36,
+          22.04,
+          20.98,
+          21.32,
+          21.42,
+          20.78,
+          22.02,
+          21.54,
+          21.48
+        ]
+      }
+    },
+    {
+      "layer": 21,
+      "rank": 1,
+      "rows": 16,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 1002.4415,
+        "fused": 996.5865
+      },
+      "device_median_us": {
+        "reference": 20.18,
+        "fused": 11.24
+      },
+      "device_samples_us": {
+        "reference": [
+          20.32,
+          20.64,
+          19.82,
+          20.48,
+          20.24,
+          19.5,
+          19.42,
+          20.32,
+          20.12,
+          19.5
+        ],
+        "fused": [
+          11.14,
+          11.46,
+          11.06,
+          11.86,
+          11.18,
+          11.04,
+          11.08,
+          11.58,
+          11.3,
+          12.02
+        ]
+      }
+    },
+    {
+      "layer": 21,
+      "rank": 1,
+      "rows": 256,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 1016.6665,
+        "fused": 1006.6814999999999
+      },
+      "device_median_us": {
+        "reference": 39.58,
+        "fused": 21.53
+      },
+      "device_samples_us": {
+        "reference": [
+          40.24,
+          38.94,
+          39.52,
+          39.66,
+          39.18,
+          39.64,
+          39.46,
+          38.559,
+          40.1,
+          40.12
+        ],
+        "fused": [
+          21.48,
+          21.58,
+          21.36,
+          21.74,
+          21.72,
+          21.86,
+          21.04,
+          21.08,
+          21.2,
+          21.72
+        ]
+      }
+    },
+    {
+      "layer": 62,
+      "rank": 0,
+      "rows": 16,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 1079.257,
+        "fused": 1050.562
+      },
+      "device_median_us": {
+        "reference": 19.89,
+        "fused": 11.39
+      },
+      "device_samples_us": {
+        "reference": [
+          19.84,
+          19.9,
+          19.44,
+          20.279,
+          19.34,
+          20.08,
+          20.08,
+          19.72,
+          20.279,
+          19.88
+        ],
+        "fused": [
+          11.04,
+          11.82,
+          11.2,
+          10.94,
+          11.68,
+          11.34,
+          11.559,
+          11.18,
+          11.44,
+          11.68
+        ]
+      }
+    },
+    {
+      "layer": 62,
+      "rank": 0,
+      "rows": 256,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 1034.3319999999999,
+        "fused": 1010.627
+      },
+      "device_median_us": {
+        "reference": 39.7,
+        "fused": 21.560000000000002
+      },
+      "device_samples_us": {
+        "reference": [
+          39.66,
+          39.8,
+          39.66,
+          39.879,
+          39.68,
+          39.54,
+          39.879,
+          39.48,
+          39.839,
+          39.72
+        ],
+        "fused": [
+          20.8,
+          21.64,
+          21.4,
+          21.62,
+          21.2,
+          21.74,
+          21.86,
+          20.78,
+          21.5,
+          22.02
+        ]
+      }
+    },
+    {
+      "layer": 62,
+      "rank": 1,
+      "rows": 16,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 1013.762,
+        "fused": 992.772
+      },
+      "device_median_us": {
+        "reference": 20.21,
+        "fused": 11.47
+      },
+      "device_samples_us": {
+        "reference": [
+          19.76,
+          20.58,
+          19.88,
+          19.58,
+          20.2,
+          20.56,
+          20.4,
+          20.44,
+          20.22,
+          20.2
+        ],
+        "fused": [
+          11.46,
+          11.74,
+          11.6,
+          11.92,
+          11.219,
+          11.48,
+          11.12,
+          11.14,
+          11.44,
+          12.22
+        ]
+      }
+    },
+    {
+      "layer": 62,
+      "rank": 1,
+      "rows": 256,
+      "accuracy": {
+        "decay": {
+          "exact": true,
+          "max_abs": 0.0
+        },
+        "beta": {
+          "exact": true,
+          "max_abs": 0.0
+        }
+      },
+      "median_us": {
+        "reference": 1024.7465,
+        "fused": 1001.5865
+      },
+      "device_median_us": {
+        "reference": 39.480000000000004,
+        "fused": 21.35
+      },
+      "device_samples_us": {
+        "reference": [
+          39.26,
+          39.839,
+          39.239,
+          39.879,
+          40.06,
+          39.56,
+          39.38,
+          39.4,
+          39.18,
+          41.18
+        ],
+        "fused": [
+          21.92,
+          21.34,
+          21.78,
+          21.1,
+          21.36,
+          21.34,
+          21.54,
+          21.3,
+          21.74,
+          21.14
+        ]
+      }
+    }
+  ],
+  "case_source": "restored from original stdout after metadata serialization failed"
+}
