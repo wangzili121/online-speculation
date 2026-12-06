@@ -1,0 +1,25 @@
+{
+  "arm": "ar",
+  "native_pin": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+  "devices": "2,3",
+  "stage": "stream",
+  "batch_index": 180,
+  "max_tokens": 256,
+  "from_start": true,
+  "last_stage": "stream",
+  "last_batch_index": 30,
+  "original_failure": {
+    "arm": "ar",
+    "error_type": "RuntimeError",
+    "error": "deepspec:arena-hard-v2:117: HTTP 500: Packed greedy producer reported invalid logits"
+  },
+  "results": [
+    {
+      "id": "deepspec:aime25:3",
+      "prompt_tokens": 83,
+      "status": 500,
+      "error": "{\"detail\":\"Packed greedy producer reported invalid logits\"}"
+    }
+  ],
+  "captured_logits": true
+}

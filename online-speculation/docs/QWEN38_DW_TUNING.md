@@ -1897,3 +1897,11 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 同卡、同一批 5120 个输出 token。按保存的设备调用阶段加总，原生 MTP3 的独立目标预填为 5.64 秒，融合目标调用为 10.05 秒（含混合预填、验证和部分起草），独立起草为 0.34 秒。紧凑验证原型中，普通目标步骤为 9.20 秒（含混合预填和单步解码），验证为 5.68 秒，独立起草为 4.74 秒，显式恢复为 0.38 秒。两组均与原生 AR 输出一致。融合调用内部的验证与起草时长没有单独的边界，阶段合计不能直接推导两种方案各自的纯验证耗时。 [MTP3 形状与阶段计时](validation/pypto-qwen38/tp2-round7-20261205/long-flow-mtp3-phase-profile.json) · [Orthrus 形状与阶段计时](validation/pypto-qwen38/tp2-round7-20261205/compact-verifier-32-long-stream.json)
 
 稳定入口的整流为 21.39 秒，MTP3 为 16.38 秒，达到持平需要再省约 5.01 秒。两轮已记录的七次 M1024 调用从约 4.63 秒增加到 5.54 秒，恢复这部分只覆盖约 0.91 秒。后续验证同一次目标 forward 混排预填和验证，并按请求标记决定是否保存 GDN 回滚状态。将两类状态操作放进已有的卷积和 GDN 遍历，可以避免早期混排原型每层重复调度这两个阶段。起草成本仍需单独压缩。
+
+### 黄区原生 AR 的续接 prefill 异常
+
+61 卡 2/3 上，以原生 TP2 `3e5d21c` 重放黄区请求流，在第 30 批再次触发 `Packed greedy producer reported invalid logits`。请求为 AIME25 第 3 题，83 个输入 token，先处理 64 个 token，随后在 32 行的物理批中处理剩余 19 个。两个 rank 的最终隐藏状态及词表分数均为 NaN。另一次相同原生提交和卡对的重放通过前 180 批。这是原生 target 端的间歇复现，测试未运行 Orthrus 或 MTP 起草。 [请求重放记录](validation/pypto-qwen38/tp2-round7-20261205/company-native-gdn-nan-replay.json)
+
+故障后读回的状态显示，最早出现非有限值的 GDN 递推 bank 是索引 3，对应第 5 个 Transformer block。rank 0 中有 16,384 个非有限元素，等于一个完整的 128×128 递推 head。该层两个 rank 的卷积缓存全为有限值，首个完整注意力层在当前块的 key cache 也为有限值。故障前一 token 的所有采样 key 均为有限值。这个读回是故障后截面，下一步检查同层进入短尾递推前的状态和 Q/K/V，才能区分上游传入和算子内首次产生。 [逐层读回](validation/pypto-qwen38/tp2-round7-20261205/company-native-gdn-nan-layer-audit.json)
+
+两段递推对照使用同一个原生模型提交，把单请求、17–32 行且已有 Q/K 归一化的续接块交给现有 16 行递推两次。它在同版本镜像中通过了独立算子和完整 TP2 target 的设备代码生成。此处仅用于隔离 C128 路由，生产入口继续保留原实现。 [诊断补丁](validation/pypto-qwen38/tp2-round7-20261205/company-native-gdn-split-tail-diagnostic.patch)

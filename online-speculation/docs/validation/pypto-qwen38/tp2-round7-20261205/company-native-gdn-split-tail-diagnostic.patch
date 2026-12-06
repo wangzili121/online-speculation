@@ -1,0 +1,62 @@
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -4325,7 +4325,8 @@
+                         carried, = pl.yield_(pl.load(snapshot_rows, [bank * (32 * 48 * 3072) + state_row, 0],
+                                                      [64, 128], target_memory=pl.MemorySpace.Vec))
+                     else:
+-                        carried, = pl.yield_(pl.load(state_rows, [state_row, 0], [64, 128], target_memory=pl.MemorySpace.Vec))
++                        resident = pl.load(state_rows, [state_row, 0], [64, 128], target_memory=pl.MemorySpace.Vec)
++                        carried, = pl.yield_(resident)
+                     for token, (previous,) in pl.range(count, init_values=(carried,)):
+                         row = offset + token
+                         tile_row = token_base + token
+@@ -4847,6 +4848,29 @@
+ 
+ 
+ @pl.jit.inline(auto_scope=False)
++def delta_serial_prefill_tail(
++    conv: pl.Tensor, qn: pl.Tensor, kn: pl.Tensor, log_decay: pl.Tensor, beta: pl.Tensor,
++    counts: pl.Tensor, row_offsets: pl.Tensor, slots: pl.Tensor,
++    states: pl.Tensor, snapshots: pl.Tensor, out: pl.Tensor,
++    layer: pl.Scalar[pl.INT32], resume_counts: pl.Tensor,
++):
++    first_counts = pl.create_tensor([1], dtype=pl.INT32)
++    second_counts = pl.create_tensor([1], dtype=pl.INT32)
++    second_offsets = pl.create_tensor([1], dtype=pl.INT32)
++    for row in pl.spmd(1, name_hint="gdn_serial_prefill_tail_layout"):
++        split = pl.cast(16, pl.INT32)
++        pl.write(first_counts, [row], split)
++        pl.write(second_counts, [row], pl.read(counts, [row]) - split)
++        pl.write(second_offsets, [row], pl.read(row_offsets, [row]) + split)
++    # Reuse the existing 16-row recurrence twice so the extra tail does not
++    # increase vector tile size. The second pass reads the first pass's state.
++    delta_serial_prefix(conv, qn, kn, log_decay, beta, first_counts, row_offsets, slots,
++                        states, snapshots, out, layer, 0, resume_counts, 16)
++    delta_serial_prefix(conv, qn, kn, log_decay, beta, second_counts, second_offsets, slots,
++                        states, snapshots, out, layer, 0, resume_counts, 16)
++
++
++@pl.jit.inline(auto_scope=False)
+ def delta_core_batched_prefill(
+     conv: pl.Tensor, qn: pl.Tensor, kn: pl.Tensor, log_decay: pl.Tensor, beta: pl.Tensor,
+     counts: pl.Tensor, row_offsets: pl.Tensor, slots: pl.Tensor,
+@@ -4859,9 +4883,19 @@
+ ):
+     # Verification packs up to four decode rows per slot. Larger spans own
+     # the entire prefill state and are committed without rejection snapshots.
++    serial_tail = 0
++    if pl.tensor.dim(counts, 0) == 1:
++        if normalize_in_pack == 0:
++            if snapshot_mode == 0:
++                if max_count > 16:
++                    if max_count <= 32:
++                        serial_tail = 1
+     if max_count <= 4:
+         delta_serial_prefix(conv, qn, kn, log_decay, beta, counts, row_offsets, slots,
+                             states, snapshots, out, layer, snapshot_mode, resume_counts, 4)
++    elif serial_tail == 1:
++        delta_serial_prefill_tail(conv, qn, kn, log_decay, beta, counts, row_offsets,
++                                  slots, states, snapshots, out, layer, resume_counts)
+     else:
+         delta_serial_prefix(conv, qn, kn, log_decay, beta, counts, row_offsets, slots,
+                             states, snapshots, out, layer, snapshot_mode, resume_counts, 16)
