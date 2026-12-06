@@ -233,9 +233,10 @@ def request_waves(pools, concurrency):
             for rows in pools.values() if (wave := rows[start:start + concurrency])]
 
 
-def official_deepspec_workload(sources, tokenizer, concurrency, max_input, limit):
+def official_deepspec_workload(sources, tokenizer, concurrency, max_input, limit, domains=None):
     pools, coverage = {}, {}
-    for domain, count in DEEPSPEC_COUNTS.items():
+    for domain in domains or DEEPSPEC_COUNTS:
+        count = DEEPSPEC_COUNTS[domain]
         rows = list(sources[domain][0])
         if len(rows) < count:
             raise ValueError(f"{domain} contains only {len(rows)} of {count} official samples")
@@ -270,7 +271,8 @@ def tokenize_workload(args, tokenizer):
     sources = public_sources(args.data, args.domain)
     max_input = args.max_input_tokens or args.context - args.max_tokens
     if args.domain == "dspark" and args.stream == "official":
-        return official_deepspec_workload(sources, tokenizer, args.concurrency, max_input, args.official_limit)
+        return official_deepspec_workload(sources, tokenizer, args.concurrency, max_input,
+                                          args.official_limit, args.deepspec_datasets)
     if args.business:
         business = [{**row, "id": f"business:{row.get('id', index)}", "prompt": prompt_text(row)}
                     for index, row in enumerate(json_rows(args.business))]

@@ -13,7 +13,7 @@ export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
 profile="${ORTHRUS_EVAL_PROFILE:-baseline}"
-case "${1:-}" in inference|dspark|dspark-matrix|replay-native) profile=fixed;; esac
+case "${1:-}" in inference|dspark|dspark-matrix|dspark-compact|replay-native) profile=fixed;; esac
 native_pin=
 gdn_prefill_patch=
 case "$profile" in
@@ -37,13 +37,17 @@ case "$profile" in
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
-case "${1:-}" in dspark|dspark-matrix|replay-native) image="${default_image%-fixed}-dspark-official";; esac
+case "${1:-}" in
+  dspark|dspark-matrix|replay-native) image="${default_image%-fixed}-dspark-official";;
+  dspark-compact) image="${default_image%-fixed}-dspark-compact";;
+esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|dspark-compact|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
+dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -416,13 +420,19 @@ dspark() {
   export RUN_DIR="${RUN_DIR:-$state/results/$mode-k8-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   prepare
   ensure_head
-  if [[ "$mode" == dspark-matrix ]]; then
-    local concurrency
-    for concurrency in 1 2 4; do
-      RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream official --official-limit 128 --context 2048 \
-        --max-tokens 256 --repeats 2 "$@" --concurrency "$concurrency"
+  if [[ "$mode" != dspark ]]; then
+    local concurrency limit=128
+    local -a levels=(1 2 4) datasets=()
+    if [[ "$mode" == dspark-compact ]]; then
+      levels=(1 2)
+      limit=64
+      datasets=(--deepspec-datasets gsm8k humaneval mt-bench)
+    fi
+    for concurrency in "${levels[@]}"; do
+      RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream official --official-limit "$limit" --context 2048 \
+        --max-tokens 256 --repeats 2 ${datasets[@]+"${datasets[@]}"} "$@" --concurrency "$concurrency"
     done
-    python3 "$here/summary_dspark.py" "$RUN_DIR" --matrix
+    python3 "$here/summary_dspark.py" "$RUN_DIR" --matrix "${levels[@]}"
   else
     dspark_run --stream 24 --context 1024 --max-tokens 192 "$@"
   fi
@@ -501,7 +511,7 @@ PY
 }
 
 case "${1:-}" in
-  dspark|dspark-matrix) mode="$1"; shift; dspark "$mode" "$@";;
+  dspark|dspark-matrix|dspark-compact) mode="$1"; shift; dspark "$mode" "$@";;
   replay-native) shift; run --replay-native "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;

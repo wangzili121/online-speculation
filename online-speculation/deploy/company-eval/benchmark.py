@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from prepare_data import DEEPSPEC_REV, DEEPSPEC_SEED, DOMAIN_FILES, data_files, digest, tokenize_workload
+from prepare_data import DEEPSPEC_COUNTS, DEEPSPEC_REV, DEEPSPEC_SEED, DOMAIN_FILES, data_files, digest, tokenize_workload
 
 
 def atomic_json(path, data):
@@ -43,6 +43,8 @@ def arguments():
                         help="Requests per domain, or 'official' for the pinned DeepSpec sample")
     parser.add_argument("--official-limit", type=int, default=0,
                         help="Subsample each official DeepSpec task to this cap (0 keeps the official sample)")
+    parser.add_argument("--deepspec-datasets", nargs="+", choices=tuple(DEEPSPEC_COUNTS),
+                        help="Select datasets from the official DeepSpec workload")
     parser.add_argument("--holdout", type=int, default=32, help="Independent requests per domain")
     parser.add_argument("--context", type=int, choices=(512, 1024, 2048), default=1024)
     parser.add_argument("--max-input-tokens", type=int,
@@ -67,6 +69,8 @@ def arguments():
         args.seed = DEEPSPEC_SEED if official else 20261201
     if official and (args.domain != "dspark" or args.seed != DEEPSPEC_SEED or args.business or args.exclude):
         parser.error("Official sampling requires the DeepSpec workload and its published seed and prompts")
+    if args.deepspec_datasets and (not official or len(set(args.deepspec_datasets)) != len(args.deepspec_datasets)):
+        parser.error("Select distinct --deepspec-datasets with --stream official")
     if args.official_limit < 0:
         parser.error("--official-limit must be nonnegative")
     if not official:

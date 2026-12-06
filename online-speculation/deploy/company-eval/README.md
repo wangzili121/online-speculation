@@ -51,6 +51,8 @@ SKIP_EVAL_BUILD=1 bash run.sh dspark-matrix
 
 全量结果在 `RUN_DIR` 下的 `summary.md` 和 `results.csv`，原始报告在 `c1/`、`c2/`、`c4/`。汇总吞吐用所有轮次的实际输出 token 总数除以请求墙钟总时间，并逐轮列出吞吐、接受数、延迟和截断数。MTP3 的目标执行包含融合起草。与对应基线输出分叉的数据集保留原始指标，加速比留空。可执行 `python3 summary_dspark.py "$RUN_DIR" --matrix` 重出汇总。
 
+时间有限时用 `bash run.sh dspark-compact`。它从 DeepSpec 的 GSM8K、HumanEval 和 MT-Bench 各固定抽 64 道题，只跑并发 1 和 2，每档重放两遍。生成设置与上面的固定 head 对照相同。原始报告在 `c1/`、`c2/`，总表在 `RUN_DIR/results.csv` 和 `RUN_DIR/summary.md`。
+
 `--official-limit 0` 使用官方 3,030 道候选题的完整采样，仍执行相同的上下文预算检查。`--repeats 3` 可重复三轮。`bash run.sh dspark` 可单测一个并发档，默认并发 1、1024 总上下文、192 输出上限和一轮。
 
 `inference` 使用同一对卡和同一请求流比较 AR、原生 MTP3 和固定 head 的 Orthrus。使用与 `dspark` 相同的两份源码。Orthrus 默认 K8、七个候选、greedy，启动时关闭学习器，启用固定 head 专用的起草与验证路径。用 `--concurrency 2` 可另测双请求。

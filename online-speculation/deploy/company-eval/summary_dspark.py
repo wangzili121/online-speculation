@@ -1,11 +1,11 @@
 """Summarize paired DeepSpec runs by dataset, concurrency, and repeat."""
 
+import argparse
 from collections import defaultdict
 import csv
 import json
 from pathlib import Path
 from statistics import median
-import sys
 
 from benchmark import metrics
 from prepare_data import DEEPSPEC_COUNTS, DEEPSPEC_HASHES, DEEPSPEC_REV, DEEPSPEC_SEED
@@ -38,8 +38,9 @@ def load_run(root):
     for name, expected_hash in DEEPSPEC_HASHES.items():
         if report["dataset_hashes"][f"deepspec-{name}.jsonl"] != expected_hash:
             raise ValueError(f"Unexpected {name} prompt revision")
+    datasets = tuple(config.get("deepspec_datasets") or DEEPSPEC_HASHES)
     flattened = {name: [row for wave in waves for row in wave] for name, waves in prompts.items()}
-    if flattened.keys() != DEEPSPEC_HASHES.keys():
+    if set(flattened) != set(datasets) or (official_sample and set(sampling["coverage"]) != set(datasets)):
         raise ValueError("Incomplete or duplicate DeepSpec prompt coverage")
     for name, rows in flattened.items():
         wave_sizes = list(map(len, prompts[name]))
@@ -163,7 +164,7 @@ def render(report, measured):
     else:
         lines.insert(5, f"{config['stream']} prompts per dataset.")
     rows = []
-    for name in DEEPSPEC_HASHES:
+    for name in report["config"].get("deepspec_datasets") or DEEPSPEC_HASHES:
         individual = [dataset_rows(report, [run], name, i) for i, run in enumerate(measured, 1)]
         pooled = dataset_rows(report, measured, name, "all")
         rows.extend(pooled)
@@ -182,15 +183,15 @@ def render(report, measured):
     return rows, lines
 
 
-def summarize(root, matrix=False):
-    runs = [load_run(root / f"c{size}") for size in (1, 2, 4)] if matrix else [load_run(root)]
+def summarize(root, concurrency_levels=()):
+    runs = [load_run(root / f"c{size}") for size in concurrency_levels] if concurrency_levels else [load_run(root)]
     reference, prompts, _ = runs[0]
     rows, lines = [], ["# Qwen3.8-27B · DeepSpec prompts", ""]
     for index, (report, workload, measured) in enumerate(runs):
-        if matrix and report["config"]["concurrency"] != (1, 2, 4)[index]:
+        if concurrency_levels and report["config"]["concurrency"] != concurrency_levels[index]:
             raise ValueError("Report concurrency differs from its matrix directory")
         for key in ("model_hashes", "head_hashes", "tp", "source_pins", "packages", "host", "physical_devices",
-                    "image_id", "scheduler", "sampling"):
+                    "image_id", "scheduler", "sampling", "gdn_prefill_patch"):
             expected = reference.get(key)
             actual = report.get(key)
             if key == "scheduler" and expected and actual:
@@ -198,7 +199,7 @@ def summarize(root, matrix=False):
                 actual = {k: v for k, v in actual.items() if k != "max_num_seqs"}
             if actual != expected:
                 raise ValueError(f"Matrix has different {key}")
-        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats", "official_limit"):
+        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats", "official_limit", "deepspec_datasets"):
             if reference["config"].get(key) != report["config"].get(key):
                 raise ValueError(f"Matrix has different {key}")
         if workload != prompts:
@@ -214,4 +215,9 @@ def summarize(root, matrix=False):
 
 
 if __name__ == "__main__":
-    summarize(Path(sys.argv[1]), matrix="--matrix" in sys.argv[2:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--matrix", nargs="*", type=int, choices=(1, 2, 4),
+                        help="Concurrency directories to combine (default for --matrix: 1 2 4)")
+    args = parser.parse_args()
+    summarize(args.root, () if args.matrix is None else args.matrix or (1, 2, 4))
