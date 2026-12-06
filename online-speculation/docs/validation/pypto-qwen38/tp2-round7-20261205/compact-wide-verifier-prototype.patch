@@ -1,0 +1,506 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/distributed.py b/pypto-serving-qwen3.8-27B/serving/distributed.py
+index 3a9a4aa..30437ae 100644
+--- a/pypto-serving-qwen3.8-27B/serving/distributed.py
++++ b/pypto-serving-qwen3.8-27B/serving/distributed.py
+@@ -36,6 +36,7 @@ class ServingConfig:
+     orthrus_verify_rows: int = 4
+     orthrus_peer_publication: bool = False
+     orthrus_device_feedback: bool = False
++    orthrus_compact_verify_capacity: int = 0
+
+     def __post_init__(self):
+         if type(self.long_prefill_token_threshold) is not int or not 0 <= self.long_prefill_token_threshold <= self.max_model_len:
+@@ -91,6 +92,13 @@ class ServingConfig:
+         if type(self.orthrus_device_feedback) is not bool or self.orthrus_device_feedback and (
+                 self.speculative_method != "orthrus" or self.orthrus_online_layers != 1):
+             raise ValueError("Orthrus device feedback requires last-1 online updates")
++        compact = self.orthrus_compact_verify_capacity
++        if type(compact) is not int or compact not in (0, 16, 32):
++            raise ValueError("Compact verifier capacity must be 0, 16 or 32")
++        if compact and (self.speculative_method != "orthrus" or self.max_num_seqs < compact
++                        or self.max_model_len != 1024 or self.long_prefill_token_threshold != 32
++                        or self.draft_width != 8 or self.orthrus_verify_rows != 8 or self.orthrus_online_layers):
++            raise ValueError("Compact verification requires a fixed K8 head and a matching 1K serving profile")
+         if self.orthrus_online_layers:
+             if self.speculative_method != "orthrus":
+                 raise ValueError("Online draft updates require Orthrus")
+@@ -162,7 +170,8 @@ class ServingConfig:
+                    orthrus_publish_every=int(os.environ.get("ORTHRUS_PUBLISH_EVERY", "1")),
+                    orthrus_verify_rows=int(verifier_rows),
+                    orthrus_peer_publication=peer_publication == "1",
+-                   orthrus_device_feedback=device_feedback == "1")
++                   orthrus_device_feedback=device_feedback == "1",
++                   orthrus_compact_verify_capacity=int(os.environ.get("ORTHRUS_COMPACT_VERIFY_CAPACITY", "0")))
+
+
+ @dataclass(frozen=True)
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 4b698a0..57b0b35 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -45,7 +45,8 @@ TEACHER_RETURN_R = pl.dynamic('QWEN_TEACHER_RETURN_ROWS')
+ SOURCE_ROWS = pl.dynamic('QWEN_RESIDENT_SOURCE_ROWS')
+ POOL = pl.dynamic('QWEN_POOL_BLOCKS')
+ TABLE = pl.dynamic('QWEN_TABLE_BLOCKS')
+-SNAPSHOT_SLOTS = pl.dynamic('QWEN_SNAPSHOT_SLOTS')
++SNAPSHOT_SLOTS = pl.dynamic('QWEN_CONV_SNAPSHOT_SLOTS')
++RECURRENT_SNAPSHOT_SLOTS = pl.dynamic('QWEN_RECURRENT_SNAPSHOT_SLOTS')
+ N_COPY = pl.dynamic('QWEN_COPY_PAGES')
+ SIG_ROWS = pl.dynamic('QWEN_SIG_ROWS')
+ SIG_COLS = pl.dynamic('QWEN_SIG_COLS')
+@@ -4373,6 +4374,7 @@ def delta_serial_prefix(
+     layer: pl.Scalar[pl.INT32], snapshot_mode: pl.Scalar[pl.INT32], resume_counts: pl.Tensor,
+     tile_rows: pl.constexpr,
+     local_snapshots: pl.constexpr = False,
++    compact_width: pl.constexpr = 0,
+ ):
+     batch = pl.tensor.dim(counts, 0)
+     bank_rows = pl.tensor.dim(snapshots, 1) * 48 * 3072
+@@ -4444,7 +4446,18 @@ def delta_serial_prefix(
+                         pl.store(pl.cast(result, pl.BF16, mode="rint"), [row, head * 128 + value_col], out)
+                         if snapshot_mode == 2:
+                             if token + 1 < count:
+-                                pl.store(updated, [token * (bank_rows // 2) + snapshot_offset, 0], snapshot_rows)
++                                if compact_width > 0:
++                                    if token == 0:
++                                        pl.store(updated, [snapshot_offset, 0], snapshot_rows)
++                                    else:
++                                        factor_row = compact_width * 48 * 3072
++                                        factor_row = factor_row + (token - 1) * compact_width * 48 * 24 * 6
++                                        factor_row = factor_row + (((sequence * 48 + layer) * 24 + head) * 2 + value_half) * 3
++                                        pl.store(decay, [factor_row, 0], snapshot_rows)
++                                        pl.store(key, [factor_row + 1, 0], snapshot_rows)
++                                        pl.store(pl.tile.reshape(delta, [1, 64]), [factor_row + 2, 0], snapshot_rows)
++                                else:
++                                    pl.store(updated, [token * (bank_rows // 2) + snapshot_offset, 0], snapshot_rows)
+                         elif snapshot_mode > 0 and count <= 4 and token + 1 < count:
+                             pl.store(updated, [token * bank_rows + snapshot_offset, 0], snapshot_rows)
+                         final_state, = pl.yield_(updated)
+@@ -4965,15 +4978,16 @@ def delta_core_batched_prefill(
+     inclusive: pl.Tensor, strict: pl.Tensor, identity: pl.Tensor,
+     normalize_in_pack: pl.Scalar[pl.INT32],
+     local_snapshots: pl.constexpr = False,
++    compact_width: pl.constexpr = 0,
+ ):
+     # Verification packs up to four decode rows per slot. Larger spans own
+     # the entire prefill state and are committed without rejection snapshots.
+     if max_count <= 4:
+         delta_serial_prefix(conv, qn, kn, log_decay, beta, counts, row_offsets, slots,
+-                            states, snapshots, out, layer, snapshot_mode, resume_counts, 4, local_snapshots)
++                            states, snapshots, out, layer, snapshot_mode, resume_counts, 4, local_snapshots, compact_width)
+     else:
+         delta_serial_prefix(conv, qn, kn, log_decay, beta, counts, row_offsets, slots,
+-                            states, snapshots, out, layer, snapshot_mode, resume_counts, 16, local_snapshots)
++                            states, snapshots, out, layer, snapshot_mode, resume_counts, 16, local_snapshots, compact_width)
+         if max_count > 16:
+             batch = pl.tensor.dim(counts, 0)
+             covered_until = pl.cast(0, pl.INDEX)
+@@ -6002,6 +6016,7 @@ def model_fwd_body(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[24
+                             convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                             slot_ids, recurrent_states, recurrent_snapshots, core, linear, snapshot_mode,
+                             max_count, short_decode, accepted_counts, c64_inclusive, c64_strict, c64_identity, normalize_in_gdn_pack,
++                            local_snapshots=False, compact_width=0,
+                         )
+                         gate_rows = 16
+                         if rows >= 2048:
+@@ -6575,7 +6590,7 @@ def model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2,
+
+
+ @pl.jit(auto_scope=False)
+-def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[248320, 5120], pl.BF16], final_gamma: pl.Tensor[[1, 5120], pl.FP32], lm_head: pl.Tensor[[124160, 5120], pl.BF16], input_gamma: pl.Tensor[[64, 5120], pl.FP32], post_gamma: pl.Tensor[[64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[64, 17408, 5120], pl.BF16, pl.NZ], mlp_down: pl.Tensor[[327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[245760, 5120], pl.BF16], delta_z: pl.Tensor[[147456, 5120], pl.BF16], delta_out: pl.Tensor[[245760, 3072], pl.BF16], delta_a: pl.Tensor[[6144, 5120], pl.BF16], delta_b: pl.Tensor[[6144, 5120], pl.BF16], delta_conv: pl.Tensor[[192, 5120], pl.BF16], delta_a_log: pl.Tensor[[48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[48, 32], pl.BF16], delta_norm: pl.Tensor[[48, 128], pl.BF16], full_qkv: pl.Tensor[[114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[16, 256], pl.FP32], full_k_gamma: pl.Tensor[[16, 256], pl.FP32], full_out: pl.Tensor[[81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[1, 256], pl.FP32], mtp_q: pl.Tensor[[6144, 5120], pl.BF16], mtp_k: pl.Tensor[[512, 5120], pl.BF16], mtp_v: pl.Tensor[[512, 5120], pl.BF16], mtp_out: pl.Tensor[[5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[5120, 8704], pl.BF16], counts: pl.Tensor[[B], pl.INT32], row_offsets: pl.Tensor[[B], pl.INT32], row_sequences: pl.Tensor[[R], pl.INT32], positions: pl.Tensor[[B], pl.INT32], slot_ids: pl.Tensor[[B], pl.INT32], cos: pl.Tensor[[R, 64], pl.BF16], sin: pl.Tensor[[R, 64], pl.BF16], block_tables: pl.Tensor[[32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[4, SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], comm_data: pld.DistributedTensor[[16384, 5120], pl.FP32], comm_signals: pld.DistributedTensor[[2, 1], pl.INT32], rank: pl.Scalar[pl.INT32], max_count: pl.Scalar[pl.INT32],
++def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[248320, 5120], pl.BF16], final_gamma: pl.Tensor[[1, 5120], pl.FP32], lm_head: pl.Tensor[[124160, 5120], pl.BF16], input_gamma: pl.Tensor[[64, 5120], pl.FP32], post_gamma: pl.Tensor[[64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[64, 17408, 5120], pl.BF16, pl.NZ], mlp_down: pl.Tensor[[327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[245760, 5120], pl.BF16], delta_z: pl.Tensor[[147456, 5120], pl.BF16], delta_out: pl.Tensor[[245760, 3072], pl.BF16], delta_a: pl.Tensor[[6144, 5120], pl.BF16], delta_b: pl.Tensor[[6144, 5120], pl.BF16], delta_conv: pl.Tensor[[192, 5120], pl.BF16], delta_a_log: pl.Tensor[[48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[48, 32], pl.BF16], delta_norm: pl.Tensor[[48, 128], pl.BF16], full_qkv: pl.Tensor[[114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[16, 256], pl.FP32], full_k_gamma: pl.Tensor[[16, 256], pl.FP32], full_out: pl.Tensor[[81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[1, 256], pl.FP32], mtp_q: pl.Tensor[[6144, 5120], pl.BF16], mtp_k: pl.Tensor[[512, 5120], pl.BF16], mtp_v: pl.Tensor[[512, 5120], pl.BF16], mtp_out: pl.Tensor[[5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[5120, 8704], pl.BF16], counts: pl.Tensor[[B], pl.INT32], row_offsets: pl.Tensor[[B], pl.INT32], row_sequences: pl.Tensor[[R], pl.INT32], positions: pl.Tensor[[B], pl.INT32], slot_ids: pl.Tensor[[B], pl.INT32], cos: pl.Tensor[[R, 64], pl.BF16], sin: pl.Tensor[[R, 64], pl.BF16], block_tables: pl.Tensor[[32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[4, RECURRENT_SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], comm_data: pld.DistributedTensor[[16384, 5120], pl.FP32], comm_signals: pld.DistributedTensor[[2, 1], pl.INT32], rank: pl.Scalar[pl.INT32], max_count: pl.Scalar[pl.INT32],
+               decision_valid: pl.Tensor[[L], pl.INT32],
+               decision_out: pl.Out[pl.Tensor[[L, 16], pl.FP32]],
+               verify_mode: pl.Scalar[pl.INT32],
+@@ -6587,7 +6602,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+               global_tokens: pl.Out[pl.Tensor[[DECISION_ROWS], pl.INT32]],
+               accepted_counts: pl.Out[pl.Tensor[[B], pl.INT32]],
+               accepted_tokens: pl.Out[pl.Tensor[[B, 4], pl.INT32]],
+-              local_snapshots: pl.constexpr = False):
++              local_snapshots: pl.constexpr = False, compact_width: pl.constexpr = 0):
+     rows = pl.tensor.dim(input_ids, 0)
+     c16_batch = pl.tensor.dim(counts, 0)
+     full_decode_qz = 0
+@@ -6897,7 +6912,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                         delta_core_batched_prefill(
+                             convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                             slot_ids, recurrent_states, recurrent_snapshots, core, linear, snapshot_mode,
+-                            max_count, short_decode, accepted_counts, c64_inclusive, c64_strict, c64_identity, normalize_in_gdn_pack, local_snapshots,
++                            max_count, short_decode, accepted_counts, c64_inclusive, c64_strict, c64_identity, normalize_in_gdn_pack, local_snapshots, compact_width,
+                         )
+                         gate_rows = 16
+                         if rows >= 2048:
+@@ -7191,7 +7206,8 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             snapshot_stride = snapshot_slots - (snapshot_mode - 1) * (snapshot_slots // 2)
+             conv_src = pl.reshape(conv_snapshots, [4 * snapshot_slots * 48 * 4, 5120])
+             conv_dst = pl.reshape(conv_states, [32 * 48 * 4, 5120])
+-            state_src = pl.reshape(recurrent_snapshots, [4 * snapshot_slots * 48 * 3072, 128])
++            recurrent_slots = pl.tensor.dim(recurrent_snapshots, 1)
++            state_src = pl.reshape(recurrent_snapshots, [4 * recurrent_slots * 48 * 3072, 128])
+             state_dst = pl.reshape(recurrent_states, [32 * 48 * 3072, 128])
+             with pl.spmd(64, name_hint="orthrus_inline_verify_restore", deps=[accepted_prefix]):
+                 entries = pl.tensor.dim(counts, 0)
+@@ -7301,7 +7317,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+     return (conv_states, recurrent_states, key_pool, value_pool, conv_snapshots, recurrent_snapshots, hidden_out, logits_out, decision_out)
+
+ @pl.jit.host
+-def orthrus_model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2, 248320, 5120], pl.BF16], final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], lm_head: pl.Tensor[[2, 124160, 5120], pl.BF16], input_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], post_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[2, 64, 17408, 5120], pl.BF16], mlp_down: pl.Tensor[[2, 327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[2, 245760, 5120], pl.BF16], delta_z: pl.Tensor[[2, 147456, 5120], pl.BF16], delta_out: pl.Tensor[[2, 245760, 3072], pl.BF16], delta_a: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_b: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_conv: pl.Tensor[[2, 192, 5120], pl.BF16], delta_a_log: pl.Tensor[[2, 48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[2, 48, 32], pl.BF16], delta_norm: pl.Tensor[[2, 48, 128], pl.BF16], full_qkv: pl.Tensor[[2, 114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_k_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_out: pl.Tensor[[2, 81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[2, 5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_q: pl.Tensor[[2, 6144, 5120], pl.BF16], mtp_k: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_v: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_out: pl.Tensor[[2, 5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[2, 5120, 8704], pl.BF16], counts: pl.Tensor[[2, B], pl.INT32], row_offsets: pl.Tensor[[2, B], pl.INT32], row_sequences: pl.Tensor[[2, R], pl.INT32], positions: pl.Tensor[[2, B], pl.INT32], slot_ids: pl.Tensor[[2, B], pl.INT32], cos: pl.Tensor[[2, R, 64], pl.BF16], sin: pl.Tensor[[2, R, 64], pl.BF16], block_tables: pl.Tensor[[2, 32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[2, R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[2, L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], max_count: pl.Scalar[pl.INT32], decision_valid: pl.Tensor[[2, L], pl.INT32], decision_out: pl.Out[pl.Tensor[[2, L, 16], pl.FP32]], fused_mode: pl.Scalar[pl.INT32], cos_step1: pl.Tensor[[2, R, 64], pl.BF16], sin_step1: pl.Tensor[[2, R, 64], pl.BF16], cos_step2: pl.Tensor[[2, R, 64], pl.BF16], sin_step2: pl.Tensor[[2, R, 64], pl.BF16], cos_step3: pl.Tensor[[2, R, 64], pl.BF16], sin_step3: pl.Tensor[[2, R, 64], pl.BF16], accepted_counts: pl.Out[pl.Tensor[[2, B], pl.INT32]], accepted_tokens: pl.Out[pl.Tensor[[2, B, 4], pl.INT32]], proposal_tokens_out: pl.Out[pl.Tensor[[2, B, 3], pl.INT32]], proposal_scores_out: pl.Out[pl.Tensor[[2, B, 3], pl.FP32]], tails: pl.InOut[pl.Tensor[[2, 32, 5120], pl.BF16]], qkv_mode: pl.Scalar[pl.INT32], fuse_target_top1: pl.Scalar[pl.INT32], local_snapshots: pl.constexpr = False):
++def orthrus_model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2, 248320, 5120], pl.BF16], final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], lm_head: pl.Tensor[[2, 124160, 5120], pl.BF16], input_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], post_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[2, 64, 17408, 5120], pl.BF16], mlp_down: pl.Tensor[[2, 327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[2, 245760, 5120], pl.BF16], delta_z: pl.Tensor[[2, 147456, 5120], pl.BF16], delta_out: pl.Tensor[[2, 245760, 3072], pl.BF16], delta_a: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_b: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_conv: pl.Tensor[[2, 192, 5120], pl.BF16], delta_a_log: pl.Tensor[[2, 48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[2, 48, 32], pl.BF16], delta_norm: pl.Tensor[[2, 48, 128], pl.BF16], full_qkv: pl.Tensor[[2, 114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_k_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_out: pl.Tensor[[2, 81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[2, 5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_q: pl.Tensor[[2, 6144, 5120], pl.BF16], mtp_k: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_v: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_out: pl.Tensor[[2, 5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[2, 5120, 8704], pl.BF16], counts: pl.Tensor[[2, B], pl.INT32], row_offsets: pl.Tensor[[2, B], pl.INT32], row_sequences: pl.Tensor[[2, R], pl.INT32], positions: pl.Tensor[[2, B], pl.INT32], slot_ids: pl.Tensor[[2, B], pl.INT32], cos: pl.Tensor[[2, R, 64], pl.BF16], sin: pl.Tensor[[2, R, 64], pl.BF16], block_tables: pl.Tensor[[2, 32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[2, 4, RECURRENT_SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[2, R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[2, L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], max_count: pl.Scalar[pl.INT32], decision_valid: pl.Tensor[[2, L], pl.INT32], decision_out: pl.Out[pl.Tensor[[2, L, 16], pl.FP32]], fused_mode: pl.Scalar[pl.INT32], cos_step1: pl.Tensor[[2, R, 64], pl.BF16], sin_step1: pl.Tensor[[2, R, 64], pl.BF16], cos_step2: pl.Tensor[[2, R, 64], pl.BF16], sin_step2: pl.Tensor[[2, R, 64], pl.BF16], cos_step3: pl.Tensor[[2, R, 64], pl.BF16], sin_step3: pl.Tensor[[2, R, 64], pl.BF16], accepted_counts: pl.Out[pl.Tensor[[2, B], pl.INT32]], accepted_tokens: pl.Out[pl.Tensor[[2, B, 4], pl.INT32]], proposal_tokens_out: pl.Out[pl.Tensor[[2, B, 3], pl.INT32]], proposal_scores_out: pl.Out[pl.Tensor[[2, B, 3], pl.FP32]], tails: pl.InOut[pl.Tensor[[2, 32, 5120], pl.BF16]], qkv_mode: pl.Scalar[pl.INT32], fuse_target_top1: pl.Scalar[pl.INT32], local_snapshots: pl.constexpr = False, compact_width: pl.constexpr = 0):
+     # Target and verification execute sequentially, while the inlined MTP3
+     # drafter reuses the target data window after its final epoch. Keep a
+     # separate verification signal/data pair because verification uses a
+@@ -7321,11 +7337,11 @@ def orthrus_model_host(input_ids: pl.Tensor[[2, R], pl.INT32], embedding: pl.Ten
+         verify_signal = pld.window(verify_signal_buffer, [2, 1], dtype=pl.INT32)
+         short_signal = pld.window(short_signal_buffer, [2, 512], dtype=pl.INT32)
+         orthrus_model_fwd(input_ids[rank], embedding[rank], final_gamma[rank], lm_head[rank], input_gamma[rank], post_gamma[rank], mlp_gate_up[rank], mlp_down[rank], delta_qkv[rank], delta_z[rank], delta_out[rank], delta_a[rank], delta_b[rank], delta_conv[rank], delta_a_log[rank], delta_dt_bias[rank], delta_norm[rank], full_qkv[rank], full_q_gamma[rank], full_k_gamma[rank], full_out[rank], mtp_fc[rank], mtp_embedding_gamma[rank], mtp_hidden_gamma[rank], mtp_final_gamma[rank], mtp_input_gamma[rank], mtp_post_gamma[rank], mtp_q_gamma[rank], mtp_k_gamma[rank], mtp_q[rank], mtp_k[rank], mtp_v[rank], mtp_out[rank], mtp_mlp_gate[rank], mtp_mlp_up[rank], mtp_mlp_down[rank], counts[rank], row_offsets[rank], row_sequences[rank], positions[rank], slot_ids[rank], cos[rank], sin[rank], block_tables[rank], conv_states[rank], recurrent_states[rank], key_pool[rank], value_pool[rank], conv_snapshots[rank], recurrent_snapshots[rank], hidden_out[rank], logits_out[rank], snapshot_mode, data, signal, rank, max_count, decision_valid[rank], decision_out[rank], fused_mode, qkv_mode, fuse_target_top1, verify_data, projection_window, verify_signal, short_signal,
+-                   global_tokens[rank], accepted_counts[rank], accepted_tokens[rank], local_snapshots, device=rank)
++                   global_tokens[rank], accepted_counts[rank], accepted_tokens[rank], local_snapshots, compact_width, device=rank)
+
+
+ @pl.jit.host
+-def drafter_mtp3_host(input_ids: pl.Tensor[[2, R], pl.INT32], previous_source: pl.Tensor[[2, SOURCE_ROWS, 5120], pl.BF16], source_rows: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2, 248320, 5120], pl.BF16], final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], lm_head: pl.Tensor[[2, 124160, 5120], pl.BF16], input_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], post_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[2, 64, 17408, 5120], pl.BF16], mlp_down: pl.Tensor[[2, 327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[2, 245760, 5120], pl.BF16], delta_z: pl.Tensor[[2, 147456, 5120], pl.BF16], delta_out: pl.Tensor[[2, 245760, 3072], pl.BF16], delta_a: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_b: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_conv: pl.Tensor[[2, 192, 5120], pl.BF16], delta_a_log: pl.Tensor[[2, 48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[2, 48, 32], pl.BF16], delta_norm: pl.Tensor[[2, 48, 128], pl.BF16], full_qkv: pl.Tensor[[2, 114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_k_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_out: pl.Tensor[[2, 81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[2, 5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_q: pl.Tensor[[2, 6144, 5120], pl.BF16], mtp_k: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_v: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_out: pl.Tensor[[2, 5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[2, 5120, 8704], pl.BF16], counts: pl.Tensor[[2, B], pl.INT32], row_offsets: pl.Tensor[[2, B], pl.INT32], row_sequences: pl.Tensor[[2, R], pl.INT32], positions: pl.Tensor[[2, B], pl.INT32], slot_ids: pl.Tensor[[2, B], pl.INT32], cos: pl.Tensor[[2, R, 64], pl.BF16], sin: pl.Tensor[[2, R, 64], pl.BF16], block_tables: pl.Tensor[[2, 32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[2, R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[2, L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], accepted_counts: pl.Tensor[[2, B], pl.INT32], decision_valid: pl.Tensor[[2, L], pl.INT32], tail_rows: pl.Tensor[[2, 32], pl.INT32], tails: pl.InOut[pl.Tensor[[2, 32, 5120], pl.BF16]], teacher_return: pl.Out[pl.Tensor[[2, TEACHER_RETURN_R, 16], pl.FP32]],
++def drafter_mtp3_host(input_ids: pl.Tensor[[2, R], pl.INT32], previous_source: pl.Tensor[[2, SOURCE_ROWS, 5120], pl.BF16], source_rows: pl.Tensor[[2, R], pl.INT32], embedding: pl.Tensor[[2, 248320, 5120], pl.BF16], final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], lm_head: pl.Tensor[[2, 124160, 5120], pl.BF16], input_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], post_gamma: pl.Tensor[[2, 64, 5120], pl.FP32], mlp_gate_up: pl.Tensor[[2, 64, 17408, 5120], pl.BF16], mlp_down: pl.Tensor[[2, 327680, 8704], pl.BF16], delta_qkv: pl.Tensor[[2, 245760, 5120], pl.BF16], delta_z: pl.Tensor[[2, 147456, 5120], pl.BF16], delta_out: pl.Tensor[[2, 245760, 3072], pl.BF16], delta_a: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_b: pl.Tensor[[2, 6144, 5120], pl.BF16], delta_conv: pl.Tensor[[2, 192, 5120], pl.BF16], delta_a_log: pl.Tensor[[2, 48, 32], pl.BF16], delta_dt_bias: pl.Tensor[[2, 48, 32], pl.BF16], delta_norm: pl.Tensor[[2, 48, 128], pl.BF16], full_qkv: pl.Tensor[[2, 114688, 5120], pl.BF16], full_q_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_k_gamma: pl.Tensor[[2, 16, 256], pl.FP32], full_out: pl.Tensor[[2, 81920, 3072], pl.BF16], mtp_fc: pl.Tensor[[2, 5120, 5120], pl.BF16], mtp_embedding_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_hidden_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_final_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_input_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_post_gamma: pl.Tensor[[2, 1, 5120], pl.FP32], mtp_q_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_k_gamma: pl.Tensor[[2, 1, 256], pl.FP32], mtp_q: pl.Tensor[[2, 6144, 5120], pl.BF16], mtp_k: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_v: pl.Tensor[[2, 512, 5120], pl.BF16], mtp_out: pl.Tensor[[2, 5120, 3072], pl.BF16], mtp_mlp_gate: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_up: pl.Tensor[[2, 8704, 5120], pl.BF16], mtp_mlp_down: pl.Tensor[[2, 5120, 8704], pl.BF16], counts: pl.Tensor[[2, B], pl.INT32], row_offsets: pl.Tensor[[2, B], pl.INT32], row_sequences: pl.Tensor[[2, R], pl.INT32], positions: pl.Tensor[[2, B], pl.INT32], slot_ids: pl.Tensor[[2, B], pl.INT32], cos: pl.Tensor[[2, R, 64], pl.BF16], sin: pl.Tensor[[2, R, 64], pl.BF16], block_tables: pl.Tensor[[2, 32, TABLE], pl.INT32], conv_states: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]], key_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], value_pool: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]], conv_snapshots: pl.InOut[pl.Tensor[[2, 4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16]], recurrent_snapshots: pl.InOut[pl.Tensor[[2, 4, RECURRENT_SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32]], hidden_out: pl.Out[pl.Tensor[[2, R, 5120], pl.BF16]], logits_out: pl.Out[pl.Tensor[[2, L, 124160], pl.BF16]], snapshot_mode: pl.Scalar[pl.INT32], accepted_counts: pl.Tensor[[2, B], pl.INT32], decision_valid: pl.Tensor[[2, L], pl.INT32], tail_rows: pl.Tensor[[2, 32], pl.INT32], tails: pl.InOut[pl.Tensor[[2, 32, 5120], pl.BF16]], teacher_return: pl.Out[pl.Tensor[[2, TEACHER_RETURN_R, 16], pl.FP32]],
+                 proposal_tokens: pl.Out[pl.Tensor[[2, B, 3], pl.INT32]],
+                 proposal_scores: pl.Out[pl.Tensor[[2, B, 3], pl.FP32]],
+                 num_steps: pl.Scalar[pl.INT32],
+@@ -7372,7 +7388,7 @@ def zero_state_host(slot_ids: pl.Tensor, conv_states: pl.InOut[pl.Tensor], recur
+         zero_state(slot_ids[rank], conv_states[rank], recurrent_states[rank], device=rank)
+
+ @pl.jit
+-def restore_state(slot_ids: pl.Tensor[[32], pl.INT32], accepted_counts: pl.Tensor[[32], pl.INT32], conv_snapshots: pl.Tensor[[4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16], recurrent_snapshots: pl.Tensor[[4, SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32], conv_states: pl.InOut[pl.Tensor[[32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[32, 48, 24, 128, 128], pl.FP32]]):
++def restore_state(slot_ids: pl.Tensor[[32], pl.INT32], accepted_counts: pl.Tensor[[32], pl.INT32], conv_snapshots: pl.Tensor[[4, SNAPSHOT_SLOTS, 48, 4, 5120], pl.BF16], recurrent_snapshots: pl.Tensor[[4, RECURRENT_SNAPSHOT_SLOTS, 48, 3072, 128], pl.FP32], conv_states: pl.InOut[pl.Tensor[[32, 48, 4, 5120], pl.BF16]], recurrent_states: pl.InOut[pl.Tensor[[32, 48, 24, 128, 128], pl.FP32]]):
+     snapshot_slots = pl.tensor.dim(recurrent_snapshots, 1)
+     snapshot_rows = pl.reshape(recurrent_snapshots, [4 * snapshot_slots * 48 * 3072, 128])
+     with pl.spmd(32 * 48, name_hint='qwen_restore_verified_prefix'):
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/restore.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/restore.py
+index 091b3bd..1cb7b76 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/restore.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/restore.py
+@@ -8,7 +8,8 @@ HEADS = 24
+ DIM = 128
+ HIDDEN = 5120
+ TAPS = 4
+-SNAPSHOT_SLOTS = pl.dynamic('ORTHRUS_SNAPSHOT_SLOTS')
++SNAPSHOT_SLOTS = pl.dynamic('ORTHRUS_CONV_SNAPSHOT_SLOTS')
++STATE_SNAPSHOT_SLOTS = pl.dynamic('ORTHRUS_STATE_SNAPSHOT_SLOTS')
+
+
+ def make_restore_prefix_state(state_tile=64, *, wide=False):
+@@ -22,16 +23,19 @@ def make_restore_prefix_state(state_tile=64, *, wide=False):
+         slot_ids: pl.Tensor[[SLOTS], pl.INT32],
+         accepted_counts: pl.Tensor[[SLOTS], pl.INT32],
+         conv_snapshots: pl.Tensor[[4, SNAPSHOT_SLOTS, LAYERS, TAPS, HIDDEN], pl.BF16],
+-        recurrent_snapshots: pl.Tensor[[4, SNAPSHOT_SLOTS, LAYERS, HEADS * DIM, DIM], pl.FP32],
++        recurrent_snapshots: pl.Tensor[[4, STATE_SNAPSHOT_SLOTS, LAYERS, HEADS * DIM, DIM], pl.FP32],
+         conv_states: pl.InOut[pl.Tensor[[SLOTS, LAYERS, TAPS, HIDDEN], pl.BF16]],
+         recurrent_states: pl.InOut[pl.Tensor[[SLOTS, LAYERS, HEADS, DIM, DIM], pl.FP32]],
+         entries: pl.Scalar[pl.INT32], local_snapshots: pl.constexpr = False,
++        compact_width: pl.constexpr = 0,
+     ):
+         stored_slots = pl.tensor.dim(conv_snapshots, 1)
+         stride = stored_slots - use_wide_stride * (stored_slots // 2)
+         conv_src = pl.reshape(conv_snapshots, [4 * stored_slots * LAYERS * TAPS, HIDDEN])
+         conv_dst = pl.reshape(conv_states, [SLOTS * LAYERS * TAPS, HIDDEN])
+-        state_src = pl.reshape(recurrent_snapshots, [4 * stored_slots * LAYERS * HEADS * DIM, DIM])
++        state_slots = pl.tensor.dim(recurrent_snapshots, 1)
++        state_stride = state_slots - use_wide_stride * (state_slots // 2)
++        state_src = pl.reshape(recurrent_snapshots, [4 * state_slots * LAYERS * HEADS * DIM, DIM])
+         state_dst = pl.reshape(recurrent_states, [SLOTS * LAYERS * HEADS * DIM, DIM])
+         with pl.spmd(64, name_hint="orthrus_restore_verified_prefix"):
+             for task in pl.range(pl.tile.get_block_idx(), entries * LAYERS * HEADS, 64):
+@@ -50,11 +54,31 @@ def make_restore_prefix_state(state_tile=64, *, wide=False):
+                         col = head * 256
+                         conv_dst[history_layer * TAPS:history_layer * TAPS + TAPS, col:col + 256] = pl.slice(
+                             conv_src, [TAPS, 256], [snapshot_layer * TAPS, col])
+-                    for part in pl.range(DIM // state_tile):
+-                        start = part * state_tile
+-                        src = (snapshot_layer * HEADS + head) * DIM + start
+-                        dst = (history_layer * HEADS + head) * DIM + start
+-                        state_dst[dst:dst + state_tile, 0:DIM] = pl.slice(state_src, [state_tile, DIM], [src, 0])
++                    if compact_width > 0:
++                        for part in pl.range(2):
++                            dst = (history_layer * HEADS + head) * DIM + part * 64
++                            first = ((entry * LAYERS + layer) * HEADS + head) * DIM + part * 64
++                            initial = pl.load(state_src, [first, 0], [64, DIM], target_memory=pl.MemorySpace.Vec)
++                            for token, (previous,) in pl.range(step, init_values=(initial,)):
++                                factor_row = compact_width * LAYERS * HEADS * DIM
++                                factor_row = factor_row + token * compact_width * LAYERS * HEADS * 6
++                                factor_row = factor_row + (((entry * LAYERS + layer) * HEADS + head) * 2 + part) * 3
++                                decay = pl.load(state_src, [factor_row, 0], [1, DIM], target_memory=pl.MemorySpace.Vec)
++                                key = pl.load(state_src, [factor_row + 1, 0], [1, DIM], target_memory=pl.MemorySpace.Vec)
++                                delta = pl.load(state_src, [factor_row + 2, 0], [1, 64], target_memory=pl.MemorySpace.Vec)
++                                broadcast = pl.row_expand_mul(
++                                    pl.tile.full([64, DIM], dtype=pl.FP32, value=1.0),
++                                    pl.tile.reshape(delta, [64, 1]))
++                                recovered, = pl.yield_(pl.add(pl.col_expand_mul(previous, decay),
++                                                            pl.col_expand_mul(broadcast, key)))
++                            pl.store(recovered, [dst, 0], state_dst)
++                    else:
++                        state_snapshot_layer = (step * state_stride + source_slot) * LAYERS + layer
++                        for part in pl.range(DIM // state_tile):
++                            start = part * state_tile
++                            src = (state_snapshot_layer * HEADS + head) * DIM + start
++                            dst = (history_layer * HEADS + head) * DIM + start
++                            state_dst[dst:dst + state_tile, 0:DIM] = pl.slice(state_src, [state_tile, DIM], [src, 0])
+         return conv_states, recurrent_states
+     return restore_prefix_state
+
+@@ -73,7 +97,7 @@ def restore_prefix_host(
+     for rank in pl.range(2):
+         restore_prefix_state(slot_ids[rank], accepted_counts[rank], conv_snapshots[rank],
+                              recurrent_snapshots[rank], conv_states[rank], recurrent_states[rank],
+-                             entries, local_snapshots, device=rank)
++                             entries, local_snapshots, 0, device=rank)
+
+
+ @pl.jit.host
+@@ -81,9 +105,9 @@ def restore_wide_host(
+     slot_ids: pl.Tensor, accepted_counts: pl.Tensor, conv_snapshots: pl.Tensor,
+     recurrent_snapshots: pl.Tensor, conv_states: pl.InOut[pl.Tensor],
+     recurrent_states: pl.InOut[pl.Tensor], entries: pl.Scalar[pl.INT32],
+-    local_snapshots: pl.constexpr = False,
++    local_snapshots: pl.constexpr = False, compact_width: pl.constexpr = 0,
+ ):
+     for rank in pl.range(2):
+         restore_wide_state(slot_ids[rank], accepted_counts[rank], conv_snapshots[rank],
+                              recurrent_snapshots[rank], conv_states[rank], recurrent_states[rank],
+-                             entries, local_snapshots, device=rank)
++                             entries, local_snapshots, compact_width, device=rank)
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index badc27b..9fe5cdb 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -111,6 +111,14 @@ class OrthrusRunner(TensorParallelRunner):
+                                    publish_read_ns=0, publish_pack_ns=0, publish_upload_ns=0,
+                                    busy_updates=0, feedback_skips=0)
+
++    @property
++    def compact_verify_capacity(self):
++        return getattr(self.settings, "orthrus_compact_verify_capacity", 0)
++
++    @property
++    def target_decision_rows(self):
++        return max(super().target_decision_rows, 8 * self.compact_verify_capacity)
++
+     @property
+     def state_specs(self):
+         resident = super().state_specs
+@@ -118,7 +126,17 @@ class OrthrusRunner(TensorParallelRunner):
+         # Keep the existing two-request wide layout for one-request deployments.
+         capacity = min(self.settings.max_num_seqs, ORTHRUS_VERIFY_GROUP)
+         slots = 2 * max(2, capacity) if self.settings.orthrus_verify_rows == 8 else capacity
+-        snapshots = [(shape[:1] + (slots,) + shape[2:], dtype) for shape, dtype in resident[4:]]
++        compact = self.compact_verify_capacity
++        if compact:
++            # Four physical banks contain one recurrent checkpoint and six
++            # tapes of FP32 update operands. Convolution keeps dense windows.
++            conv_slots = 2 * compact
++            recurrent_rows = compact * (128 + 6 * 2 * 3)
++            recurrent_slots = (recurrent_rows + 4 * 128 - 1) // (4 * 128)
++        else:
++            conv_slots = recurrent_slots = slots
++        snapshots = [(shape[:1] + (size,) + shape[2:], dtype)
++                     for (shape, dtype), size in zip(resident[4:], (conv_slots, recurrent_slots), strict=True)]
+         return [*resident[:4], *snapshots]
+
+     def _resource_policy(self):
+@@ -198,7 +216,7 @@ class OrthrusRunner(TensorParallelRunner):
+         state = [meta(shape, dtype) for shape, dtype in self.state_specs[:4]]
+         control = meta((SLOTS,), torch.int32)
+         snapshots = [meta(shape, dtype) for shape, dtype in self.state_specs[4:]]
+-        verify_capacity = min(self.settings.max_num_seqs, ORTHRUS_VERIFY_GROUP)
++        verify_capacity = self.compact_verify_capacity or min(self.settings.max_num_seqs, ORTHRUS_VERIFY_GROUP)
+         local_snapshots = self.settings.max_num_seqs > ORTHRUS_VERIFY_GROUP
+         self.orthrus_restore = restore_prefix_host.compile(
+             control, control, *snapshots, *state[:2], verify_capacity,
+@@ -208,7 +226,7 @@ class OrthrusRunner(TensorParallelRunner):
+         if self.settings.orthrus_verify_rows == 8:
+             self.orthrus_restore_wide = restore_wide_host.compile(
+                 control, control, *snapshots, *state[:2], verify_capacity,
+-                local_snapshots=local_snapshots, config=self.runconfig)
++                local_snapshots=local_snapshots, compact_width=self.compact_verify_capacity, config=self.runconfig)
+             programs.append(self.orthrus_restore_wide)
+         for size, physical_rows in self.draft_rows.items():
+             rows = size * BLOCK
+@@ -459,7 +477,10 @@ class OrthrusRunner(TensorParallelRunner):
+                 for index, tokens in zip(speculative, self._run_batch([slots[i] for i in speculative]), strict=True):
+                     outputs[index] = tokens
+                 return outputs
+-        if len(slots) > ORTHRUS_VERIFY_GROUP:
++        verify_group = getattr(self, "compact_verify_capacity", 0) or ORTHRUS_VERIFY_GROUP
++        if not getattr(self, "_wide_verify_batch", True):
++            verify_group = ORTHRUS_VERIFY_GROUP
++        if len(slots) > verify_group:
+             # Share draft weight reads across verifier groups. Each verifier
+             # still commits its own prefix before the rollback storage is reused.
+             counts = [candidate_count(self.settings, slot) for slot in slots]
+@@ -476,8 +497,8 @@ class OrthrusRunner(TensorParallelRunner):
+                         and getattr(self, "_wide_draft_batch", True)):
+                     options = self._propose([work for _, work in active])
+                     proposals = {i: result for (i, _), result in zip(active, options, strict=True)}
+-                for offset in range(0, len(group), ORTHRUS_VERIFY_GROUP):
+-                    stop = offset + ORTHRUS_VERIFY_GROUP
++                for offset in range(0, len(group), verify_group):
++                    stop = offset + verify_group
+                     part = group[offset:stop]
+                     if proposals is None:
+                         outputs.extend(self._run_batch(part))
+@@ -491,8 +512,10 @@ class OrthrusRunner(TensorParallelRunner):
+         if not active:
+             return super()._run_batch(slots, publish_outputs)
+         draft_requests = [item for _, item in active]
+-        group_width = (ORTHRUS_VERIFY_GROUP if self.settings.max_model_len in WIDE_DRAFT_CONTEXTS
++        group_width = (verify_group if self.settings.max_model_len in WIDE_DRAFT_CONTEXTS
+                        else DRAFT_SCALAR_SLOTS)
++        if verify_group > ORTHRUS_VERIFY_GROUP:
++            group_width = min(group_width, self._draft_group_plan(candidates)[0])
+         if not getattr(self, "_group_four_draft", True):
+             group_width = 2
+         feedback = self.learner.feedback_index(len(active)) if self.learner else None
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 71d206c..2b97699 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -132,6 +132,10 @@ class TensorParallelRunner:
+                  'proposal_tokens', 'proposal_scores', 'greedy_row_valid', 'fused_accepted_counts')
+         self._decode_host_arrays = {name: self._host_slabs[name].numpy() for name in names}
+
++    @property
++    def target_decision_rows(self):
++        return DECISION_ROWS
++
+     @property
+     def state_specs(self):
+         pool = (17, 2, self.pool_blocks, BLOCK_SIZE, 256)
+@@ -161,7 +165,7 @@ class TensorParallelRunner:
+         root, layer, branch, legacy_root, target_root = 0, 0, 0, 0, 0
+         c16_workspace_bound, target_c16_root = 0, 0
+         for batch, rows in shapes:
+-            logits = DECISION_ROWS
++            logits = self.target_decision_rows
+             # Keep the previous conservative drafter/root bound. The target
+             # now has 29 persistent scratch tensors: 242432 bytes per packed
+             # row plus 10240 per selected-logit row, and at most a 4 MiB pipe (M64, N128 FP32, depth2, 64blocks).
+@@ -189,7 +193,7 @@ class TensorParallelRunner:
+         # peak claim: 3 partial arrays[L*128,16], 3 result arrays[L,16],
+         # one pack tile per row, plus seven 64-byte alignment/header allowances.
+         baseline_root_bound = root
+-        decision_rows = max(16, 4 * SLOTS)
++        decision_rows = self.target_decision_rows
+         packed_sampler_workspace = (3 * decision_rows * 128 * 16 * 4 +
+                                     4 * decision_rows * 16 * 4 + 7 * 64)
+         teacher_packet_workspace = (1 + decision_rows + 32) * 16 * 4 + 3 * 64
+@@ -207,7 +211,7 @@ class TensorParallelRunner:
+         persistent = retained <= (1 << 30) and os.environ.get('PYPTO_PERSISTENT_L3_DOMAINS', '1') != '0'
+         communication = retained if persistent else largest_window
+         rows = self._host_capacity_rows
+-        one_kind_scratch = rows * HIDDEN * 2 + max(16, 4 * SLOTS) * TP_VOCAB * 2
++        one_kind_scratch = rows * HIDDEN * 2 + decision_rows * TP_VOCAB * 2
+         # Both producer pairs + independent gathered previous + 32-slot tail bank.
+         # Conservative status buffers are charged; old host staging remains charged.
+         scratch = kinds * one_kind_scratch + rows * HIDDEN * 2 + SLOTS * HIDDEN * 2
+@@ -292,10 +296,10 @@ class TensorParallelRunner:
+                 'positions': shared((2 * SLOTS,)), 'slots': shared((2 * SLOTS,)),
+                 **dict(zip(ROPE_FIELDS, rope.flatten(0, 1).unbind(), strict=True)),
+                 'previous': shared((2 * rows * HIDDEN,), torch.bfloat16),
+-                'greedy_row_valid': shared((2 * 4 * SLOTS,), torch.int32),
++                'greedy_row_valid': shared((2 * self.target_decision_rows,), torch.int32),
+                 'resident_source_rows': shared((2 * rows,), torch.int32, -1),
+                 'resident_slot_rows': shared((2, SLOTS), torch.int32, -1),
+-                'target_decisions': shared((2 * 4 * SLOTS * 16,), torch.float32),
++                'target_decisions': shared((2 * self.target_decision_rows * 16,), torch.float32),
+                 'teacher_return': shared((2 * (1 + 4 * SLOTS + SLOTS) * 16,), torch.float32),
+                 'proposal_tokens': shared((2 * SLOTS * 3,), torch.int32),
+                 'proposal_scores': shared((2 * SLOTS * 3,), torch.float32),
+@@ -327,11 +331,11 @@ class TensorParallelRunner:
+         args += [meta((rows, 64), torch.bfloat16) for _ in range(2)]
+         args += [meta((32, self.table_blocks), torch.int32)]
+         args += [meta(shape, dtype) for shape, dtype in self.state_specs]
+-        logit_rows = DECISION_ROWS
++        logit_rows = DECISION_ROWS if drafter else self.target_decision_rows
+         args += [meta((rows, HIDDEN), torch.bfloat16), meta((logit_rows, TP_VOCAB), torch.bfloat16), 0]
+         if not drafter:
+             args.append(0)  # Runtime INT32 scalar, not a shape-specialization constant.
+-        decision_rows = DECISION_ROWS
++        decision_rows = logit_rows
+         args.append(meta((decision_rows,), torch.int32))
+         if drafter:
+             args += [meta((batch,), torch.int32), meta((SLOTS,), torch.int32), meta((SLOTS, HIDDEN), torch.bfloat16),
+@@ -360,6 +364,7 @@ class TensorParallelRunner:
+         target_options = {}
+         if self.settings.speculative_method == 'orthrus':
+             target_options['local_snapshots'] = self.settings.max_num_seqs > ORTHRUS_VERIFY_GROUP
++            target_options['compact_width'] = getattr(self, 'compact_verify_capacity', 0)
+         self.programs['target'] = target.compile(*self._meta_args(1, 16), config=self.runconfig, **target_options)
+         if self.settings.mtp_tokens:
+             self.programs['fused'] = model_host.compile(*self._meta_args(32, 128), config=self.runconfig)
+@@ -622,7 +627,7 @@ class TensorParallelRunner:
+                         for rank, shard in enumerate(tensor.shards):
+                             self._worker_call('free_tensor', shard, worker_id=rank)
+                 self.host[kind] = self._host_buffers(batch, rows)
+-                logit_rows = DECISION_ROWS
++                logit_rows = DECISION_ROWS if kind == 'draft' else self.target_decision_rows
+                 self.outputs[key] = (self._allocate((rows, HIDDEN), torch.bfloat16),
+                                      self._allocate((logit_rows, TP_VOCAB), torch.bfloat16))
+                 keys[kind] = key
+@@ -683,6 +688,8 @@ class TensorParallelRunner:
+         arrays['proposal_scores'].fill(0)
+
+     def _execute_model(self, kind, slots, sequences, positions, previous=None, snapshot_mode=0, fused=False):
++        if getattr(self, "compact_verify_capacity", 0) and snapshot_mode == 1:
++            raise ValueError("Compact verification uses complete eight-row snapshots")
+         if kind not in ('target', 'draft') or not slots:
+             raise ValueError('Packed model execution requires a supported kind and nonempty request batch')
+         fused_proposals = []
+@@ -763,10 +770,10 @@ class TensorParallelRunner:
+         args += [host[k] for k in ('cos', 'sin')]
+         # The validity mask is fixed BEFORE the producer runs. Inactive,
+         # zero-count, padded and stochastic rows must never scan/sample logits.
+-        decision_rows = DECISION_ROWS
++        decision_rows = self.target_decision_rows if kind == 'target' else DECISION_ROWS
+         arrays = self._decode_host_arrays
+         valid = self._host_slabs['greedy_row_valid'][:2 * decision_rows].view(2, decision_rows)
+-        valid_rows = arrays['greedy_row_valid'].reshape(2, decision_rows)
++        valid_rows = arrays['greedy_row_valid'][:2 * decision_rows].reshape(2, decision_rows)
+         valid_rows.fill(0)
+         greedy_rows = []
+         logit_stride = 8 if snapshot_mode == 2 else 4
+@@ -978,7 +985,7 @@ class TensorParallelRunner:
+         cached = getattr(self, '_greedy_result', None)
+         if cached is not None and cached[0] == version:
+             return cached[1][logit_row]
+-        rows = DECISION_ROWS
++        rows = self.target_decision_rows
+         merged = self._merge_packed_decisions(
+             self._target_decisions(rows), layout['greedy_rows'], rows)
+         self._greedy_result = (version, merged)
+diff --git a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+index 7a5ece6..cd3ccb8 100644
+--- a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
++++ b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+@@ -192,6 +192,25 @@ class ServingContractTest(unittest.TestCase):
+                         self.assertEqual(shape[1], 32)
+                         self.assertEqual(compact, ((4, expected, *shape[2:]), dtype))
+
++    def test_compact_capacity_uses_separate_snapshot_strides_and_wider_decisions(self):
++        with TemporaryDirectory() as folder:
++            path = Path(folder)
++            config = ServingConfig(path, (0, 1), prefix_cache=False, max_model_len=1024,
++                                   max_num_seqs=32, max_num_batched_tokens=1024,
++                                   long_prefill_token_threshold=32, speculative_method="orthrus",
++                                   speculative_tokens=7, orthrus_head=path, orthrus_verify_rows=8)
++            for capacity, expected_recurrent in ((16, 6), (32, 11)):
++                with self.subTest(capacity=capacity), patch(
++                    "serving.orthrus.runner.load_manifest", return_value=(False, 0),
++                ):
++                    runner = OrthrusRunner(replace(config, orthrus_compact_verify_capacity=capacity))
++                    conv, recurrent = (spec[0] for spec in runner.state_specs[4:])
++                    self.assertEqual((conv[1], recurrent[1]), (2 * capacity, expected_recurrent))
++                    self.assertEqual(runner.target_decision_rows, 8 * capacity)
++                    self.assertEqual(runner._target_decisions(8 * capacity).shape, (2, 8 * capacity, 16))
++            with self.assertRaisesRegex(ValueError, "Compact verification"):
++                replace(config, max_num_seqs=16, orthrus_compact_verify_capacity=32)
++
+     def test_environment_uses_wide_fixed_k8_verification_unless_overridden(self):
+         with TemporaryDirectory() as folder:
+             common = {"MODEL_ROOT": folder, "TASK_DEVICE": "0,1", "MAX_MODEL_LEN": "512",

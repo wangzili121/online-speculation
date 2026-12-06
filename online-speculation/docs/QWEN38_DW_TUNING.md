@@ -1847,3 +1847,9 @@ Orthrus 回放比 MTP3 慢 26.46%。其普通目标步骤 9.174 秒，其中混�
 另测了把 decay 和 key 合并写出、恢复时整组读取的布局。三档仍逐位一致。32 请求的递推加恢复由同轮完整快照的约 5.856 ms 增到 6.535 ms，48 层预算升至 3.094 GiB/rank。相较分开存放三个因子的布局，容量增加且相对完整快照的额外耗时扩大。保留分开的紧凑记录作为后续接入候选。 [合并搬运对照](validation/pypto-qwen38/tp2-round7-20261205/target-wide-gdn-factor-packet.json)
 
 两项 verifier 融合的联合候选 `a69dbc7` 通过 32 项 CPU 检查和 13 个 PyPTO 程序编译。61 卡 4/5 完成模型加载和预热后，首个对照臂启动长输出流，在两个融合开关均关闭时遇到 AICPU 507018。该轮未完成有效整流计时，设备进程已退出。复验使用同一候选并增加失败前的调用形状捕获。部署继续使用 `8e343a0`。 [整流探针](validation/pypto-qwen38/tp2-round7-20261205/q8-verifier-fusions-serving-probe.py)
+
+融合候选在 61 卡 0/1 的复验也在首个长流对照中报 507018，与 4/5 的故障同为 dispatch 154。捕获到的最后一次目标调用是 M1024、投影模式 9、融合选词模式 0。两边均未执行新的融合分支。现有证据把复现缩小到了候选代码生成后的普通大预填路径。另做一次仅将该形状切回常规投影的诊断。 [失败前设备调用](validation/pypto-qwen38/tp2-round7-20261205/q8-verifier-fusions-baseline-device-fault.json)
+
+完整 27B 的紧凑验证候选从发布版独立接入。验证组容量可选 16 或 32，256 行决策容量只在 32 槽启用。卷积的完整快照和 GDN 的压缩快照使用不同步长，每个验证组提交后才能复用。CPU 检查覆盖了两种容量的分配尺寸和不兼容配置，33 项通过。按实际分配的银行粒度，32 槽的 GDN 加卷积快照申请为 3.5625 GiB/rank，低于发布版八槽的 4.6172 GiB/rank。这是由代码形状计算的预算，未含词表等工作区。待同流实测逐 token、跨页恢复与吞吐后再选择部署宽度。 [候选补丁](validation/pypto-qwen38/tp2-round7-20261205/compact-wide-verifier-prototype.patch)
+
+vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一个检查点和逐位置记录。其后续 CUDA 路径还讨论了把更新推迟到下一步。Orthrus 下一步起草也会读主模型已提交状态，延后写回需同时保证起草和验证都读到已接受的前缀。 [DFlash2 RFC](https://github.com/vllm-project/vllm/issues/61761) · [CUDA 延迟写回实现](https://github.com/vllm-project/vllm/pull/69160)

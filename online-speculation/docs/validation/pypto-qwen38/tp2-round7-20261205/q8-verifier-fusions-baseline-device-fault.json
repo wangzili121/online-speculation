@@ -1,0 +1,77 @@
+{
+  "error": "RuntimeError('LocalMailboxEndpoint child failed (worker_id=0, code=1): chip_process dev=0: chip run: RuntimeError: chip run lane is poisoned: finalize_native_run failed with code 507018 (run_id=137 slot=0 generation=137 dispatch_id=154 run_epoch=154)')",
+  "launches": [
+    {
+      "shape": [
+        2,
+        64
+      ],
+      "program": "/data/disk1/wangzili/qwen38-tp2-orthrus-20261202/concurrent-orthrus/fixed-k8-auto-verifier-1k/jit/artifacts/ec33d2a4767512501a53cd3de09c8d1caf041a1090ec27332b4eaf1db08cd566/08050422cd2ce0f0c6604ef80ab8fa17ec9bf0ec6e98be78307474d04e3e0886/0e6e25b72a31daa29fa7f3dbbe172a70f59f4c05cd787905e293beec268092b0/ready",
+      "top1": 0,
+      "projection": 6
+    },
+    {
+      "shape": [
+        2,
+        64
+      ],
+      "program": "/data/disk1/wangzili/qwen38-tp2-orthrus-20261202/concurrent-orthrus/fixed-k8-auto-verifier-1k/jit/artifacts/ec33d2a4767512501a53cd3de09c8d1caf041a1090ec27332b4eaf1db08cd566/08050422cd2ce0f0c6604ef80ab8fa17ec9bf0ec6e98be78307474d04e3e0886/0e6e25b72a31daa29fa7f3dbbe172a70f59f4c05cd787905e293beec268092b0/ready",
+      "top1": 0,
+      "projection": 6
+    },
+    {
+      "shape": [
+        2,
+        64
+      ],
+      "program": "/data/disk1/wangzili/qwen38-tp2-orthrus-20261202/concurrent-orthrus/fixed-k8-auto-verifier-1k/jit/artifacts/ec33d2a4767512501a53cd3de09c8d1caf041a1090ec27332b4eaf1db08cd566/08050422cd2ce0f0c6604ef80ab8fa17ec9bf0ec6e98be78307474d04e3e0886/0e6e25b72a31daa29fa7f3dbbe172a70f59f4c05cd787905e293beec268092b0/ready",
+      "top1": 0,
+      "projection": 6
+    },
+    {
+      "shape": [
+        2,
+        64
+      ],
+      "program": "/data/disk1/wangzili/qwen38-tp2-orthrus-20261202/concurrent-orthrus/fixed-k8-auto-verifier-1k/jit/artifacts/ec33d2a4767512501a53cd3de09c8d1caf041a1090ec27332b4eaf1db08cd566/08050422cd2ce0f0c6604ef80ab8fa17ec9bf0ec6e98be78307474d04e3e0886/0e6e25b72a31daa29fa7f3dbbe172a70f59f4c05cd787905e293beec268092b0/ready",
+      "top1": 0,
+      "projection": 6
+    },
+    {
+      "shape": [
+        2,
+        32
+      ],
+      "program": "/data/disk1/wangzili/qwen38-tp2-orthrus-20261202/concurrent-orthrus/fixed-k8-auto-verifier-1k/jit/artifacts/ec33d2a4767512501a53cd3de09c8d1caf041a1090ec27332b4eaf1db08cd566/08050422cd2ce0f0c6604ef80ab8fa17ec9bf0ec6e98be78307474d04e3e0886/0e6e25b72a31daa29fa7f3dbbe172a70f59f4c05cd787905e293beec268092b0/ready",
+      "top1": 0,
+      "projection": 6
+    },
+    {
+      "shape": [
+        2,
+        448
+      ],
+      "program": "/data/disk1/wangzili/qwen38-tp2-orthrus-20261202/concurrent-orthrus/fixed-k8-auto-verifier-1k/jit/artifacts/ec33d2a4767512501a53cd3de09c8d1caf041a1090ec27332b4eaf1db08cd566/08050422cd2ce0f0c6604ef80ab8fa17ec9bf0ec6e98be78307474d04e3e0886/0e6e25b72a31daa29fa7f3dbbe172a70f59f4c05cd787905e293beec268092b0/ready",
+      "top1": 0,
+      "projection": 9
+    },
+    {
+      "shape": [
+        2,
+        1024
+      ],
+      "program": "/data/disk1/wangzili/qwen38-tp2-orthrus-20261202/concurrent-orthrus/fixed-k8-auto-verifier-1k/jit/artifacts/ec33d2a4767512501a53cd3de09c8d1caf041a1090ec27332b4eaf1db08cd566/08050422cd2ce0f0c6604ef80ab8fa17ec9bf0ec6e98be78307474d04e3e0886/0e6e25b72a31daa29fa7f3dbbe172a70f59f4c05cd787905e293beec268092b0/ready",
+      "top1": 0,
+      "projection": 9
+    },
+    {
+      "shape": [
+        2,
+        1024
+      ],
+      "program": "/data/disk1/wangzili/qwen38-tp2-orthrus-20261202/concurrent-orthrus/fixed-k8-auto-verifier-1k/jit/artifacts/ec33d2a4767512501a53cd3de09c8d1caf041a1090ec27332b4eaf1db08cd566/08050422cd2ce0f0c6604ef80ab8fa17ec9bf0ec6e98be78307474d04e3e0886/0e6e25b72a31daa29fa7f3dbbe172a70f59f4c05cd787905e293beec268092b0/ready",
+      "top1": 0,
+      "projection": 9
+    }
+  ]
+}
