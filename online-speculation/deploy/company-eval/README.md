@@ -37,7 +37,7 @@ Serving 从 Qwen fork 的 `a2-orthrus-tp2` 取固定提交 `de3a3358c6781cfeb79b
 
 ### 固定 head 推理对照
 
-`bash run.sh dspark-matrix` 用上游原生 serving `3e5d21c` 跑 AR 和 MTP3，用 `e1a0f70` 跑固定 head 的 Orthrus K8。三组共用 BF16 基模、PyPTO 运行时和同一对 A2 卡。脚本先按 DeepSpec 的官方种子和样本数取题，再从各数据集固定抽最多 128 道，合计 1,006 道候选。超过输入容量的题按编号和长度记录在 `report.json`，同一题单用于三组对照。
+`bash run.sh dspark-matrix` 用原生 serving `adeaeb1` 跑 AR 和 MTP3，用 `59217f6` 跑固定 head 的 Orthrus K8。两份版本都包含同一处 GDN 短 prefill 修复。三组共用 BF16 基模、PyPTO 运行时和同一对 A2 卡。脚本先按 DeepSpec 的官方种子和样本数取题，再从各数据集固定抽最多 128 道，合计 1,006 道候选。超过输入容量的题按编号和长度记录在 `report.json`，同一题单用于三组对照。
 
 并发 1、2、4 使用同样的题目和数据集内顺序。每档按该并发度成组发送请求，一组结束后发送下一组。每种方法预热后重放两遍，统一用 greedy、最多 256 输出 token、2048 总上下文，遇 EOS 停止。MTP 每轮最多三个候选，Orthrus 每轮最多七个候选，验证一次最多八行。报告记录实际达到的解码合批大小。
 
