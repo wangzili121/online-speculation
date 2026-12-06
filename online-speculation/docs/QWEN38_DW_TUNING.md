@@ -1907,3 +1907,9 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 两段递推对照使用同一个原生模型提交，把单请求、17–32 行且已有 Q/K 归一化的续接块交给现有 16 行递推两次。它在同版本镜像中通过了独立算子和完整 TP2 target 的设备代码生成。此处仅用于隔离 C128 路由，生产入口继续保留原实现。 [诊断补丁](validation/pypto-qwen38/tp2-round7-20261205/company-native-gdn-split-tail-diagnostic.patch)
 
 将相同版本的原生 C128 GDN 取出，在 61 卡 0 上单层运行。物理批为 32 行，有效长度分别为 17、18、19、31、32，合成的非零递推状态每次重置，每档八次。逐次在零填充和 NaN 填充间交替，有效输出和递推状态在同长度下按位一致，全部有限。按逐 token FP32 递推作为参考，BF16 输出最大绝对误差为 7.63e-6，FP32 状态为 2.98e-8。该实验覆盖了单算子的尾行屏蔽，完整 TP2 图中的状态交接、共享工作区和运行时调度还需用整流复现验证。 [单卡原始数值](validation/pypto-qwen38/tp2-round7-20261205/company-native-c128-short-tail-61-npu0.json) · [独立算子探针](validation/pypto-qwen38/tp2-round7-20261205/company-native-c128-short-tail-check.py)
+
+另一次 2/3 卡原生 AR 重放在第 93 批失败。AIME25 第 10 题总长 533，故障块从位置 512 起处理 21 个 token，物理批仍为 32 行。故障后 rank 1 的 GDN bank 6 最先出现 65,536 个非有限值，对应四个完整 head。同一层卷积历史有限。早先第 30 批的故障落在另一层和另一 rank。第 30 批的带前态读回复跑通过了该题，其前态数据不能代替第 93 批的故障前态。 [第 93 批重放](validation/pypto-qwen38/tp2-round7-20261205/company-native-gdn-nan-replay-batch93.json) · [第 93 批逐层读回](validation/pypto-qwen38/tp2-round7-20261205/company-native-gdn-nan-layer-audit-batch93.json)
+
+### M1024 投影与 TP 通信隔离
+
+候选 `73a73e4` 保留宽投影并新增使用常规 TP 归约的模式 11。61 卡 2/3 的 32 路基准在第一条控制流的 M1024 标准投影（模式 0）报设备错误 507018，候选模式还没有运行。这轮没有对照吞吐。此错误的失败形状和现象均与单请求续接块的 NaN 分开记录。 [失败前派发记录](validation/pypto-qwen38/tp2-round7-20261205/m1024-collective-standard-control-device-fault.json)
