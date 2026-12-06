@@ -1,0 +1,478 @@
+{
+  "identity": {
+    "cards": "3,4",
+    "tp": 2
+  },
+  "complete": true,
+  "history_lengths": [
+    127,
+    255,
+    383,
+    511,
+    639,
+    767,
+    895,
+    991,
+    127,
+    255,
+    383,
+    511,
+    639,
+    767,
+    895,
+    991,
+    127,
+    255,
+    383,
+    511,
+    639,
+    767,
+    895,
+    991,
+    127,
+    255,
+    383,
+    511,
+    639,
+    767,
+    895,
+    991
+  ],
+  "block": 8,
+  "candidates": 7,
+  "logit_shape": [
+    7,
+    248320
+  ],
+  "cases": [
+    {
+      "live": 9,
+      "wide_bucket": 16,
+      "baseline_groups": [
+        8,
+        1
+      ],
+      "equal_logits": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "max_logit_error": 0.0,
+      "equal_candidates": true,
+      "ms": {
+        "split": [
+          108.343237,
+          107.66882,
+          107.031282,
+          107.264965,
+          106.984121,
+          108.048974
+        ],
+        "wide": [
+          84.950992,
+          85.269655,
+          85.170764,
+          85.088814,
+          84.968403,
+          85.257545
+        ]
+      },
+      "median_ms": {
+        "split": 107.4668925,
+        "wide": 85.129789
+      }
+    },
+    {
+      "live": 12,
+      "wide_bucket": 16,
+      "baseline_groups": [
+        8,
+        4
+      ],
+      "equal_logits": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "max_logit_error": 0.0,
+      "equal_candidates": true,
+      "ms": {
+        "split": [
+          124.909155,
+          123.046083,
+          129.76134,
+          123.319137,
+          124.682602,
+          122.442016
+        ],
+        "wide": [
+          89.573244,
+          89.876788,
+          90.665117,
+          89.677775,
+          89.636745,
+          89.422693
+        ]
+      },
+      "median_ms": {
+        "split": 124.0008695,
+        "wide": 89.65726000000001
+      }
+    },
+    {
+      "live": 15,
+      "wide_bucket": 16,
+      "baseline_groups": [
+        8,
+        7
+      ],
+      "equal_logits": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "max_logit_error": 0.0,
+      "equal_candidates": true,
+      "ms": {
+        "split": [
+          136.565407,
+          135.626766,
+          135.08236,
+          135.505375,
+          134.886637,
+          136.371084
+        ],
+        "wide": [
+          93.990404,
+          94.191157,
+          93.923214,
+          93.65308,
+          94.006525,
+          93.843483
+        ]
+      },
+      "median_ms": {
+        "split": 135.5660705,
+        "wide": 93.95680899999999
+      }
+    },
+    {
+      "live": 16,
+      "wide_bucket": 16,
+      "baseline_groups": [
+        8,
+        8
+      ],
+      "equal_logits": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "max_logit_error": 0.0,
+      "equal_candidates": true,
+      "ms": {
+        "split": [
+          136.772499,
+          134.567483,
+          134.162629,
+          133.457871,
+          133.383591,
+          133.787255
+        ],
+        "wide": [
+          94.53043,
+          94.309118,
+          93.693091,
+          93.949214,
+          93.575659,
+          93.473529
+        ]
+      },
+      "median_ms": {
+        "split": 133.974942,
+        "wide": 93.8211525
+      }
+    },
+    {
+      "live": 20,
+      "wide_bucket": 32,
+      "baseline_groups": [
+        16,
+        4
+      ],
+      "equal_logits": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "max_logit_error": 0.0,
+      "equal_candidates": true,
+      "ms": {
+        "split": [
+          147.774264,
+          146.826162,
+          146.204416,
+          146.806883,
+          148.012046,
+          146.893004
+        ],
+        "wide": [
+          138.979564,
+          138.877273,
+          140.3836,
+          140.230948,
+          140.541461,
+          138.823382
+        ]
+      },
+      "median_ms": {
+        "split": 146.859583,
+        "wide": 139.605256
+      }
+    },
+    {
+      "live": 24,
+      "wide_bucket": 32,
+      "baseline_groups": [
+        16,
+        8
+      ],
+      "equal_logits": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "max_logit_error": 0.0,
+      "equal_candidates": true,
+      "ms": {
+        "split": [
+          162.385769,
+          161.665751,
+          160.7392,
+          163.158148,
+          162.52957,
+          161.110874
+        ],
+        "wide": [
+          145.863992,
+          145.879252,
+          145.401237,
+          145.587969,
+          146.149535,
+          145.201045
+        ]
+      },
+      "median_ms": {
+        "split": 162.02576,
+        "wide": 145.7259805
+      }
+    },
+    {
+      "live": 28,
+      "wide_bucket": 32,
+      "baseline_groups": [
+        16,
+        8,
+        4
+      ],
+      "equal_logits": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "max_logit_error": 0.0,
+      "equal_candidates": true,
+      "ms": {
+        "split": [
+          214.377488,
+          213.595739,
+          213.316496,
+          214.64242,
+          214.142585,
+          213.099684
+        ],
+        "wide": [
+          151.385234,
+          151.323784,
+          151.317653,
+          151.82194,
+          151.271573,
+          151.05255
+        ]
+      },
+      "median_ms": {
+        "split": 213.86916200000002,
+        "wide": 151.3207185
+      }
+    },
+    {
+      "live": 32,
+      "wide_bucket": 32,
+      "baseline_groups": [
+        16,
+        16
+      ],
+      "equal_logits": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "max_logit_error": 0.0,
+      "equal_candidates": true,
+      "ms": {
+        "split": [
+          191.229386,
+          191.136494,
+          190.318396,
+          189.668818,
+          188.699377,
+          189.617047
+        ],
+        "wide": [
+          158.92643,
+          159.82705,
+          159.077541,
+          159.107612,
+          157.940049,
+          157.970729
+        ]
+      },
+      "median_ms": {
+        "split": 189.993607,
+        "wide": 159.0019855
+      }
+    }
+  ]
+}
