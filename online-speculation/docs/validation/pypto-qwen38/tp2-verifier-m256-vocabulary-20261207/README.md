@@ -9,4 +9,4 @@
 | 256 | 10.88 ms | 1.87–1.89 ms |
 | 193 | 10.01–10.02 ms | 1.87–1.89 ms |
 
-集成候选 `d3b9265` 只对 32 个完整 K8 span 的纯 greedy verifier 启用实验模式。双卡验证包括 255→256 跨页、接受长度 1–8、回滚后 KV/卷积/GDN 状态、下一步全词表 logits，以及同进程真实 head 和受控回放的服务结果。部署默认仍采用原 verifier 词表路径。[原始记录](results-with-device.json)
+集成候选 `a700700` 只对 32 个完整 K8 span 的纯 greedy verifier 启用实验模式。双卡验证包括 255→256 跨页、接受长度 1–8、回滚后 KV/卷积/GDN 状态、下一步全词表 logits，以及同进程真实 head 和受控回放的服务结果。部署默认仍采用原 verifier 词表路径。[原始记录](results-with-device.json)
