@@ -1923,3 +1923,9 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 61 卡 4 的单算子对照直接复现了异常。两臂使用同样的模型源代码基线、CANN 和合成 GDN 前态。原版首次执行 17-token 块时，有效输出有 4,352 个非有限值，GDN 状态有 32,768 个非有限值，等于两个完整 head。替换短尾的跨核交接为明确的设备任务依赖后，五档长度的 40 次全部有限，原版同卡其余 32 次正常调用与候选逐位一致。此前卡 0 正常完成的 40 次也与候选逐位一致。
 
 候选保留 C128 的 FP32 矩阵乘与 BF16 舍入，只在单请求的不足 128 token 的算子调用中分开执行预测、残差、贡献和状态提交。128-token 完整块和更长的 fused scan 继续走原路径。原生分支候选为 `9b87ffb`，Orthrus 分支候选为 `1538410`。本记录提交时，真实 TP2 故障流仍在验收。 [同卡原版](validation/pypto-qwen38/tp2-round7-20261205/c128-ordered-tail-npu4-baseline.json) · [同卡候选](validation/pypto-qwen38/tp2-round7-20261205/c128-ordered-tail-npu4-candidate.json) · [改动](validation/pypto-qwen38/tp2-round7-20261205/c128-ordered-tail-patch.py)
+
+### 以相同短预填修复重建 TP2 基线
+
+黄区评测入口 `a7c323f0` 使用共同的 GDN 短块修复。性能矩阵使用带同一修复的原生主仓 `adeaeb1` 和紧凑 verifier 候选 `e6ce476`。在 61 的 0/1 卡，32 个槽、1024 全局预算、单请求 prefill 32，纯 AR 已完成 1、2、3、4、8 和 32 活跃请求。32 路还连续补入八条请求。原始未修复版的输出和吞吐独立保留。 [纯 AR 摘要](validation/pypto-qwen38/tp2-gdn-refill-20261207/repaired-native-ar-summary.json)
+
+短 prefill 候选把独立请求的归一化与递推合批，沿用单请求内逐 token 的计算顺序。61 卡 4 上用真实 TP2 单 rank 形状、打乱的物理槽、非零初始状态和 NaN 填充对照，1、2、4、8、16、32 路的有效 BF16 输出和 FP32 状态均逐位一致。8 路单层中位耗时由 3.036 降到 2.762 ms，32 路由 6.333 变为 6.446 ms，其余档没有一致收益。部署保留当前短块递推。 [测点](validation/pypto-qwen38/tp2-gdn-refill-20261207/grouped-short-prefill.json) · [独立探针](validation/pypto-qwen38/tp2-gdn-refill-20261207/grouped-short-prefill-check.py) · [候选差异](validation/pypto-qwen38/tp2-gdn-refill-20261207/grouped-short-prefill.patch)
