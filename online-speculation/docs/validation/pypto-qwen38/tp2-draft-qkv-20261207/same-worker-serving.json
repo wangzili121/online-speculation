@@ -1,0 +1,293 @@
+{
+  "source": "7f5c313d495811a7386ee241ea2fcf17271441d9",
+  "cards": "0,1",
+  "host": "liteserver-cf0e-2.novalocal",
+  "cpu_tests": 34,
+  "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "head_manifest": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "samples": [
+    {
+      "concurrency": 1,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 18.470320064000003,
+      "tok_s": 55.44029537397408,
+      "rng_hashes": null,
+      "ttft_p50_ms": 556.926219,
+      "tpot_p50_ms": 13.783660799212598,
+      "tpot_p95_ms": 13.796044755905513,
+      "stats": {
+        "proposed": 1169,
+        "accepted": 840,
+        "rejected_rounds": 168,
+        "draft_ns": 6377240219,
+        "verify_ns": 11585661223,
+        "rounds": 168,
+        "verify_calls": 168,
+        "restore_ns": 286907821
+      },
+      "fused": false,
+      "pattern": "near",
+      "first_difference": null,
+      "draft_qkv_dispatch": {
+        "1:0": {
+          "calls": 168,
+          "elapsed_ns": 6294695827
+        }
+      },
+      "accepted_per_round": 5.0
+    },
+    {
+      "concurrency": 1,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 18.500808762000002,
+      "tok_s": 55.348931669585134,
+      "rng_hashes": null,
+      "ttft_p50_ms": 560.009069,
+      "tpot_p50_ms": 13.801496866141733,
+      "tpot_p95_ms": 13.846785338582677,
+      "stats": {
+        "proposed": 1169,
+        "accepted": 840,
+        "rejected_rounds": 168,
+        "draft_ns": 6379986186,
+        "verify_ns": 11602115142,
+        "rounds": 168,
+        "verify_calls": 168,
+        "restore_ns": 292427792
+      },
+      "fused": true,
+      "pattern": "near",
+      "first_difference": null,
+      "draft_qkv_dispatch": {
+        "1:1": {
+          "calls": 168,
+          "elapsed_ns": 6296949182
+        }
+      },
+      "accepted_per_round": 5.0
+    },
+    {
+      "concurrency": 1,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 28.288922797,
+      "tok_s": 36.19791419235637,
+      "rng_hashes": null,
+      "ttft_p50_ms": 559.909503,
+      "tpot_p50_ms": 23.915751047244093,
+      "tpot_p95_ms": 25.595802393700787,
+      "stats": {
+        "proposed": 2011,
+        "accepted": 722,
+        "rejected_rounds": 277,
+        "draft_ns": 11128161138,
+        "verify_ns": 16378718463,
+        "rounds": 293,
+        "verify_calls": 293,
+        "restore_ns": 455271387
+      },
+      "fused": false,
+      "pattern": "real",
+      "first_difference": null,
+      "draft_qkv_dispatch": {
+        "1:0": {
+          "calls": 293,
+          "elapsed_ns": 10980089511
+        }
+      },
+      "accepted_per_round": 2.464163822525597
+    },
+    {
+      "concurrency": 1,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 28.289158320000002,
+      "tok_s": 36.197612824558576,
+      "rng_hashes": null,
+      "ttft_p50_ms": 560.1765605,
+      "tpot_p50_ms": 23.888896688976377,
+      "tpot_p95_ms": 25.56683686614173,
+      "stats": {
+        "proposed": 2011,
+        "accepted": 722,
+        "rejected_rounds": 277,
+        "draft_ns": 11136593994,
+        "verify_ns": 16375355967,
+        "rounds": 293,
+        "verify_calls": 293,
+        "restore_ns": 450865159
+      },
+      "fused": true,
+      "pattern": "real",
+      "first_difference": null,
+      "draft_qkv_dispatch": {
+        "1:1": {
+          "calls": 293,
+          "elapsed_ns": 10989184148
+        }
+      },
+      "accepted_per_round": 2.464163822525597
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 17.695381336,
+      "tok_s": 289.3410377985877,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5085.124894500001,
+      "tpot_p50_ms": 58.103390480314964,
+      "tpot_p95_ms": 64.53865056692914,
+      "stats": {
+        "proposed": 5745,
+        "accepted": 4146,
+        "rejected_rounds": 804,
+        "draft_ns": 4615424046,
+        "verify_ns": 12377138117,
+        "rounds": 839,
+        "verify_calls": 42,
+        "restore_ns": 383233980
+      },
+      "fused": false,
+      "pattern": "near",
+      "first_difference": null,
+      "draft_qkv_dispatch": {
+        "32:0": {
+          "calls": 21,
+          "elapsed_ns": 3133285433
+        },
+        "8:0": {
+          "calls": 21,
+          "elapsed_ns": 1372368896
+        }
+      },
+      "accepted_per_round": 4.941597139451728
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 17.636860717,
+      "tok_s": 290.3010962186077,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5138.9834745,
+      "tpot_p50_ms": 57.87570350393701,
+      "tpot_p95_ms": 64.8044458031496,
+      "stats": {
+        "proposed": 5755,
+        "accepted": 4153,
+        "rejected_rounds": 805,
+        "draft_ns": 4601613628,
+        "verify_ns": 12329593841,
+        "rounds": 840,
+        "verify_calls": 42,
+        "restore_ns": 382569809
+      },
+      "fused": true,
+      "pattern": "near",
+      "first_difference": null,
+      "draft_qkv_dispatch": {
+        "32:1": {
+          "calls": 21,
+          "elapsed_ns": 3116144249
+        },
+        "8:0": {
+          "calls": 21,
+          "elapsed_ns": 1372063958
+        }
+      },
+      "accepted_per_round": 4.944047619047619
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 26.54537784,
+      "tok_s": 192.87726966481182,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5198.547944,
+      "tpot_p50_ms": 106.12899881102362,
+      "tpot_p95_ms": 109.74073311811024,
+      "stats": {
+        "proposed": 9442,
+        "accepted": 3437,
+        "rejected_rounds": 1325,
+        "draft_ns": 8631244203,
+        "verify_ns": 17031454493,
+        "rounds": 1376,
+        "verify_calls": 97,
+        "restore_ns": 451959777
+      },
+      "fused": false,
+      "pattern": "real",
+      "first_difference": null,
+      "draft_qkv_dispatch": {
+        "32:0": {
+          "calls": 31,
+          "elapsed_ns": 4624299765
+        },
+        "4:0": {
+          "calls": 24,
+          "elapsed_ns": 1245616112
+        },
+        "8:0": {
+          "calls": 36,
+          "elapsed_ns": 2345624436
+        },
+        "1:0": {
+          "calls": 6,
+          "elapsed_ns": 224716264
+        }
+      },
+      "accepted_per_round": 2.4978197674418605
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 26.624493324000003,
+      "tok_s": 192.30412904739487,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5190.570728,
+      "tpot_p50_ms": 105.97627178740157,
+      "tpot_p95_ms": 109.67319856692913,
+      "stats": {
+        "proposed": 9442,
+        "accepted": 3437,
+        "rejected_rounds": 1325,
+        "draft_ns": 8636004165,
+        "verify_ns": 17064622265,
+        "rounds": 1376,
+        "verify_calls": 97,
+        "restore_ns": 468823262
+      },
+      "fused": true,
+      "pattern": "real",
+      "first_difference": null,
+      "draft_qkv_dispatch": {
+        "32:1": {
+          "calls": 31,
+          "elapsed_ns": 4595848102
+        },
+        "4:0": {
+          "calls": 24,
+          "elapsed_ns": 1249345826
+        },
+        "8:0": {
+          "calls": 36,
+          "elapsed_ns": 2362518620
+        },
+        "1:1": {
+          "calls": 6,
+          "elapsed_ns": 227692090
+        }
+      },
+      "accepted_per_round": 2.4978197674418605
+    }
+  ],
+  "complete": true,
+  "mixed_tokens_and_rng_exact": true
+}
