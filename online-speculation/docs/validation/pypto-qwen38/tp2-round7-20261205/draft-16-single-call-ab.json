@@ -1,0 +1,77 @@
+{
+  "identity": {
+    "cards": "3,4",
+    "tp": 2
+  },
+  "complete": true,
+  "history_lengths": [
+    127,
+    255,
+    383,
+    511,
+    639,
+    767,
+    895,
+    991,
+    127,
+    255,
+    383,
+    511,
+    639,
+    767,
+    895,
+    991
+  ],
+  "block": 8,
+  "candidates": 7,
+  "torch_shape_per_request": [
+    7,
+    248320
+  ],
+  "equal_logits": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "max_logit_error": 0.0,
+  "equal_candidates": true,
+  "ms": {
+    "two_m64": [
+      134.887305,
+      133.419419,
+      134.323799,
+      133.812233,
+      133.662232,
+      133.476129,
+      133.301468,
+      134.104707
+    ],
+    "one_m128": [
+      93.71365,
+      93.917142,
+      93.765371,
+      93.667119,
+      93.394006,
+      93.789051,
+      93.388346,
+      93.72833
+    ]
+  },
+  "median_ms": {
+    "two_m64": 133.7372325,
+    "one_m128": 93.72099
+  }
+}
