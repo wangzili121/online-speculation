@@ -1905,3 +1905,5 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 故障后读回的状态显示，最早出现非有限值的 GDN 递推 bank 是索引 3，对应第 5 个 Transformer block。rank 0 中有 16,384 个非有限元素，等于一个完整的 128×128 递推 head。该层两个 rank 的卷积缓存全为有限值，首个完整注意力层在当前块的 key cache 也为有限值。故障前一 token 的所有采样 key 均为有限值。这个读回是故障后截面，下一步检查同层进入短尾递推前的状态和 Q/K/V，才能区分上游传入和算子内首次产生。 [逐层读回](validation/pypto-qwen38/tp2-round7-20261205/company-native-gdn-nan-layer-audit.json)
 
 两段递推对照使用同一个原生模型提交，把单请求、17–32 行且已有 Q/K 归一化的续接块交给现有 16 行递推两次。它在同版本镜像中通过了独立算子和完整 TP2 target 的设备代码生成。此处仅用于隔离 C128 路由，生产入口继续保留原实现。 [诊断补丁](validation/pypto-qwen38/tp2-round7-20261205/company-native-gdn-split-tail-diagnostic.patch)
+
+将相同版本的原生 C128 GDN 取出，在 61 卡 0 上单层运行。物理批为 32 行，有效长度分别为 17、18、19、31、32，合成的非零递推状态每次重置，每档八次。逐次在零填充和 NaN 填充间交替，有效输出和递推状态在同长度下按位一致，全部有限。按逐 token FP32 递推作为参考，BF16 输出最大绝对误差为 7.63e-6，FP32 状态为 2.98e-8。该实验覆盖了单算子的尾行屏蔽，完整 TP2 图中的状态交接、共享工作区和运行时调度还需用整流复现验证。 [单卡原始数值](validation/pypto-qwen38/tp2-round7-20261205/company-native-c128-short-tail-61-npu0.json) · [独立算子探针](validation/pypto-qwen38/tp2-round7-20261205/company-native-c128-short-tail-check.py)
