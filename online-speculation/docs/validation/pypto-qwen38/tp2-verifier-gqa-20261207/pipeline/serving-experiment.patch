@@ -1,5 +1,5 @@
 diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
-index ae1b955..1dbbb1a 100644
+index ae1b955..f594c42 100644
 --- a/pypto-serving-qwen3.8-27B/serving/model.py
 +++ b/pypto-serving-qwen3.8-27B/serving/model.py
 @@ -2173 +2173 @@ def write_target_kv(k: pl.Tensor, v: pl.Tensor, counts: pl.Tensor, row_offsets:
@@ -77,19 +77,22 @@ index ae1b955..1dbbb1a 100644
 -                           direct_tp: pl.Scalar[pl.INT32], wide_snapshot: pl.Scalar[pl.INT32]):
 +                           direct_tp: pl.Scalar[pl.INT32], wide_snapshot: pl.Scalar[pl.INT32],
 +                           pipeline_verification: pl.Scalar[pl.INT32]):
-@@ -3825 +3860,4 @@ def full_attention_scratch(x: pl.Tensor, qkv_w: pl.Tensor, qgamma: pl.Tensor, kg
--    if wide_snapshot == 2:
-+    if wide_snapshot == 2 and pipeline_verification == 1:
-+        verify_attention_eight_queries(fa_q_ws, fa_gate_ws, counts, row_offsets, positions, slots, tables,
-+                                       kpool, vpool, fa_attended_ws, layer, minimum_position)
-+    elif wide_snapshot == 2:
-@@ -6125 +6163 @@ def model_fwd_body(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[24
+@@ -3826,2 +3861,6 @@ def full_attention_scratch(x: pl.Tensor, qkv_w: pl.Tensor, qgamma: pl.Tensor, kg
+-        verify_attention_groups(fa_q_ws, fa_gate_ws, counts, row_offsets, positions, slots, tables,
+-                                kpool, vpool, fa_attended_ws, layer, minimum_position)
++        if pipeline_verification == 1:
++            verify_attention_eight_queries(fa_q_ws, fa_gate_ws, counts, row_offsets, positions, slots, tables,
++                                           kpool, vpool, fa_attended_ws, layer, minimum_position)
++        else:
++            verify_attention_groups(fa_q_ws, fa_gate_ws, counts, row_offsets, positions, slots, tables,
++                                    kpool, vpool, fa_attended_ws, layer, minimum_position)
+@@ -6125 +6164 @@ def model_fwd_body(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[24
 -                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, verify_mode, attention_output, use_large_mixed, direct_attention)
 +                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, verify_mode, attention_output, use_large_mixed, direct_attention, 0, 0)
-@@ -6683 +6721,2 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+@@ -6683 +6722,2 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
 -        paired_target = pl.cast(qkv_mode == 13, pl.INT32)
 +        pipeline_verification = pl.cast(qkv_mode == 16, pl.INT32)
 +        paired_target = pl.cast(qkv_mode == 13, pl.INT32) + pipeline_verification
-@@ -7027 +7066 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+@@ -7027 +7067 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
 -                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, forward_mode, attention_output, use_large_mixed, direct_attention, snapshot_mode)
 +                        full_attention_scratch(normalized, full_qkvw, full_qg, full_kg, full_ow, cos, sin, counts, row_offsets, positions, slot_ids, block_tables, key_pool, value_pool, attention_partial, full, 0, attn_qkv, attn_q, attn_k, attn_gate, attn_attended, wide_decode_projections, forward_mode, attention_output, use_large_mixed, direct_attention, snapshot_mode, pipeline_verification)
