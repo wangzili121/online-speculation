@@ -1,0 +1,146 @@
+{
+  "source": "be840bdb5f30b41336378721656bd5c7f173e2c6",
+  "host": "liteserver-cf0e-2.novalocal",
+  "cards": "6,7",
+  "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "head_manifest": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+  "budget": 1024,
+  "per_request_prefill": 32,
+  "complete": true,
+  "samples": [
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 29.557567382000002,
+      "tok_s": 173.22129165196398,
+      "rng_hashes": null,
+      "ttft_p50_ms": 8351.4405235,
+      "tpot_p50_ms": 104.52885902362203,
+      "tpot_p95_ms": 108.5879589527559,
+      "stats": {
+        "proposed": 9434,
+        "accepted": 3432,
+        "rejected_rounds": 1323,
+        "draft_ns": 8622595074,
+        "verify_ns": 19979722216,
+        "rounds": 1372,
+        "verify_calls": 97,
+        "restore_ns": 457817398
+      },
+      "pattern": "real",
+      "first_difference": null,
+      "target_routes": {
+        "top1_0_projection_9": 16,
+        "top1_0_projection_13": 7,
+        "top1_0_projection_0": 8,
+        "top1_3_projection_13": 31,
+        "top1_0_projection_6": 59,
+        "top1_0_projection_2": 7
+      },
+      "accepted_per_round": 2.501457725947522
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 17.50001556,
+      "tok_s": 292.57116843386393,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5074.7733575,
+      "tpot_p50_ms": 56.731711712598425,
+      "tpot_p95_ms": 62.468671740157475,
+      "stats": {
+        "proposed": 5741,
+        "accepted": 4142,
+        "rejected_rounds": 804,
+        "draft_ns": 4613876442,
+        "verify_ns": 12169686794,
+        "rounds": 839,
+        "verify_calls": 42,
+        "restore_ns": 382900543
+      },
+      "pattern": "near",
+      "first_difference": null,
+      "target_routes": {
+        "top1_0_projection_9": 15,
+        "top1_0_projection_13": 7,
+        "top1_0_projection_0": 4,
+        "top1_3_projection_13": 21,
+        "top1_0_projection_6": 21
+      },
+      "accepted_per_round": 4.9368295589988085
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 15.466680596000002,
+      "tok_s": 331.0341846280925,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5080.045156,
+      "tpot_p50_ms": 45.799200137795275,
+      "tpot_p95_ms": 51.56053248031496,
+      "stats": {
+        "proposed": 4626,
+        "accepted": 4306,
+        "rejected_rounds": 320,
+        "draft_ns": 3735302082,
+        "verify_ns": 11219859830,
+        "rounds": 680,
+        "verify_calls": 34,
+        "restore_ns": 204920634
+      },
+      "pattern": "high",
+      "first_difference": null,
+      "target_routes": {
+        "top1_0_projection_9": 15,
+        "top1_0_projection_13": 7,
+        "top1_0_projection_0": 3,
+        "top1_3_projection_13": 17,
+        "top1_0_projection_6": 17
+      },
+      "accepted_per_round": 6.33235294117647
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 14.798301359000002,
+      "tok_s": 345.98565577164226,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5079.2844425,
+      "tpot_p50_ms": 42.09326595669292,
+      "tpot_p95_ms": 47.831014732283464,
+      "stats": {
+        "proposed": 4346,
+        "accepted": 4346,
+        "rejected_rounds": 0,
+        "draft_ns": 3510220774,
+        "verify_ns": 10994544062,
+        "rounds": 640,
+        "verify_calls": 32,
+        "restore_ns": 14968427
+      },
+      "pattern": "all_candidates",
+      "first_difference": null,
+      "target_routes": {
+        "top1_0_projection_9": 15,
+        "top1_0_projection_13": 7,
+        "top1_0_projection_0": 3,
+        "top1_3_projection_13": 16,
+        "top1_0_projection_6": 16
+      },
+      "accepted_per_round": 6.790625
+    }
+  ],
+  "cross_page_qualification": {
+    "candidate": "a7007008505fc96dd54934154f0e75d909a64311",
+    "cards": "6,7",
+    "candidate_to_release_sha256": "1576640546f8393a0467938760e389645339f5ef989df5ebe301c88d5ecb7b71"
+  },
+  "baseline_mtp3": 343.101701484165,
+  "baseline_mtp3_source": "adeaeb1cb0426bc2052815e843b177188a100ef8"
+}
