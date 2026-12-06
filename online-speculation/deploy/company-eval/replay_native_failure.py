@@ -37,10 +37,10 @@ def failing_wave(report, workload, stage=None):
     raise ValueError("Failed request is absent from the saved stream")
 
 
-def logits_summary(runner, shard, rank, row, vocab):
+def row_summary(runner, shard, rank, row, width):
     import torch
 
-    logits = torch.empty(vocab, dtype=torch.bfloat16)
+    logits = torch.empty(width, dtype=torch.bfloat16)
     runner._worker_call(
         "copy_from", logits.data_ptr(), shard.data_ptr, logits.nbytes,
         src_offset=row * logits.nbytes, worker_id=rank,
@@ -48,7 +48,7 @@ def logits_summary(runner, shard, rank, row, vocab):
     finite = logits.isfinite()
     invalid = (~finite).nonzero()
     return dict(
-        size=vocab, finite=int(finite.sum()), nan=int(logits.isnan().sum()),
+        size=width, finite=int(finite.sum()), nan=int(logits.isnan().sum()),
         posinf=int(logits.isposinf().sum()), neginf=int(logits.isneginf().sum()),
         first_invalid=int(invalid[0, 0]) if invalid.numel() else None,
         max_finite=float(logits[finite].max()) if finite.any() else None,
@@ -68,13 +68,26 @@ def capture_failure(runner, packet, valid_rows, vocab, path):
         if all(status == 1 for _, _, status in decisions):
             continue
         item = dict(row=row, ranks=[])
+        if layout:
+            request_index, compact_row = divmod(row, 4)
+            counts = layout["counts"]
+            count = counts[request_index]
+            item["hidden_row"] = sum(counts[:request_index]) + count - min(4, count) + compact_row
         for rank, (token, score, status) in enumerate(decisions):
             entry = dict(rank=rank, token=int(token), score=score, status=int(status))
             try:
                 shard = runner.outputs[key][1].shards[rank]
-                entry["logits"] = logits_summary(runner, shard, rank, row, vocab)
+                entry["logits"] = row_summary(runner, shard, rank, row, vocab)
             except Exception as error:
                 entry["readback_error"] = repr(error)
+            if layout:
+                try:
+                    from serving.runtime import HIDDEN
+
+                    hidden = runner.outputs[key][0].shards[rank]
+                    entry["hidden"] = row_summary(runner, hidden, rank, item["hidden_row"], HIDDEN)
+                except Exception as error:
+                    entry["hidden_readback_error"] = repr(error)
             item["ranks"].append(entry)
         record["rows"].append(item)
     atomic_json(path, record)
