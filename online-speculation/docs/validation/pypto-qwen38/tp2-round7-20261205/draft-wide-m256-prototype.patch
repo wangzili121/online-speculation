@@ -1,0 +1,166 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+index f97c450..823a20d 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -46,8 +46,9 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+     from serving.model import (
+         delta_gate, delta_normalize, embed, ffn_gate_up_nz_m16, ffn_gate_up_nz_m16_streaming,
+         ffn_gate_up_nz_m32, ffn_gate_up_nz_m64, ffn_gate_up_nz_m128,
+-        linear_bf16_m16, linear_bf16_m32,
++        linear_bf16_m16, linear_bf16_m32, linear_projection_pair_m128,
+         linear_partial_m16, linear_partial_m32, linear_partial_m64, linear_partial_m128,
++        linear_partial_down_pair_m128, prefill_gate_up_pair_rows,
+         norm_rope, packed_greedy_inline, prepare_heads,
+         residual_add, rms_norm, tp_finish,
+     )
+@@ -101,12 +102,20 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+     def gate_up128(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
+         return ffn_gate_up_nz_m128(x, weight, out, 16, 64, 128, tail_only=False)
+
++    @pl.jit.inline
++    def projection256(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
++        return linear_projection_pair_m128(x, weight, out, use_row_bands=True)
++
++    @pl.jit.inline
++    def partial256(x: pl.Tensor, weight: pl.Tensor, out: pl.Tensor):
++        return linear_partial_m128(x, weight, out, 0)
++
+     projection = {16: projection16, 32: linear_bf16_m32,
+-                  64: projection_wide, 128: projection_wide}[rows_per_dispatch]
++                  64: projection_wide, 128: projection_wide, 256: projection256}[rows_per_dispatch]
+     row_projection = {16: partial16, 32: linear_partial_m32,
+-                      64: partial64, 128: partial128}[rows_per_dispatch]
++                      64: partial64, 128: partial128, 256: partial256}[rows_per_dispatch]
+     mlp_gate_up = {16: gate_up16, 32: gate_up32,
+-                   64: ffn_gate_up_nz_m64, 128: gate_up128}[rows_per_dispatch]
++                   64: ffn_gate_up_nz_m64, 128: gate_up128, 256: prefill_gate_up_pair_rows}[rows_per_dispatch]
+     pack_hidden = make_pack(batch_size, physical_block_rows, 5120)
+     pack_rope = make_pack(batch_size, physical_block_rows, 64)
+     expand_hidden = make_expand(batch_size, physical_block_rows, 5120)
+@@ -518,6 +527,8 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                             orthrus_m16_row_projection(middle, down_w, partial, 17)
+                         else:
+                             row_projection(middle, down_w, partial)
++                    elif rows_per_dispatch == 256:
++                        linear_partial_down_pair_m128(middle, down_w, partial)
+                     else:
+                         row_projection(middle, down_w, partial)
+                 if use_fused_post_norm:
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_layout.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_layout.py
+index fcca13b..6531e3d 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_layout.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_layout.py
+@@ -2,7 +2,7 @@
+
+
+ def row_geometry(batch_size, physical_rows):
+-    if type(batch_size) is not int or batch_size not in (1, 2, 4, 8, 16):
++    if type(batch_size) is not int or batch_size not in (1, 2, 4, 8, 16, 32):
+         raise ValueError("expected 1, 2, 4, 8 or 16 draft blocks")
+     if (type(physical_rows) is not int or physical_rows not in (8, 16, 32)
+             or batch_size == 1 and physical_rows == 8
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index 9858810..d829fac 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -24,7 +24,9 @@ from .verification import (
+
+ VERIFY_ROWS = 4
+ DRAFT_WIDE_GROUP = 16
+-DRAFT_BATCHES = (1, 2, 4, 8, DRAFT_WIDE_GROUP)
++DRAFT_MAX_GROUP = 32
++DRAFT_MAX_GROUP_MIN_LIVE = 20
++DRAFT_BATCHES = (1, 2, 4, 8, DRAFT_WIDE_GROUP, DRAFT_MAX_GROUP)
+ DRAFT_SCALAR_SLOTS = 4
+ WIDE_DRAFT_CONTEXTS = (512, 1024)
+
+@@ -77,7 +79,10 @@ class OrthrusRunner(TensorParallelRunner):
+         self._host_slabs["orthrus_sampling_logits"] = shared((2 * VERIFY_ROWS * TP_VOCAB,), torch.bfloat16)
+         group_limit = ORTHRUS_VERIFY_GROUP if config.max_model_len in WIDE_DRAFT_CONTEXTS else DRAFT_SCALAR_SLOTS
+         if config.max_model_len == 1024 and width == 8 and config.orthrus_online_layers == 0:
+-            group_limit = DRAFT_WIDE_GROUP if config.max_num_seqs >= DRAFT_WIDE_GROUP else group_limit
++            if config.max_num_seqs >= DRAFT_MAX_GROUP_MIN_LIVE:
++                group_limit = DRAFT_MAX_GROUP
++            elif config.max_num_seqs > ORTHRUS_VERIFY_GROUP:
++                group_limit = DRAFT_WIDE_GROUP
+         group_capacity = min(config.max_num_seqs, group_limit)
+         for size in DRAFT_BATCHES:
+             if size > draft_bucket(group_capacity):
+@@ -418,6 +423,12 @@ class OrthrusRunner(TensorParallelRunner):
+             }
+         return result
+
++    def _draft_group_plan(self, counts):
++        active = sum(count > 0 for count in counts)
++        if DRAFT_MAX_GROUP in self.draft_rows and active >= DRAFT_MAX_GROUP_MIN_LIVE:
++            return DRAFT_MAX_GROUP, ORTHRUS_VERIFY_GROUP + 1
++        return DRAFT_WIDE_GROUP, ORTHRUS_VERIFY_GROUP + 1
++
+     def _run_batch(self, slots, publish_outputs=None, *, prepared=None):
+         self._require_healthy_worker()
+         if not slots or any(slot.phase == "prefill" for slot in slots):
+@@ -443,24 +454,30 @@ class OrthrusRunner(TensorParallelRunner):
+                     outputs[index] = tokens
+                 return outputs
+         if len(slots) > ORTHRUS_VERIFY_GROUP:
+-            # A wide draft shares weight reads across two verifier groups.
+-            # Commit each verification group before reusing its rollback storage.
++            # Share draft weight reads across verifier groups. Each verifier
++            # still commits its own prefix before the rollback storage is reused.
++            counts = [candidate_count(self.settings, slot) for slot in slots]
++            if not any(count > 0 for count in counts):
++                return super()._run_batch(slots, publish_outputs)
++            width, min_active = self._draft_group_plan(counts)
+             outputs = []
+-            for start in range(0, len(slots), DRAFT_WIDE_GROUP):
+-                group = slots[start:start + DRAFT_WIDE_GROUP]
++            for start in range(0, len(slots), width):
++                group = slots[start:start + width]
++                active = [(i, (slot, count)) for i, (slot, count) in enumerate(
++                    zip(group, counts[start:start + width], strict=True)) if count > 0]
+                 proposals = None
+-                if (len(group) == DRAFT_WIDE_GROUP and DRAFT_WIDE_GROUP in self.draft_rows
++                if (len(active) >= min_active and draft_bucket(len(active)) in self.draft_rows
+                         and getattr(self, "_wide_draft_batch", True)):
+-                    counts = [candidate_count(self.settings, slot) for slot in group]
+-                    if min(counts) > 0:
+-                        proposals = self._propose(list(zip(group, counts, strict=True)))
++                    options = self._propose([work for _, work in active])
++                    proposals = {i: result for (i, _), result in zip(active, options, strict=True)}
+                 for offset in range(0, len(group), ORTHRUS_VERIFY_GROUP):
+                     stop = offset + ORTHRUS_VERIFY_GROUP
+                     part = group[offset:stop]
+                     if proposals is None:
+                         outputs.extend(self._run_batch(part))
+                     else:
+-                        outputs.extend(self._run_batch(part, prepared=proposals[offset:stop]))
++                        prepared_group = [proposals[i] for i in range(offset, min(stop, len(group))) if i in proposals]
++                        outputs.extend(self._run_batch(part, prepared=prepared_group))
+             return outputs
+         candidates = [candidate_count(self.settings, slot) for slot in slots]
+         active = [(index, (slot, count)) for index, (slot, count) in
+diff --git a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+index 3d11d98..346bc58 100644
+--- a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
++++ b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+@@ -479,7 +479,7 @@ class VerificationTest(unittest.TestCase):
+
+         proposals = Mock(side_effect=lambda group: [(list(range(count)), None) for _, count in group])
+         runner = SimpleNamespace(
+-            learner=None, mask_token=88, draft_rows={16: 8}, _require_healthy_worker=Mock(), _reserve=Mock(),
++            learner=None, mask_token=88, draft_rows={16: 8, 32: 8}, _require_healthy_worker=Mock(), _reserve=Mock(),
+             _propose=proposals,
+             _execute=execute, _verify_distribution=lambda _batch, _row, token, _: token if token < 3 else 91,
+             _last_layout={}, control_ids=torch.empty((2, 8), dtype=torch.int32),
+@@ -491,9 +491,10 @@ class VerificationTest(unittest.TestCase):
+             requests={request.request_id: {"slot": physical, "pages": physical}
+                       for request, physical in zip(requests, global_slots, strict=True)},
+         )
++        runner._draft_group_plan = MethodType(OrthrusRunner._draft_group_plan, runner)
+         runner._run_batch = MethodType(OrthrusRunner._run_batch, runner)
+         self.assertEqual(runner._run_batch(slots), [[0, 1, 2, 91]] * 32)
+-        self.assertEqual([len(entry.args[0]) for entry in proposals.call_args_list], [16, 16])
++        self.assertEqual([len(entry.args[0]) for entry in proposals.call_args_list], [32])
+         for start in range(0, 32, 8):
+             group = global_slots[start:start + 8]
+             expected = [("verify", group), ("restore", group, [4] * 8)]
