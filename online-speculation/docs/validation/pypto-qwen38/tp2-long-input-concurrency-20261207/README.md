@@ -16,3 +16,11 @@
 
 - [汇总和插值条件](summary.json)
 - [原生 AR](ar.json) · [原生 MTP3](mtp3.json) · [Orthrus](orthrus.json)
+
+## 8 并发分叉定位
+
+在同一对卡、同一个 Orthrus runner 中，直接调用普通 target 路径，绕过起草、整块验证和回滚。串行输出与原生串行 AR 一致。两次 8 并发普通 target 分别在 `[6, 19, 321, 13]` 和 `[13, 58, 48005, 28838]` 首次分叉。作为对照，同进程的这一次 8 并发完整 Orthrus 与串行 AR 一致。
+
+请求索引 6 的两次普通 target，在第 19 个输出索引处都用 8 个请求各 1 行的 decode，输入位置 529，`snapshot_mode=0`。产生 `13` 的那次，前面的 prefill 切成 232、256、23 行。产生 `321` 的那次切成 256、255 行。普通 target 足以复现原来的这一个分叉。分块边界和批内同行也发生了变化，仍需固定输入的分步复现才能确定是哪一项引入差异。
+
+当前验证包括固定前缀比较普通与八行验证的 logits，以及调度器保留每请求 prefill 边界的对照。后者已通过 37 项 CPU 测试。[原始调用轨迹](c8-diagnostic/diagnostic.json) · [调度补丁](c8-diagnostic/stable-prefill.patch)

@@ -1,0 +1,105 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/schedule.py b/pypto-serving-qwen3.8-27B/serving/schedule.py
+index 2381d73..68855cb 100644
+--- a/pypto-serving-qwen3.8-27B/serving/schedule.py
++++ b/pypto-serving-qwen3.8-27B/serving/schedule.py
+@@ -122,0 +123 @@ class Scheduler:
++        self._preserve_prefill_chunks = False
+@@ -221,3 +222,6 @@ class Scheduler:
+-                request = self.pending.popleft() if self.pending else None
+-            if request is None:
+-                break
++                if not self.pending:
++                    break
++                request = self.pending[0]
++                if not request.cancelled.is_set() and not self._prefill_grant(request, 0, budget):
++                    break
++                self.pending.popleft()
+@@ -253,0 +258,11 @@ class Scheduler:
++    def _prefill_grant(self, request: RequestState, position: int, budget: int) -> int:
++        width = self._prefill_limit(request, position)
++        max_decode_reservation = self.max_active * (self.speculative_tokens + 1)
++        # Only preserve fixed boundaries when at least one full chunk can
++        # always run alongside the largest allowed decode reservation.
++        preserve = (self._preserve_prefill_chunks and 0 < self.long_prefill_token_threshold
++                    <= self.token_budget - max_decode_reservation)
++        if preserve and width > budget:
++            return 0
++        return min(width, budget)
++
+@@ -349,5 +363,0 @@ class Scheduler:
+-            elif available > 0:
+-                position = None if prefill_offsets is None else prefill_offsets[request]
+-                slot = self._slot(request, available, prefill_offset=position)
+-                slots.append(slot)
+-                available -= len(slot.token_ids)
+@@ -355 +365,7 @@ class Scheduler:
+-                deferred_prefills.append(request.request_id)
++                position = request.prefill_offset if prefill_offsets is None else prefill_offsets[request]
++                grant = self._prefill_grant(request, position, available)
++                if grant:
++                    slots.append(self._slot(request, grant, prefill_offset=position))
++                    available -= grant
++                else:
++                    deferred_prefills.append(request.request_id)
+diff --git a/pypto-serving-qwen3.8-27B/tests/test_prefill_chunks.py b/pypto-serving-qwen3.8-27B/tests/test_prefill_chunks.py
+new file mode 100644
+index 0000000..0e73ddf
+--- /dev/null
++++ b/pypto-serving-qwen3.8-27B/tests/test_prefill_chunks.py
+@@ -0,0 +1,56 @@
++"""Scheduler checks for preserving per-request prefill chunk boundaries."""
++
++import unittest
++from unittest.mock import Mock
++
++from serving.schedule import RequestState, Scheduler
++
++
++class PrefillChunkPolicyTest(unittest.TestCase):
++    @staticmethod
++    def make_scheduler(budget=20):
++        runner = Mock()
++        runner.admit.return_value = 0
++        scheduler = Scheduler(runner, frozenset(), max_active=4, token_budget=budget,
++                              max_model_len=128, long_prefill_token_threshold=8, speculative_tokens=2)
++        scheduler._preserve_prefill_chunks = True
++        return scheduler
++
++    @staticmethod
++    def request(length, offset=0):
++        return RequestState(list(range(length)), 32, frozenset(), prefill_offset=offset)
++
++    def test_active_and_waiting_prefill_keep_nominal_chunks(self):
++        scheduler = self.make_scheduler()
++        decode = self.request(2, 2)
++        decode.generated.append(3)
++        first = self.request(40, 8)
++        second = self.request(40)
++        waiting = self.request(20)
++        scheduler.active.extend((decode, first, second))
++        scheduler.pending.append(waiting)
++        slots = scheduler._batch_slots()
++        self.assertEqual([(slot.request, len(slot.token_ids)) for slot in slots],
++                         [(decode, 1), (first, 8), (second, 8)])
++        self.assertEqual(list(scheduler.pending), [waiting])
++        scheduler.runner.admit.assert_not_called()
++
++    def test_short_remaining_chunk_can_use_unfilled_budget(self):
++        scheduler = self.make_scheduler()
++        decode = self.request(2, 2)
++        decode.generated.append(3)
++        first, second = self.request(40), self.request(40)
++        scheduler.active.extend((decode, first, second))
++        waiting = self.request(1)
++        scheduler.pending.append(waiting)
++        slot = scheduler._batch_slots()[-1]
++        self.assertIs(slot.request, waiting)
++        self.assertTrue(slot.completes_prefill)
++
++    def test_tight_budget_keeps_original_progress_behavior(self):
++        scheduler = self.make_scheduler(budget=12)
++        decode = self.request(2, 2)
++        decode.generated.append(3)
++        first, second = self.request(40), self.request(40)
++        scheduler.active.extend((decode, first, second))
++        self.assertEqual([len(slot.token_ids) for slot in scheduler._batch_slots()], [1, 8, 1])
