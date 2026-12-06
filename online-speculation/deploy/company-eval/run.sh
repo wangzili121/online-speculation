@@ -27,8 +27,8 @@ case "$profile" in
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
   fixed)
-    qwen_pin=e1a0f70776b90a8db2eb79a00a214b4ecfa92834
-    native_pin=3e5d21ce475a24d41d6ba933e0376cc6f5cee38a
+    qwen_pin=59217f60d711da429cc21a353d75c0f790eac8bc
+    native_pin=adeaeb1cb0426bc2052815e843b177188a100ef8
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
     default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-fixed"
     verifier_rows=8;;
