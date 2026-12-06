@@ -15,6 +15,7 @@ model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
 profile="${ORTHRUS_EVAL_PROFILE:-baseline}"
 case "${1:-}" in inference|dspark|dspark-matrix|replay-native) profile=fixed;; esac
 native_pin=
+gdn_prefill_patch=
 case "$profile" in
   baseline)
     qwen_pin=de3a3358c6781cfeb79b748cfa03cae7188c673c
@@ -30,7 +31,8 @@ case "$profile" in
     qwen_pin=e1a0f70776b90a8db2eb79a00a214b4ecfa92834
     native_pin=3e5d21ce475a24d41d6ba933e0376cc6f5cee38a
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
-    default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-fixed"
+    gdn_prefill_patch="$(git hash-object "$here/gdn-prefill-tail.patch")"
+    default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-gdn-tail-fixed"
     verifier_rows=8;;
   *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
 esac
@@ -113,6 +115,8 @@ sources() {
     if [[ -n "$native_pin" ]]; then
       git -C "$qwen_checkout" archive "$native_pin" "$qwen" | tar xf - -C "$ctx"
       mv "$ctx/$qwen" "$ctx/native/qwen"
+      git -C "$ctx/qwen" apply --no-index "$here/gdn-prefill-tail.patch"
+      git -C "$ctx/native/qwen" apply --no-index "$here/gdn-prefill-tail.patch"
     fi
     git -C "$learner_checkout" archive "$learner_pin:online-speculation" src | tar xf - -C "$ctx/learner"
     git -C "$learner_checkout" show "$learner_pin:online-speculation/scripts/reshard_qwen38_pypto_head.py" > "$ctx/learner/reshard_qwen38_pypto_head.py"
@@ -127,7 +131,9 @@ build() {
   sources "$ctx"
   docker build --network="${DOCKER_BUILD_NETWORK:-host}" \
     --build-arg "PYPTO_BASE_IMAGE=$PYPTO_BASE_IMAGE" --build-arg "QWEN_PIN=$qwen_pin" \
-    --build-arg "NATIVE_PIN=$native_pin" --build-arg "LEARNER_PIN=$learner_pin" --build-arg "VERIFIER_ROWS=$verifier_rows" -t "$image" "$ctx"
+    --build-arg "NATIVE_PIN=$native_pin" --build-arg "LEARNER_PIN=$learner_pin" \
+    --build-arg "GDN_PREFILL_PATCH=$gdn_prefill_patch" \
+    --build-arg "VERIFIER_ROWS=$verifier_rows" -t "$image" "$ctx"
   if [[ -n "${SAVE_IMAGE:-}" ]]; then docker save -o "$SAVE_IMAGE" "$image"; fi
 }
 

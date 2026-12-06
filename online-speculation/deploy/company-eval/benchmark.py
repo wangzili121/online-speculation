@@ -120,6 +120,8 @@ def init_report(args, tokenizer, head_mode, mask):
         host=os.environ.get("ORTHRUS_EVAL_HOST"), phases={})
     if native_pin := os.environ.get("ORTHRUS_EVAL_NATIVE_PIN"):
         report["source_pins"]["native"] = native_pin
+    if gdn_prefill_patch := os.environ.get("ORTHRUS_EVAL_GDN_PREFILL_PATCH"):
+        report["gdn_prefill_patch"] = gdn_prefill_patch
     for name in ("business", "exclude"):
         path = getattr(args, name)
         if path is not None:
@@ -142,6 +144,8 @@ def reuse_baselines(path, report, workload, names):
     for key in ("tp", "model_hashes", "dataset_hashes", "physical_devices", "packages"):
         if source[key] != report[key]:
             raise ValueError(f"Baseline identity differs: {key}")
+    if source.get("gdn_prefill_patch") != report.get("gdn_prefill_patch"):
+        raise ValueError("Baseline GDN prefill patch differs")
     if source.get("host") and source["host"] != report["host"]:
         raise ValueError("Baseline was measured on a different host")
     old_pins, new_pins = source["source_pins"], report["source_pins"]

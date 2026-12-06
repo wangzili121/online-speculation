@@ -1,0 +1,84 @@
+--- a/serving/model.py
++++ b/serving/model.py
+@@ -4846,6 +4846,61 @@
+     return inclusive, strict, identity
+ 
+ 
++@pl.jit.inline
++def delta_normalize_prefill_tail(conv: pl.Tensor, qn: pl.Tensor, kn: pl.Tensor,
++                                 offset: pl.Scalar[pl.INDEX], count: pl.Scalar[pl.INDEX]):
++    panels = (count + 15) // 16
++    with pl.spmd(panels * 8, name_hint="gdn_serial_prefill_tail_qk"):
++        task = pl.tile.get_block_idx()
++        head = task % 8
++        token = task // 8 * 16
++        valid = pl.min(16, count - token)
++        row = offset + token
++        q, k = delta_normalize_qk_tile(conv, row, head, valid, 16)
++        qn = pl.assemble(qn, pl.set_validshape(q, valid, 128), [row, head * 128])
++        kn = pl.assemble(kn, pl.set_validshape(k, valid, 128), [row, head * 128])
++    return qn, kn
++
++
++@pl.jit.inline
++def delta_serial_prefill_tail(
++    conv: pl.Tensor, qn: pl.Tensor, kn: pl.Tensor, log_decay: pl.Tensor, beta: pl.Tensor,
++    states: pl.Tensor, out: pl.Tensor, layer: pl.Scalar[pl.INT32],
++    slot: pl.Scalar[pl.INDEX], offset: pl.Scalar[pl.INDEX], count: pl.Scalar[pl.INDEX],
++):
++    # Keep short, partial prefill tiles out of the C128 inter-core scan.
++    state_rows = pl.reshape(states, [32 * 48 * 3072, 128])
++    with pl.spmd(24, name_hint="gdn_serial_prefill_tail"):
++        head = pl.tile.get_block_idx()
++        qk_col = head // 3 * 128
++        base_state = (slot * 48 + layer) * 3072 + head * 128
++        reduce_scratch = pl.create_tile([64, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
++        for value_half in pl.range(2):
++            value_col = value_half * 64
++            state_row = base_state + value_col
++            carried = pl.load(state_rows, [state_row, 0], [64, 128], target_memory=pl.MemorySpace.Vec)
++            for token, (previous,) in pl.range(count, init_values=(carried,)):
++                row = offset + token
++                query = pl.load(qn, [row, qk_col], [1, 128], target_memory=pl.MemorySpace.Vec)
++                key = pl.load(kn, [row, qk_col], [1, 128], target_memory=pl.MemorySpace.Vec)
++                val = pl.load(conv, [row, 2048 + head * 128 + value_col],
++                              [1, 64], target_memory=pl.MemorySpace.Vec)
++                value = pl.cast(val, pl.FP32)
++                gate = pl.read(log_decay, [row, head])
++                beta_value = pl.read(beta, [row, head])
++                decay = pl.exp(pl.mul(pl.tile.full([1, 128], dtype=pl.FP32, value=1.0), gate))
++                decayed = pl.col_expand_mul(previous, decay)
++                remembered = pl.row_sum(pl.col_expand_mul(decayed, key), reduce_scratch)
++                delta = pl.mul(pl.sub(pl.tile.reshape(value, [64, 1]), remembered), beta_value)
++                delta_broadcast = pl.row_expand_mul(pl.tile.full([64, 128], dtype=pl.FP32, value=1.0), delta)
++                updated = pl.add(decayed, pl.col_expand_mul(delta_broadcast, key))
++                result = pl.tile.reshape(pl.row_sum(pl.col_expand_mul(updated, query), reduce_scratch), [1, 64])
++                pl.store(pl.cast(result, pl.BF16, mode="rint"), [row, head * 128 + value_col], out)
++                final_state, = pl.yield_(updated)
++            pl.store(final_state, [state_row, 0], state_rows)
++
++
++
+ @pl.jit.inline(auto_scope=False)
+ def delta_core_batched_prefill(
+     conv: pl.Tensor, qn: pl.Tensor, kn: pl.Tensor, log_decay: pl.Tensor, beta: pl.Tensor,
+@@ -4889,9 +4944,16 @@
+                         for start in pl.range(0, length, GDN_PREFILL_WINDOW):
+                             with pl.scope():
+                                 count = pl.min(GDN_PREFILL_WINDOW, length - start)
+-                                delta_core_c128(conv, qn, kn, log_decay, beta, states, out,
+-                                               layer, slots, seq, group_end - seq, origin + start, count,
+-                                               inclusive, strict, identity, normalize_in_pack)
++                                if count < 64:
++                                    if normalize_in_pack == 1:
++                                        delta_normalize_prefill_tail(conv, qn, kn, origin + start, count)
++                                    slot = pl.cast(pl.read(slots, [seq]), pl.INDEX)
++                                    delta_serial_prefill_tail(conv, qn, kn, log_decay, beta, states, out,
++                                                              layer, slot, origin + start, count)
++                                else:
++                                    delta_core_c128(conv, qn, kn, log_decay, beta, states, out,
++                                                   layer, slots, seq, group_end - seq, origin + start, count,
++                                                   inclusive, strict, identity, normalize_in_pack)
+                     covered_until = group_end
+     if short_decode == 0:
+         delta_zero_padding(out, counts, row_offsets)
