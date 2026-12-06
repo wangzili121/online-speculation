@@ -47,13 +47,15 @@ def main():
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--sequence-length", type=int, default=256)
     parser.add_argument("--fit-width", type=int, help="logical draft width for fitting and validation")
-    parser.add_argument("--shallow-layers", type=int, choices=(8, 16))
+    parser.add_argument("--shallow-layers", type=int, choices=(8, 16, 24, 32))
     parser.add_argument("--mix-deep-feature", action="store_true",
                         help="Mix the pre-normalization target output into the captured boundary")
     parser.add_argument("--position-decay", type=float, default=1.0,
                         help="geometric loss weight for later draft positions")
     parser.add_argument("--teacher-top1-weight", type=float, default=0.0,
                         help="fraction of the offline loss assigned to teacher top-1 cross entropy")
+    parser.add_argument("--nemotron-lk", action="store_true",
+                        help="use the Nemotron Top-200 LK + CE offline objective")
     parser.add_argument("--seed", type=int, default=731)
     parser.add_argument("--audit", action="store_true", help="hash frozen target and draft before/after fitting")
     parser.add_argument("--timing", action="store_true", help="measure synchronized update phases in validation workers")
@@ -75,6 +77,8 @@ def main():
         parser.error("top-1 weight must be in [0, 1] and use the gathered loss backend")
     if args.mix_deep_feature and not args.shallow_layers:
         parser.error("deep feature mixing requires shallow fitting")
+    if args.nemotron_lk and (args.teacher_top1_weight or args.training_loss_backend != "gathered"):
+        parser.error("Nemotron LK requires the gathered backend without extra top-1 CE")
     if args.validation and (min(args.validation_count, args.validation_every, args.min_steps, args.patience) < 1
                             or not 1 <= args.probe_candidates < width
                             or args.min_steps > args.steps or args.validation_every > args.steps):
@@ -113,6 +117,7 @@ def main():
     settings["additional_config"]["qwen38_orthrus"]["offline_mix_deep_feature"] = args.mix_deep_feature
     settings["additional_config"]["qwen38_orthrus"]["offline_position_decay"] = args.position_decay
     settings["additional_config"]["qwen38_orthrus"]["offline_teacher_top1_weight"] = args.teacher_top1_weight
+    settings["additional_config"]["qwen38_orthrus"]["offline_nemotron_lk"] = args.nemotron_lk
     if args.audit or args.timing:
         settings["worker_extension_cls"] = "qwen38_validation_worker.ValidationWorker"
     llm = LLM(**settings)
@@ -172,7 +177,8 @@ def main():
     report = {"mode": "offline_target_feature_suffix" if args.shallow_layers else "offline_all_draft",
               "draft_layers": expected_layers, "data_sha256": dataset.fingerprint, "steps": len(records),
               "eligible_records": len(dataset), "skipped_records": dataset.skipped,
-              "seed": args.seed, "loss": "kl_top1" if args.teacher_top1_weight else "forward_kl",
+              "seed": args.seed, "loss": ("nemotron_lk" if args.nemotron_lk else
+                                         "kl_top1" if args.teacher_top1_weight else "forward_kl"),
               "teacher_top1_weight": args.teacher_top1_weight, "learning_rate": args.learning_rate,
               "mix_deep_feature": args.mix_deep_feature,
               "position_decay": args.position_decay,

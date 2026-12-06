@@ -96,7 +96,7 @@ class Qwen38OrthrusProposer:
                    "head_dir", "checkpoint_dir", "checkpoint_every", "all_draft_layers", "offline",
                    "optimizer_device", "checkpoint_layers", "training_gdn_backend", "training_loss_backend",
                    "offline_target_features", "offline_position_decay", "offline_teacher_top1_weight",
-                   "offline_mix_deep_feature"}
+                   "offline_mix_deep_feature", "offline_nemotron_lk"}
         if not isinstance(options, dict) or set(options) - allowed:
             raise ValueError("invalid qwen38_orthrus options")
         self.options = dict(options)
@@ -110,7 +110,7 @@ class Qwen38OrthrusProposer:
         if native_backend == "cann" and vllm_config.model_config.dtype != torch.bfloat16:
             raise ValueError("CANN GDN prefill requires a BF16 target")
         for name in ("online", "offline", "all_draft_layers", "checkpoint_layers", "offline_target_features",
-                     "offline_mix_deep_feature"):
+                     "offline_mix_deep_feature", "offline_nemotron_lk"):
             if type(options.get(name, False)) is not bool:
                 raise ValueError(f"{name} must be a boolean")
         if options.get("online", False) and options.get("offline", False):
@@ -127,10 +127,14 @@ class Qwen38OrthrusProposer:
                 raise ValueError("teacher top-1 weight requires offline fitting and gathered loss")
         if options.get("offline_target_features", False) and (
                 not options.get("offline", False) or options.get("all_draft_layers", False)
-                or options.get("last_layers") not in (8, 16)):
-            raise ValueError("offline target features require an 8- or 16-layer draft suffix")
+                or options.get("last_layers") not in (8, 16, 24, 32)):
+            raise ValueError("offline target features require an 8-, 16-, 24- or 32-layer draft suffix")
         if options.get("offline_mix_deep_feature", False) and not options.get("offline_target_features", False):
             raise ValueError("deep feature mixing requires offline target feature capture")
+        if options.get("offline_nemotron_lk", False) and (
+                not options.get("offline", False) or options.get("offline_teacher_top1_weight", 0)
+                or options.get("training_loss_backend", "gathered") != "gathered"):
+            raise ValueError("Nemotron LK requires offline fitting and gathered loss without extra CE")
         if options.get("optimizer_device", "model") not in {"model", "cpu"}:
             raise ValueError("optimizer_device must be model or cpu")
         for name in ("last_layers", "update_stride", "checkpoint_every"):
@@ -203,7 +207,8 @@ class Qwen38OrthrusProposer:
                 self.learner = NativeSuffixLearner(self.model, policy, self.tp,
                     vocab_parallel_loss=self.options.get("training_loss_backend", "gathered") == "vocab_parallel",
                     position_decay=self.options.get("offline_position_decay", 1.0),
-                    teacher_top1_weight=self.options.get("offline_teacher_top1_weight", 0.0))
+                    teacher_top1_weight=self.options.get("offline_teacher_top1_weight", 0.0),
+                    nemotron_lk=self.options.get("offline_nemotron_lk", False))
         mode = "offline" if self.options.get("offline", False) else "online" if self.learner is not None else "fixed"
         logger.info("Orthrus native target ready: TP=%d, K=%d, mode=%s, history=shared_target_snapshot",
                     self.tp.size, self.block_size, mode)
