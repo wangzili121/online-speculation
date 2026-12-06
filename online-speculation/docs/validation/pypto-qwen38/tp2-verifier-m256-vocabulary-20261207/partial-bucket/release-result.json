@@ -1,0 +1,101 @@
+{
+  "source": "9bb42e65078b42c12bfede30838be1df57674e39",
+  "host": "liteserver-cf0e-2.novalocal",
+  "cards": "6,7",
+  "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+  "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "head_manifest": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+  "budget": 1024,
+  "per_request_prefill": 32,
+  "samples": [
+    {
+      "concurrency": 24,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 22.247610585,
+      "tok_s": 230.13707384163115,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6821.972489,
+      "tpot_p50_ms": 53.23155209448819,
+      "tpot_p95_ms": 59.949802519685036,
+      "stats": {
+        "proposed": 5751,
+        "accepted": 4150,
+        "rejected_rounds": 805,
+        "draft_ns": 4961585753,
+        "verify_ns": 16537425597,
+        "rounds": 840,
+        "verify_calls": 42,
+        "restore_ns": 389191543
+      },
+      "mode": "near",
+      "peak_live": 24,
+      "slots_reused": 16,
+      "verifier_dispatches": {
+        "24": 21,
+        "16": 21
+      },
+      "phase_ns": {
+        "ordinary": 10852786050,
+        "ordinary_prefill": 8369993592,
+        "ordinary_mixed": 2435283686,
+        "verify": 5679886398,
+        "ordinary_decode": 47508772
+      },
+      "fused_routes": {
+        "24": 21
+      },
+      "first_difference": null,
+      "accepted_per_round": 4.940476190476191
+    },
+    {
+      "concurrency": 31,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 27.99310884,
+      "tok_s": 182.90215742968547,
+      "rng_hashes": null,
+      "ttft_p50_ms": 5148.6073155,
+      "tpot_p50_ms": 102.97157117322834,
+      "tpot_p95_ms": 106.18187958267717,
+      "stats": {
+        "proposed": 9485,
+        "accepted": 3481,
+        "rejected_rounds": 1328,
+        "draft_ns": 8960892777,
+        "verify_ns": 18137323793,
+        "rounds": 1379,
+        "verify_calls": 92,
+        "restore_ns": 454039520
+      },
+      "mode": "real",
+      "peak_live": 31,
+      "slots_reused": 9,
+      "verifier_dispatches": {
+        "31": 31,
+        "30": 1,
+        "4": 20,
+        "9": 32,
+        "8": 2,
+        "7": 1,
+        "2": 1,
+        "1": 4
+      },
+      "phase_ns": {
+        "ordinary": 8426648478,
+        "ordinary_prefill": 4694292508,
+        "ordinary_mixed": 3689525771,
+        "verify": 9705405014,
+        "ordinary_decode": 42830199
+      },
+      "fused_routes": {
+        "31": 31,
+        "30": 1
+      },
+      "first_difference": null,
+      "accepted_per_round": 2.5242929659173314
+    }
+  ],
+  "complete": true
+}

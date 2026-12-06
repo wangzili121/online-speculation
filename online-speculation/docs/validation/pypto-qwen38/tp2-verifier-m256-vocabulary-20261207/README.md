@@ -52,3 +52,5 @@
 受控回放的平均接受数约 4.94，真实 head 约 2.50。在 24 并发的真实 head 跑法里，verifier 更快，但起草耗时增加约 176 ms，端到端略慢。收益取决于具体批次。
 
 [原始结果](partial-bucket/result.json) · [服务对照入口](partial-bucket/probe_aligned.py) · [状态校验](partial-bucket/state_probe.py)
+
+默认发布候选 `9bb42e6` 与固定分块一起复验。在 24 并发回放里，融合命中 21 次，复用 16 个请求槽。在 31 并发真实 head 用例里，融合命中 32 次，复用 9 个请求槽。两组均与原生 AR 对齐。24 并发是启动后的首组，表格中的常驻 A/B 用于衡量优化收益。发布版 `f28b1de` 追加了文档，执行代码与复验版本一致。 [默认发布复验](partial-bucket/release-result.json)
