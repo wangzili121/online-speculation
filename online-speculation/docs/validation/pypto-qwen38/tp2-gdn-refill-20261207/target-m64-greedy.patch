@@ -1,0 +1,82 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 15f4546..b6c98ce 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -7186,7 +7186,12 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+         else:
+             rms_norm(hidden_out, final_gamma, hidden_out, 128)
+         zero_tail(hidden_out, counts, row_offsets)
+-        if fuse_target_top1 == 2:
++        if fuse_target_top1 == 3:
++            m64_hidden = pl.create_tensor([64, HIDDEN], dtype=pl.BF16)
++            compact_hidden(hidden_out, counts, row_offsets, m64_hidden, 8)
++            project_greedy_rows(m64_hidden, lm_head, logits_out, decision_valid, decision_out,
++                                rank, 64, clear_inactive_tail=True)
++        elif fuse_target_top1 == 2:
+             wide_hidden = pl.create_tensor([32, HIDDEN], dtype=pl.BF16)
+             compact_hidden(hidden_out, counts, row_offsets, wide_hidden, 8)
+             project_greedy_rows(wide_hidden, lm_head, logits_out, decision_valid, decision_out,
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+index 864e82d..4749df2 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+@@ -26,17 +26,32 @@ def project_greedy_rows(x: pl.Tensor, weight: pl.Tensor, output: pl.Tensor,
+                 acc = pl.matmul_acc(acc, lhs, rhs, b_trans=True, init_cond=k == 0)
+             logits = pl.cast(acc, pl.BF16, mode="rint")
+             output[:rows, column:column + 128] = logits
+-            x32 = pl.cast(logits, pl.FP32)
+-            ramp = pl.col_expand(pl.full([rows, 128], dtype=pl.INT32, value=0),
+-                                 pl.arange(0, [1, 128], dtype=pl.INT32))
+-            ok = pl.row_min(pl.cmp(pl.abs(x32), MAX_VALUE, cmp_type=3))
+-            s = pl.row_max(x32)
+-            target = pl.row_expand_add(pl.full([rows, 128], dtype=pl.FP32, value=0.), s)
+-            hit = pl.cast(pl.cmp(x32, target, cmp_type=0), pl.INT32)
+-            token = pl.row_min(pl.add(pl.mul(hit, pl.sub(ramp, MISSING)), MISSING))
+-            best[block:block + 1, :] = pl.reshape(s, [1, rows])
+-            ids[block:block + 1, :] = pl.reshape(token, [1, rows])
+-            flags[block:block + 1, :] = pl.reshape(ok, [1, rows])
++            if rows == 64:
++                for band in pl.unroll(2):
++                    first = band * 32
++                    wide_x32 = pl.cast(pl.slice(logits, [32, 128], [first, 0]), pl.FP32)
++                    wide_ramp = pl.col_expand(pl.full([32, 128], dtype=pl.INT32, value=0),
++                                         pl.arange(0, [1, 128], dtype=pl.INT32))
++                    wide_ok = pl.row_min(pl.cmp(pl.abs(wide_x32), MAX_VALUE, cmp_type=3))
++                    panel_score = pl.row_max(wide_x32)
++                    wide_ref = pl.row_expand_add(pl.full([32, 128], dtype=pl.FP32, value=0.), panel_score)
++                    wide_hit = pl.cast(pl.cmp(wide_x32, wide_ref, cmp_type=0), pl.INT32)
++                    panel_token = pl.row_min(pl.add(pl.mul(wide_hit, pl.sub(wide_ramp, MISSING)), MISSING))
++                    best[block:block + 1, first:first + 32] = pl.reshape(panel_score, [1, 32])
++                    ids[block:block + 1, first:first + 32] = pl.reshape(panel_token, [1, 32])
++                    flags[block:block + 1, first:first + 32] = pl.reshape(wide_ok, [1, 32])
++            else:
++                x32 = pl.cast(logits, pl.FP32)
++                ramp = pl.col_expand(pl.full([rows, 128], dtype=pl.INT32, value=0),
++                                     pl.arange(0, [1, 128], dtype=pl.INT32))
++                ok = pl.row_min(pl.cmp(pl.abs(x32), MAX_VALUE, cmp_type=3))
++                s = pl.row_max(x32)
++                target = pl.row_expand_add(pl.full([rows, 128], dtype=pl.FP32, value=0.), s)
++                hit = pl.cast(pl.cmp(x32, target, cmp_type=0), pl.INT32)
++                panel_winner = pl.row_min(pl.add(pl.mul(hit, pl.sub(ramp, MISSING)), MISSING))
++                best[block:block + 1, :] = pl.reshape(s, [1, rows])
++                ids[block:block + 1, :] = pl.reshape(panel_winner, [1, rows])
++                flags[block:block + 1, :] = pl.reshape(ok, [1, rows])
+     for pad in pl.spmd(54, name_hint="orth_vocab_candidates_pad"):
+         i = pad + VOCAB // 128
+         best[i:i + 1, :] = pl.full([1, rows], dtype=pl.FP32, value=MIN_SCORE)
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 893a425..16a8009 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -839,6 +839,11 @@ class TensorParallelRunner:
+                 elif (rows == 2 * ROWS and logit_extent <= 2 * ROWS and snapshot_mode == 2
+                       and getattr(self, "_orthrus_m32_top1", True)):
+                     fuse_target_top1 = 2
++            if (tuned_orthrus and snapshot_mode == 2 and rows == 4 * ROWS
++                    and batch == ORTHRUS_VERIFY_GROUP and len(slots) == ORTHRUS_VERIFY_GROUP
++                    and all(slot.phase == 'decode' for slot in slots)
++                    and getattr(self, "_orthrus_m64_top1", False)):
++                fuse_target_top1 = 3
+             # The unused inputs still have the declared row shape.
+             lookahead_rope = rope_buffers[1:] if steps else [rope_buffers[0]] * 3
+             args += [fused_mode, *(tensor for pair in lookahead_rope for tensor in pair),

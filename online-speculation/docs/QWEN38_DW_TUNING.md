@@ -1946,3 +1946,7 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 | 32 | 340.78 | 257.70（4.938） | 未过线，最高测到 6.341 | — |
 
 真实 head 在 1、2、3、4、8、32 路分别平均接受 2.247、2.253、2.178、2.280、2.254、2.507 个。对应吞吐为 29.88、48.29、51.93、68.81、97.53、175.96 tok/s。插值来自同配置的相邻观测点，32 路最高档为 291.03 tok/s。单并发约 4.8 档落后约 0.50 秒，起草累计 1.72 秒、目标验证设备累计 1.81 秒。两边的预填设备累计约 2 秒。后续优先减少同轮起草与验证开销。
+
+64 行融合 greedy 在 61 卡 4/5 的八并发整流中每次命中 19 次，greedy、混合采样和 RNG 均与对照一致。两次对照的验证设备耗时在 1.339–1.350 秒，融合为 1.304–1.312 秒。端到端吞吐中位数为 137.05 和 137.59 tok/s，融合组实际接受数也略高。保留实机测点，部署维持原 verifier 路由。 [A/B 结果](validation/pypto-qwen38/tp2-gdn-refill-20261207/target-m64-greedy-ab.json) · [候选差异](validation/pypto-qwen38/tp2-gdn-refill-20261207/target-m64-greedy.patch)
+
+目标 logits 的容量固定。Orthrus 现在在 packed row shape 变化时只重分配 hidden，沿用同一个 logits 缓冲，并继续按前向 epoch 校验读取。在 61 卡 6/7，八并发的计时段由每轮 25–27 次 logits 分配降为 0，32 并发从 16 次降为 0。端到端中位吞吐分别为 135.71→136.44 和 260.41→260.07 tok/s。两档全部 greedy 输出一致，混合温度 1 的输出及 RNG 状态逐位一致，34 项 CPU 测试通过。代码已同步到 fork 的紧凑 verifier 分支。 [缓冲复用 A/B](validation/pypto-qwen38/tp2-gdn-refill-20261207/target-logits-reuse-ab.json) · [运行入口](validation/pypto-qwen38/tp2-gdn-refill-20261207/target-logits-reuse-ab.py) · [部署源码](https://github.com/wangzili121/Qwen3.8-27B/commit/57b4165ece33902fdbd12d56dbcaadf077e0e695)

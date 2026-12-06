@@ -1,0 +1,121 @@
+{
+  "identity": {
+    "cards": "4,5",
+    "host": "liteserver-cf0e-2.novalocal",
+    "source": "a1212f389a15ac8760bfb74c2b633ad12c8fac70",
+    "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+    "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df"
+  },
+  "samples": [
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 7.471081761000001,
+      "tok_s": 137.06181149634992,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1814.7955325,
+      "tpot_p50_ms": 30.394675896825397,
+      "tpot_p95_ms": 39.58911011111111,
+      "stats": {
+        "proposed": 1078,
+        "accepted": 776,
+        "rejected_rounds": 150,
+        "draft_ns": 1380719492,
+        "verify_ns": 5844520925,
+        "rounds": 159,
+        "verify_calls": 21,
+        "restore_ns": 97136706
+      },
+      "arm": "control",
+      "repeat": 0,
+      "first_difference": null,
+      "fused_calls": 0,
+      "accepted_per_round": 4.880503144654088,
+      "verifier_dispatch_ns": 1349858109
+    },
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 7.483902207000001,
+      "tok_s": 136.82701506203685,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1801.647543,
+      "tpot_p50_ms": 30.57912434126984,
+      "tpot_p95_ms": 38.61937906349207,
+      "stats": {
+        "proposed": 1068,
+        "accepted": 771,
+        "rejected_rounds": 147,
+        "draft_ns": 1360570541,
+        "verify_ns": 5897234545,
+        "rounds": 156,
+        "verify_calls": 21,
+        "restore_ns": 93811747
+      },
+      "arm": "fused",
+      "repeat": 1,
+      "first_difference": null,
+      "fused_calls": 19,
+      "accepted_per_round": 4.9423076923076925,
+      "verifier_dispatch_ns": 1303794514
+    },
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 7.401887703000001,
+      "tok_s": 138.34308774840918,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1822.0321595,
+      "tpot_p50_ms": 30.52965084126984,
+      "tpot_p95_ms": 37.997106571428574,
+      "stats": {
+        "proposed": 1074,
+        "accepted": 774,
+        "rejected_rounds": 149,
+        "draft_ns": 1367500820,
+        "verify_ns": 5808502163,
+        "rounds": 158,
+        "verify_calls": 21,
+        "restore_ns": 94716179
+      },
+      "arm": "fused",
+      "repeat": 2,
+      "first_difference": null,
+      "fused_calls": 19,
+      "accepted_per_round": 4.89873417721519,
+      "verifier_dispatch_ns": 1312117771
+    },
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 7.472473377,
+      "tok_s": 137.03628615818621,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1796.8392625000001,
+      "tpot_p50_ms": 30.299619976190478,
+      "tpot_p95_ms": 38.62987331746032,
+      "stats": {
+        "proposed": 1074,
+        "accepted": 773,
+        "rejected_rounds": 150,
+        "draft_ns": 1364544647,
+        "verify_ns": 5883419010,
+        "rounds": 158,
+        "verify_calls": 21,
+        "restore_ns": 94881231
+      },
+      "arm": "control",
+      "repeat": 3,
+      "first_difference": null,
+      "fused_calls": 0,
+      "accepted_per_round": 4.8924050632911396,
+      "verifier_dispatch_ns": 1339124140
+    }
+  ],
+  "complete": true,
+  "mixed_tokens_and_rng_exact": true
+}
