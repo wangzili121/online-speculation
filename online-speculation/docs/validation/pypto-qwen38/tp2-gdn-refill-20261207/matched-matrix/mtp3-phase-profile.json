@@ -1,0 +1,2119 @@
+{
+  "identity": {
+    "host": "liteserver-cf0e-2.novalocal",
+    "cards": "0,1",
+    "tp": 2,
+    "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+    "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+    "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+    "source": "adeaeb1cb0426bc2052815e843b177188a100ef8",
+    "max_live": 32,
+    "budget": 1024,
+    "per_request_prefill": 32,
+    "temperature": 0
+  },
+  "mode": "mtp3",
+  "samples": [
+    {
+      "concurrency": 1,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 5.273856008,
+      "tok_s": 48.54133287136951,
+      "rng_hashes": null,
+      "ttft_p50_ms": 544.138074,
+      "tpot_p50_ms": 12.498422468253967,
+      "tpot_p95_ms": 12.594609523809524,
+      "stats": {
+        "proposed": 210,
+        "accepted": 181,
+        "rejected_rounds": 16,
+        "draft_ns": 0,
+        "verify_ns": 5101805776
+      },
+      "pattern": "baseline",
+      "requests": 4,
+      "output_limit": 64,
+      "first_difference": null,
+      "accepted_per_round": null,
+      "target_shapes": [
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 4,
+          "total_ns": 49209164,
+          "worker_ns": 42368076
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 43624670,
+          "worker_ns": 42867991
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 44215797,
+          "worker_ns": 43390828
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 69,
+          "total_ns": 2960283812,
+          "worker_ns": 2905224188
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 106027815,
+          "worker_ns": 96125322
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 25,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 2,
+          "total_ns": 113672252,
+          "worker_ns": 112291747
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 32,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 32,
+          "total_ns": 1832027869,
+          "worker_ns": 1801710350
+        }
+      ],
+      "target_routes": {
+        "top1_0_projection_1": 107
+      }
+    },
+    {
+      "concurrency": 2,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 3.3432826020000004,
+      "tok_s": 76.57145101848616,
+      "rng_hashes": null,
+      "ttft_p50_ms": 733.378697,
+      "tpot_p50_ms": 14.919956246031745,
+      "tpot_p95_ms": 15.39470207936508,
+      "stats": {
+        "proposed": 210,
+        "accepted": 181,
+        "rejected_rounds": 16,
+        "draft_ns": 0,
+        "verify_ns": 3197574233
+      },
+      "pattern": "baseline",
+      "requests": 4,
+      "output_limit": 64,
+      "first_difference": null,
+      "accepted_per_round": null,
+      "target_shapes": [
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 11662043,
+          "worker_ns": 10206017
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 30186906,
+          "worker_ns": 21765830
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 33535455,
+          "worker_ns": 23043783
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 49950852,
+          "worker_ns": 44738833
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 48684838,
+          "worker_ns": 48090511
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 48918850,
+          "worker_ns": 48344073
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 31,
+          "total_ns": 1528412200,
+          "worker_ns": 1510139578
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 110335924,
+          "worker_ns": 101388001
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 32,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 2,
+          "total_ns": 180375987,
+          "worker_ns": 173825752
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 2,
+          "prefill_rows": 57,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 2,
+          "total_ns": 152588988,
+          "worker_ns": 151170092
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 2,
+          "prefill_rows": 64,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 14,
+          "total_ns": 1077369924,
+          "worker_ns": 1062330511
+        }
+      ],
+      "target_routes": {
+        "top1_0_projection_1": 54
+      }
+    },
+    {
+      "concurrency": 3,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 4.148051921,
+      "tok_s": 92.5735760577043,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1022.4149580000001,
+      "tpot_p50_ms": 15.380146992063493,
+      "tpot_p95_ms": 17.99451804761905,
+      "stats": {
+        "proposed": 326,
+        "accepted": 266,
+        "rejected_rounds": 29,
+        "draft_ns": 0,
+        "verify_ns": 4003935910
+      },
+      "pattern": "baseline",
+      "requests": 6,
+      "output_limit": 64,
+      "first_difference": null,
+      "accepted_per_round": null,
+      "target_shapes": [
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 27488304,
+          "worker_ns": 19741146
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 14905530,
+          "worker_ns": 11292250
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 12655355,
+          "worker_ns": 11267179
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 2,
+          "prefill_rows": 2,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 15063633,
+          "worker_ns": 11399110
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 42728600,
+          "worker_ns": 42158593
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 46231340,
+          "worker_ns": 43114114
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 48222832,
+          "worker_ns": 47737296
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 3,
+          "total_ns": 146853081,
+          "worker_ns": 145407226
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 3,
+          "decode_rows": 11,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 49959762,
+          "worker_ns": 49453857
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 3,
+          "decode_rows": 12,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 31,
+          "total_ns": 1568296084,
+          "worker_ns": 1547794384
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 2,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 59209349,
+          "worker_ns": 56249515
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 32,
+          "decode_requests": 2,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 90237134,
+          "worker_ns": 87063938
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 2,
+          "prefill_rows": 34,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 90609629,
+          "worker_ns": 87609564
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 2,
+          "prefill_rows": 57,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 79846525,
+          "worker_ns": 76810120
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 73,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            80
+          ],
+          "calls": 1,
+          "total_ns": 100966186,
+          "worker_ns": 97990482
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 89,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            96
+          ],
+          "calls": 1,
+          "total_ns": 104290605,
+          "worker_ns": 103579067
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 96,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            96
+          ],
+          "calls": 15,
+          "total_ns": 1575590202,
+          "worker_ns": 1559650628
+        }
+      ],
+      "target_routes": {
+        "top1_0_projection_1": 59
+      }
+    },
+    {
+      "concurrency": 4,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 4.54687245,
+      "tok_s": 112.60487414816309,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1200.0076125,
+      "tpot_p50_ms": 15.931733634920633,
+      "tpot_p95_ms": 20.460899476190477,
+      "stats": {
+        "proposed": 434,
+        "accepted": 356,
+        "rejected_rounds": 38,
+        "draft_ns": 0,
+        "verify_ns": 4341045897
+      },
+      "pattern": "baseline",
+      "requests": 8,
+      "output_limit": 64,
+      "first_difference": null,
+      "accepted_per_round": null,
+      "target_shapes": [
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 13455224,
+          "worker_ns": 11703794
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 30239426,
+          "worker_ns": 21237124
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 27286622,
+          "worker_ns": 23658481
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 2,
+          "prefill_rows": 2,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 32858196,
+          "worker_ns": 23894154
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 44880634,
+          "worker_ns": 41614516
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 48183732,
+          "worker_ns": 47698916
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 3,
+          "decode_rows": 10,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 100792924,
+          "worker_ns": 99228576
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 4,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 52670143,
+          "worker_ns": 51875124
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 4,
+          "decode_rows": 16,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 31,
+          "total_ns": 1604502790,
+          "worker_ns": 1578404944
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 3,
+          "decode_rows": 12,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 2,
+          "total_ns": 121558613,
+          "worker_ns": 114681545
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 32,
+          "decode_requests": 3,
+          "decode_rows": 12,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 93370420,
+          "worker_ns": 90099002
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 3,
+          "prefill_rows": 66,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            80
+          ],
+          "calls": 2,
+          "total_ns": 206835170,
+          "worker_ns": 199827219
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 96,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            96
+          ],
+          "calls": 1,
+          "total_ns": 108239770,
+          "worker_ns": 104853401
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 4,
+          "prefill_rows": 121,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            128
+          ],
+          "calls": 2,
+          "total_ns": 225783646,
+          "worker_ns": 223617262
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 4,
+          "prefill_rows": 128,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            128
+          ],
+          "calls": 15,
+          "total_ns": 1733083124,
+          "worker_ns": 1683995540
+        }
+      ],
+      "target_routes": {
+        "top1_0_projection_1": 59
+      }
+    },
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 7.120428103,
+      "tok_s": 143.81157778540947,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1995.6541725,
+      "tpot_p50_ms": 22.8702005,
+      "tpot_p95_ms": 33.97487842857142,
+      "stats": {
+        "proposed": 864,
+        "accepted": 712,
+        "rejected_rounds": 78,
+        "draft_ns": 0,
+        "verify_ns": 6658030635
+      },
+      "pattern": "baseline",
+      "requests": 16,
+      "output_limit": 64,
+      "first_difference": null,
+      "accepted_per_round": null,
+      "target_shapes": [
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 3,
+          "total_ns": 38264788,
+          "worker_ns": 31174926
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 34267414,
+          "worker_ns": 30039985
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 4,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 29382436,
+          "worker_ns": 23415959
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 13147081,
+          "worker_ns": 11511912
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 7,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 3,
+          "total_ns": 40461333,
+          "worker_ns": 35357845
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 25520623,
+          "worker_ns": 19657415
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 13852828,
+          "worker_ns": 12135099
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 4,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 15812931,
+          "worker_ns": 11840616
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 7,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 26612334,
+          "worker_ns": 23354468
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 2,
+          "prefill_rows": 2,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 31441700,
+          "worker_ns": 23466508
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 2,
+          "prefill_rows": 2,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 15348465,
+          "worker_ns": 11547182
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 2,
+          "prefill_rows": 2,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 26946669,
+          "worker_ns": 23529210
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 44318998,
+          "worker_ns": 43631770
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 4,
+          "total_ns": 171640336,
+          "worker_ns": 167555810
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 4,
+          "decode_rows": 11,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 53512933,
+          "worker_ns": 50359887
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 5,
+          "decode_rows": 17,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 56648629,
+          "worker_ns": 56057332
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 6,
+          "decode_rows": 24,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 2,
+          "total_ns": 116869499,
+          "worker_ns": 115527543
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 27,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 59380810,
+          "worker_ns": 58779384
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 31,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 59814835,
+          "worker_ns": 59189888
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 32,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 21,
+          "total_ns": 1242108139,
+          "worker_ns": 1224486048
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 7,
+          "decode_rows": 28,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 2,
+          "total_ns": 186119272,
+          "worker_ns": 178215632
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 32,
+          "decode_requests": 7,
+          "decode_rows": 26,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 81534144,
+          "worker_ns": 77710490
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 32,
+          "decode_requests": 7,
+          "decode_rows": 28,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 3,
+          "total_ns": 242527360,
+          "worker_ns": 235503579
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 3,
+          "prefill_rows": 66,
+          "decode_requests": 5,
+          "decode_rows": 20,
+          "shape": [
+            2,
+            96
+          ],
+          "calls": 2,
+          "total_ns": 220795919,
+          "worker_ns": 213086561
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 3,
+          "prefill_rows": 96,
+          "decode_requests": 4,
+          "decode_rows": 16,
+          "shape": [
+            2,
+            112
+          ],
+          "calls": 1,
+          "total_ns": 161591421,
+          "worker_ns": 157954060
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 3,
+          "prefill_rows": 96,
+          "decode_requests": 5,
+          "decode_rows": 20,
+          "shape": [
+            2,
+            128
+          ],
+          "calls": 1,
+          "total_ns": 105802092,
+          "worker_ns": 102168520
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 4,
+          "prefill_rows": 121,
+          "decode_requests": 4,
+          "decode_rows": 16,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 131784269,
+          "worker_ns": 127563041
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 4,
+          "prefill_rows": 128,
+          "decode_requests": 4,
+          "decode_rows": 16,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 131387645,
+          "worker_ns": 127649632
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 5,
+          "prefill_rows": 130,
+          "decode_requests": 3,
+          "decode_rows": 12,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 131923172,
+          "worker_ns": 128240699
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 5,
+          "prefill_rows": 137,
+          "decode_requests": 3,
+          "decode_rows": 12,
+          "shape": [
+            2,
+            160
+          ],
+          "calls": 1,
+          "total_ns": 151571287,
+          "worker_ns": 146278966
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 5,
+          "prefill_rows": 160,
+          "decode_requests": 3,
+          "decode_rows": 10,
+          "shape": [
+            2,
+            176
+          ],
+          "calls": 1,
+          "total_ns": 168449130,
+          "worker_ns": 164713637
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 5,
+          "prefill_rows": 160,
+          "decode_requests": 3,
+          "decode_rows": 12,
+          "shape": [
+            2,
+            176
+          ],
+          "calls": 1,
+          "total_ns": 171356623,
+          "worker_ns": 167250496
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 7,
+          "prefill_rows": 194,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            208
+          ],
+          "calls": 2,
+          "total_ns": 417098428,
+          "worker_ns": 409158288
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 7,
+          "prefill_rows": 224,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 189068156,
+          "worker_ns": 187501578
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 7,
+          "prefill_rows": 224,
+          "decode_requests": 1,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 191435003,
+          "worker_ns": 187839082
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 7,
+          "prefill_rows": 224,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 192522235,
+          "worker_ns": 188644091
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 7,
+          "prefill_rows": 224,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            224
+          ],
+          "calls": 1,
+          "total_ns": 204735786,
+          "worker_ns": 201122234
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 249,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 2,
+          "total_ns": 393828812,
+          "worker_ns": 388740663
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 7,
+          "total_ns": 1378857026,
+          "worker_ns": 1365650503
+        }
+      ],
+      "target_routes": {
+        "top1_0_projection_1": 63
+      }
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 15.024281921000002,
+      "tok_s": 340.781677748178,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6198.129692,
+      "tpot_p50_ms": 34.02235524015748,
+      "tpot_p95_ms": 41.56462655905512,
+      "stats": {
+        "proposed": 4246,
+        "accepted": 3643,
+        "rejected_rounds": 322,
+        "draft_ns": 0,
+        "verify_ns": 14297896898
+      },
+      "pattern": "baseline",
+      "requests": 40,
+      "output_limit": 128,
+      "first_difference": null,
+      "accepted_per_round": null,
+      "target_shapes": [
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 35638908,
+          "worker_ns": 27455635
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 6,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 14613438,
+          "worker_ns": 12298321
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 15085313,
+          "worker_ns": 12799527
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 14,
+          "decode_rows": 14,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 18823475,
+          "worker_ns": 13161621
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 23,
+          "decode_rows": 23,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 16160345,
+          "worker_ns": 12917658
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 26,
+          "decode_rows": 26,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 16433818,
+          "worker_ns": 13493464
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 27599897,
+          "worker_ns": 23821683
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 13187581,
+          "worker_ns": 11531032
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 13173621,
+          "worker_ns": 11639433
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 6,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 13504175,
+          "worker_ns": 11750455
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 1,
+          "prefill_rows": 1,
+          "decode_requests": 7,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 13107330,
+          "worker_ns": 11523292
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 2,
+          "prefill_rows": 2,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 18250589,
+          "worker_ns": 12866718
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 2,
+          "prefill_rows": 2,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 15283195,
+          "worker_ns": 11472432
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 3,
+          "prefill_rows": 3,
+          "decode_requests": 29,
+          "decode_rows": 29,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 15429897,
+          "worker_ns": 12756737
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 6,
+          "prefill_rows": 6,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 17528741,
+          "worker_ns": 12667245
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 7,
+          "prefill_rows": 7,
+          "decode_requests": 8,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 15066733,
+          "worker_ns": 12598374
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 7,
+          "prefill_rows": 7,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 17835124,
+          "worker_ns": 12469572
+        },
+        {
+          "path": "draft",
+          "prefill_requests": 7,
+          "prefill_rows": 7,
+          "decode_requests": 22,
+          "decode_rows": 22,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 15910432,
+          "worker_ns": 12900058
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 4,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 47126600,
+          "worker_ns": 44421898
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 48169152,
+          "worker_ns": 47667646
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 4,
+          "decode_rows": 11,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 53753276,
+          "worker_ns": 50134975
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 6,
+          "decode_rows": 21,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 57477089,
+          "worker_ns": 56886322
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 6,
+          "decode_rows": 24,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 2,
+          "total_ns": 116583336,
+          "worker_ns": 115245351
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 27,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 1,
+          "total_ns": 59031666,
+          "worker_ns": 58396549
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 32,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 29,
+          "total_ns": 1715893195,
+          "worker_ns": 1693022268
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 32,
+          "decode_rows": 125,
+          "shape": [
+            2,
+            128
+          ],
+          "calls": 1,
+          "total_ns": 93491581,
+          "worker_ns": 92238267
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 32,
+          "decode_rows": 128,
+          "shape": [
+            2,
+            128
+          ],
+          "calls": 29,
+          "total_ns": 2686597948,
+          "worker_ns": 2644397405
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 7,
+          "decode_rows": 28,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 92402259,
+          "worker_ns": 88626695
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 2,
+          "prefill_rows": 57,
+          "decode_requests": 6,
+          "decode_rows": 24,
+          "shape": [
+            2,
+            96
+          ],
+          "calls": 1,
+          "total_ns": 106724002,
+          "worker_ns": 105174945
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 2,
+          "prefill_rows": 64,
+          "decode_requests": 30,
+          "decode_rows": 114,
+          "shape": [
+            2,
+            192
+          ],
+          "calls": 1,
+          "total_ns": 178509955,
+          "worker_ns": 170362912
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 3,
+          "prefill_rows": 27,
+          "decode_requests": 29,
+          "decode_rows": 116,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 145010021,
+          "worker_ns": 137600247
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 3,
+          "prefill_rows": 73,
+          "decode_requests": 5,
+          "decode_rows": 20,
+          "shape": [
+            2,
+            96
+          ],
+          "calls": 1,
+          "total_ns": 112750042,
+          "worker_ns": 108366362
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 5,
+          "prefill_rows": 130,
+          "decode_requests": 3,
+          "decode_rows": 12,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 131985402,
+          "worker_ns": 128200858
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 6,
+          "prefill_rows": 185,
+          "decode_requests": 2,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            208
+          ],
+          "calls": 1,
+          "total_ns": 204525153,
+          "worker_ns": 202922275
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 6,
+          "prefill_rows": 192,
+          "decode_requests": 26,
+          "decode_rows": 103,
+          "shape": [
+            2,
+            304
+          ],
+          "calls": 1,
+          "total_ns": 252290590,
+          "worker_ns": 245190389
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 7,
+          "prefill_rows": 201,
+          "decode_requests": 2,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            208
+          ],
+          "calls": 1,
+          "total_ns": 211182400,
+          "worker_ns": 207065272
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 8,
+          "prefill_rows": 249,
+          "decode_requests": 2,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 1,
+          "total_ns": 179473156,
+          "worker_ns": 174771852
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 2,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 205241381,
+          "worker_ns": 202195577
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 6,
+          "decode_rows": 14,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 205886808,
+          "worker_ns": 200380066
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 8,
+          "decode_rows": 29,
+          "shape": [
+            2,
+            288
+          ],
+          "calls": 1,
+          "total_ns": 225684966,
+          "worker_ns": 219643866
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 14,
+          "decode_rows": 49,
+          "shape": [
+            2,
+            320
+          ],
+          "calls": 1,
+          "total_ns": 268339374,
+          "worker_ns": 262286755
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 23,
+          "decode_rows": 77,
+          "shape": [
+            2,
+            336
+          ],
+          "calls": 1,
+          "total_ns": 291125126,
+          "worker_ns": 283892823
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 10,
+          "prefill_rows": 207,
+          "decode_requests": 22,
+          "decode_rows": 88,
+          "shape": [
+            2,
+            304
+          ],
+          "calls": 1,
+          "total_ns": 252920547,
+          "worker_ns": 245845076
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 17,
+          "prefill_rows": 447,
+          "decode_requests": 15,
+          "decode_rows": 60,
+          "shape": [
+            2,
+            512
+          ],
+          "calls": 1,
+          "total_ns": 304505998,
+          "worker_ns": 297287136
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 24,
+          "prefill_rows": 655,
+          "decode_requests": 8,
+          "decode_rows": 32,
+          "shape": [
+            2,
+            688
+          ],
+          "calls": 1,
+          "total_ns": 432459334,
+          "worker_ns": 425282452
+        },
+        {
+          "path": "mtp-fused",
+          "prefill_requests": 30,
+          "prefill_rows": 886,
+          "decode_requests": 2,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            896
+          ],
+          "calls": 1,
+          "total_ns": 495162063,
+          "worker_ns": 487817479
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 12,
+          "prefill_rows": 384,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            384
+          ],
+          "calls": 1,
+          "total_ns": 280745176,
+          "worker_ns": 276387956
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1010,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 1,
+          "total_ns": 688713280,
+          "worker_ns": 683677753
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1024,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 6,
+          "total_ns": 4151277408,
+          "worker_ns": 4119066568
+        }
+      ],
+      "target_routes": {
+        "top1_0_projection_1": 93
+      }
+    }
+  ],
+  "complete": true
+}

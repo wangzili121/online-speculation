@@ -1,0 +1,735 @@
+{
+  "complete": true,
+  "identity": {
+    "ar": {
+      "host": "liteserver-cf0e-2.novalocal",
+      "cards": "0,1",
+      "tp": 2,
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+      "source": "adeaeb1cb0426bc2052815e843b177188a100ef8",
+      "max_live": 32,
+      "budget": 1024,
+      "per_request_prefill": 32,
+      "temperature": 0
+    },
+    "mtp3": {
+      "host": "liteserver-cf0e-2.novalocal",
+      "cards": "0,1",
+      "tp": 2,
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+      "source": "adeaeb1cb0426bc2052815e843b177188a100ef8",
+      "max_live": 32,
+      "budget": 1024,
+      "per_request_prefill": 32,
+      "temperature": 0
+    },
+    "orthrus": {
+      "host": "liteserver-cf0e-2.novalocal",
+      "cards": "0,1",
+      "tp": 2,
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+      "source": "e6ce476bd34b402d4a4de0c77a2587e4ed801070",
+      "max_live": 32,
+      "budget": 1024,
+      "per_request_prefill": 32,
+      "temperature": 0
+    }
+  },
+  "concurrencies": {
+    "1": {
+      "ar": {
+        "baseline": {
+          "tok_s": 19.504949017038154,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 10733.23,
+            "prefill": 1951.0,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 48.54133287136951,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 42.37,
+            "mtp-fused": 2991.48,
+            "prefill": 2010.13,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "orthrus": {
+        "real": {
+          "tok_s": 29.87992617673087,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 2.2467532467532467,
+          "stage_ms": {
+            "decode": 86.39,
+            "prefill": 1971.4,
+            "verify": 3149.85,
+            "draft_wall": 2986.32,
+            "restore_wall": 139.12
+          }
+        },
+        "near": {
+          "tok_s": 44.318585309706826,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 4.7272727272727275,
+          "stage_ms": {
+            "prefill": 1967.1,
+            "verify": 1813.78,
+            "draft_wall": 1717.18,
+            "restore_wall": 97.85
+          }
+        },
+        "low": {
+          "tok_s": 38.520647080753875,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 3.69811320754717,
+          "stage_ms": {
+            "decode": 128.94,
+            "prefill": 1971.11,
+            "verify": 2173.69,
+            "draft_wall": 2059.12,
+            "restore_wall": 109.31
+          }
+        },
+        "high": {
+          "tok_s": 50.394271819974165,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 6.0,
+          "stage_ms": {
+            "prefill": 1974.2,
+            "verify": 1470.45,
+            "draft_wall": 1395.34,
+            "restore_wall": 40.03
+          }
+        }
+      },
+      "crossover": {
+        "baseline_tok_s": 48.54133287136951,
+        "lowest_observed_win": {
+          "pattern": "high",
+          "accepted": 6.0,
+          "tok_s": 50.394271819974165
+        },
+        "measured_brackets": [
+          {
+            "tokens_per_round_estimate": 5.611848647786146,
+            "endpoints": [
+              {
+                "pattern": "near",
+                "accepted": 4.7272727272727275,
+                "tok_s": 44.318585309706826
+              },
+              {
+                "pattern": "high",
+                "accepted": 6.0,
+                "tok_s": 50.394271819974165
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "2": {
+      "ar": {
+        "baseline": {
+          "tok_s": 35.204905378465256,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 5573.68,
+            "mixed": 180.6,
+            "prefill": 1250.01,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 76.57145101848616,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 55.02,
+            "mtp-fused": 1926.53,
+            "prefill": 1213.5,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "orthrus": {
+        "real": {
+          "tok_s": 48.29258514851556,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 2.2533333333333334,
+          "stage_ms": {
+            "decode": 42.74,
+            "mixed": 435.96,
+            "prefill": 1118.67,
+            "verify": 1753.51,
+            "draft_wall": 1716.65,
+            "restore_wall": 79.8
+          }
+        },
+        "near": {
+          "tok_s": 73.71357310970777,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 4.681818181818182,
+          "stage_ms": {
+            "mixed": 97.76,
+            "prefill": 1272.06,
+            "verify": 978.41,
+            "draft_wall": 962.13,
+            "restore_wall": 56.58
+          }
+        },
+        "low": {
+          "tok_s": 63.60346142121712,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 3.730769230769231,
+          "stage_ms": {
+            "decode": 88.63,
+            "mixed": 182.72,
+            "prefill": 1258.36,
+            "verify": 1156.81,
+            "draft_wall": 1135.49,
+            "restore_wall": 60.93
+          }
+        },
+        "high": {
+          "tok_s": 80.24840090014631,
+          "requests": 4,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 6.085714285714285,
+          "stage_ms": {
+            "mixed": 183.89,
+            "prefill": 1255.63,
+            "verify": 808.67,
+            "draft_wall": 787.18,
+            "restore_wall": 40.59
+          }
+        }
+      },
+      "crossover": {
+        "baseline_tok_s": 76.57145101848616,
+        "lowest_observed_win": {
+          "pattern": "high",
+          "accepted": 6.085714285714285,
+          "tok_s": 80.24840090014631
+        },
+        "measured_brackets": [
+          {
+            "tokens_per_round_estimate": 5.2957844239608045,
+            "endpoints": [
+              {
+                "pattern": "near",
+                "accepted": 4.681818181818182,
+                "tok_s": 73.71357310970777
+              },
+              {
+                "pattern": "high",
+                "accepted": 6.085714285714285,
+                "tok_s": 80.24840090014631
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "3": {
+      "ar": {
+        "baseline": {
+          "tok_s": 47.317424672897324,
+          "requests": 6,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 5632.41,
+            "mixed": 220.98,
+            "prefill": 1817.68,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 92.5735760577043,
+          "requests": 6,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 53.7,
+            "mtp-fused": 2183.4,
+            "prefill": 1761.22,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "orthrus": {
+        "real": {
+          "tok_s": 51.930761723175834,
+          "requests": 6,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 2.1782178217821784,
+          "stage_ms": {
+            "decode": 43.2,
+            "mixed": 2422.65,
+            "prefill": 826.85,
+            "verify": 1865.6,
+            "draft_wall": 1885.39,
+            "restore_wall": 90.85
+          }
+        },
+        "near": {
+          "tok_s": 84.5909702345801,
+          "requests": 6,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 4.828125,
+          "stage_ms": {
+            "mixed": 232.22,
+            "prefill": 1804.56,
+            "verify": 1129.01,
+            "draft_wall": 1150.5,
+            "restore_wall": 65.69
+          }
+        },
+        "low": {
+          "tok_s": 75.40705066162549,
+          "requests": 6,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 3.730769230769231,
+          "stage_ms": {
+            "decode": 89.44,
+            "mixed": 221.96,
+            "prefill": 1824.13,
+            "verify": 1337.39,
+            "draft_wall": 1367.65,
+            "restore_wall": 71.68
+          }
+        },
+        "high": {
+          "tok_s": 93.73904104560665,
+          "requests": 6,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 6.037735849056604,
+          "stage_ms": {
+            "mixed": 233.15,
+            "prefill": 1805.57,
+            "verify": 928.48,
+            "draft_wall": 942.56,
+            "restore_wall": 46.88
+          }
+        }
+      },
+      "crossover": {
+        "baseline_tok_s": 92.5735760577043,
+        "lowest_observed_win": {
+          "pattern": "high",
+          "accepted": 6.037735849056604,
+          "tok_s": 93.73904104560665
+        },
+        "measured_brackets": [
+          {
+            "tokens_per_round_estimate": 5.883631325525472,
+            "endpoints": [
+              {
+                "pattern": "near",
+                "accepted": 4.828125,
+                "tok_s": 84.5909702345801
+              },
+              {
+                "pattern": "high",
+                "accepted": 6.037735849056604,
+                "tok_s": 93.73904104560665
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "4": {
+      "ar": {
+        "baseline": {
+          "tok_s": 59.33458062239496,
+          "requests": 8,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 5651.65,
+            "mixed": 550.8,
+            "prefill": 1869.3,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 112.60487414816309,
+          "requests": 8,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 80.49,
+            "mtp-fused": 2223.43,
+            "prefill": 2012.47,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "orthrus": {
+        "real": {
+          "tok_s": 68.81231156999227,
+          "requests": 8,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 2.2803030303030303,
+          "stage_ms": {
+            "decode": 45.81,
+            "mixed": 2610.87,
+            "prefill": 821.76,
+            "verify": 1759.67,
+            "draft_wall": 1829.08,
+            "restore_wall": 92.09
+          }
+        },
+        "near": {
+          "tok_s": 108.67007484094471,
+          "requests": 8,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 4.744186046511628,
+          "stage_ms": {
+            "mixed": 442.74,
+            "prefill": 1789.81,
+            "verify": 1118.82,
+            "draft_wall": 1153.48,
+            "restore_wall": 63.69
+          }
+        },
+        "low": {
+          "tok_s": 95.72269177473271,
+          "requests": 8,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 3.7115384615384617,
+          "stage_ms": {
+            "decode": 42.94,
+            "mixed": 682.09,
+            "prefill": 1688.74,
+            "verify": 1323.4,
+            "draft_wall": 1374.97,
+            "restore_wall": 69.37
+          }
+        },
+        "high": {
+          "tok_s": 123.04888851736669,
+          "requests": 8,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 6.057142857142857,
+          "stage_ms": {
+            "mixed": 290.81,
+            "prefill": 1837.7,
+            "verify": 914.94,
+            "draft_wall": 947.02,
+            "restore_wall": 40.68
+          }
+        }
+      },
+      "crossover": {
+        "baseline_tok_s": 112.60487414816309,
+        "lowest_observed_win": {
+          "pattern": "high",
+          "accepted": 6.057142857142857,
+          "tok_s": 123.04888851736669
+        },
+        "measured_brackets": [
+          {
+            "tokens_per_round_estimate": 5.103480051228503,
+            "endpoints": [
+              {
+                "pattern": "near",
+                "accepted": 4.744186046511628,
+                "tok_s": 108.67007484094471
+              },
+              {
+                "pattern": "high",
+                "accepted": 6.057142857142857,
+                "tok_s": 123.04888851736669
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "8": {
+      "ar": {
+        "baseline": {
+          "tok_s": 91.25141082300269,
+          "requests": 16,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 5797.02,
+            "mixed": 2415.7,
+            "prefill": 2509.37,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 143.81157778540947,
+          "requests": 16,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 257.03,
+            "mtp-fused": 4575.07,
+            "prefill": 1955.51,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "orthrus": {
+        "real": {
+          "tok_s": 97.52603587602108,
+          "requests": 16,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 2.253968253968254,
+          "stage_ms": {
+            "decode": 43.09,
+            "mixed": 4079.56,
+            "prefill": 1383.97,
+            "verify": 2212.59,
+            "draft_wall": 2273.6,
+            "restore_wall": 117.96
+          }
+        },
+        "near": {
+          "tok_s": 137.1501124389101,
+          "requests": 16,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 4.89873417721519,
+          "stage_ms": {
+            "mixed": 2469.3,
+            "prefill": 1909.66,
+            "verify": 1347.84,
+            "draft_wall": 1368.88,
+            "restore_wall": 94.14
+          }
+        },
+        "low": {
+          "tok_s": 134.05133546579822,
+          "requests": 16,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 3.6666666666666665,
+          "stage_ms": {
+            "decode": 42.8,
+            "mixed": 1257.69,
+            "prefill": 2595.19,
+            "verify": 1682.94,
+            "draft_wall": 1727.72,
+            "restore_wall": 99.7
+          }
+        },
+        "high": {
+          "tok_s": 153.98354568792845,
+          "requests": 16,
+          "output_limit": 64,
+          "first_difference": null,
+          "accepted": 6.364341085271318,
+          "stage_ms": {
+            "mixed": 1902.2,
+            "prefill": 2247.75,
+            "verify": 1093.89,
+            "draft_wall": 1110.66,
+            "restore_wall": 58.35
+          }
+        }
+      },
+      "crossover": {
+        "baseline_tok_s": 143.81157778540947,
+        "lowest_observed_win": {
+          "pattern": "high",
+          "accepted": 6.364341085271318,
+          "tok_s": 153.98354568792845
+        },
+        "measured_brackets": [
+          {
+            "tokens_per_round_estimate": 5.4787162572329615,
+            "endpoints": [
+              {
+                "pattern": "near",
+                "accepted": 4.89873417721519,
+                "tok_s": 137.1501124389101
+              },
+              {
+                "pattern": "high",
+                "accepted": 6.364341085271318,
+                "tok_s": 153.98354568792845
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "32": {
+      "ar": {
+        "baseline": {
+          "tok_s": 203.13594873317388,
+          "requests": 40,
+          "output_limit": 128,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "decode": 13604.8,
+            "mixed": 4374.57,
+            "prefill": 5694.18,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "mtp3": {
+        "baseline": {
+          "tok_s": 340.781677748178,
+          "requests": 40,
+          "output_limit": 128,
+          "first_difference": null,
+          "accepted": null,
+          "stage_ms": {
+            "draft": 250.12,
+            "mtp-fused": 8995.32,
+            "prefill": 5079.13,
+            "draft_wall": 0.0,
+            "restore_wall": 0.0
+          }
+        }
+      },
+      "orthrus": {
+        "real": {
+          "tok_s": 175.95841070703926,
+          "requests": 40,
+          "output_limit": 128,
+          "first_difference": null,
+          "accepted": 2.5069292487235595,
+          "stage_ms": {
+            "decode": 42.5,
+            "mixed": 3800.02,
+            "prefill": 5193.25,
+            "verify": 10026.12,
+            "draft_wall": 8719.22,
+            "restore_wall": 475.07
+          }
+        },
+        "near": {
+          "tok_s": 257.6989932791929,
+          "requests": 40,
+          "output_limit": 128,
+          "first_difference": null,
+          "accepted": 4.938095238095238,
+          "stage_ms": {
+            "decode": 43.04,
+            "mixed": 2369.14,
+            "prefill": 6194.76,
+            "verify": 5605.53,
+            "draft_wall": 4707.63,
+            "restore_wall": 399.84
+          }
+        },
+        "low": {
+          "tok_s": 227.1772938812174,
+          "requests": 40,
+          "output_limit": 128,
+          "first_difference": null,
+          "accepted": 3.733014354066986,
+          "stage_ms": {
+            "mixed": 2891.3,
+            "prefill": 5702.63,
+            "verify": 7001.84,
+            "draft_wall": 5895.65,
+            "restore_wall": 421.52
+          }
+        },
+        "high": {
+          "tok_s": 291.02577848868265,
+          "requests": 40,
+          "output_limit": 128,
+          "first_difference": null,
+          "accepted": 6.341176470588235,
+          "stage_ms": {
+            "mixed": 2177.32,
+            "prefill": 6339.61,
+            "verify": 4543.17,
+            "draft_wall": 3816.58,
+            "restore_wall": 220.69
+          }
+        }
+      },
+      "crossover": {
+        "baseline_tok_s": 340.781677748178,
+        "lowest_observed_win": null,
+        "measured_brackets": []
+      }
+    }
+  }
+}
