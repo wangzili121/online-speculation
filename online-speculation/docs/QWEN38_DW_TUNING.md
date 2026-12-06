@@ -1884,4 +1884,10 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 | 近档复测 | 4.661 | 237.65 | 44 |
 | 同卡原生 MTP3 | — | 312.53 | — |
 
-最高实测仍比 MTP3 慢 9.42%。该组测不到实际交叉点，所以不做插值。默认八路在相同预填替换后通过了六条 greedy 流，但随后在混合检查阶段又遇到一次设备异常。候选 `8f5f300` 将已验证的 M1024 投影选择放回正常入口，端到端回归仍需单独完成。候选已推 fork 的独立分支。 [原始数据](validation/pypto-qwen38/tp2-round7-20261205/compact-verifier-32-crossover-safe1024.json) · [候选代码](https://github.com/wangzili121/Qwen3.8-27B/tree/a2-orthrus-tp2-compact-verifier)
+最高实测仍比 MTP3 慢 9.42%。该组测不到实际交叉点，所以不做插值。默认八路在相同预填替换后通过了六条 greedy 流，但随后在混合检查阶段又遇到一次设备异常。候选 `8f5f300` 将已验证的 M1024 投影选择放回正常入口，随后用候选的正常服务入口单独完成端到端回归。候选已推 fork 的独立分支。 [原始数据](validation/pypto-qwen38/tp2-round7-20261205/compact-verifier-32-crossover-safe1024.json) · [候选代码](https://github.com/wangzili121/Qwen3.8-27B/tree/a2-orthrus-tp2-compact-verifier)
+
+### 紧凑验证候选的服务回归
+
+候选 `8f5f300` 在 61 的 0/1 卡以 32 路验证容量运行，在 6/7 卡以默认八路容量运行。两种配置都通过了 9、16、24、32 并发的短输出回放、32 并发真实 head 和 32 并发长输出回放，greedy 输出逐 token 匹配原生 AR。混合采样与上下文尾部的 token 和 RNG 状态也与同卡普通目标解码一致。32 路容量实际执行了 32 请求验证组，以及 31 请求的补位阶段验证组。 [32 路源码回归](validation/pypto-qwen38/tp2-round7-20261205/compact-verifier-32-release-shape.json) · [默认八路源码回归](validation/pypto-qwen38/tp2-round7-20261205/compact-verifier-default-release-shape.json)
+
+0/1 卡上，32 路、每条 128 token、八条补位的完整流实测为 239.35 tok/s，平均接受 4.858。数值接近同卡发布版先前实测的 238.16–239.52 tok/s。原型的 251 tok/s 使用不同的大预填投影路由。正式入口采用常规投影的实测结果支持保留宽验证候选，并继续定位大预填性能与设备稳定性问题。部署分支维持 `8e343a0`。
