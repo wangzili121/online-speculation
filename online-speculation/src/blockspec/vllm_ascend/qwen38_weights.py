@@ -263,9 +263,10 @@ def from_native_model(target, config, *, tp, block_size, mask_token_id, training
 
 class NativeSuffixLearner(SuffixLearner):
     """TP-aware online replay against an immutable native vLLM target."""
-    def __init__(self, model, config, tp, *, vocab_parallel_loss=False):
+    def __init__(self, model, config, tp, *, vocab_parallel_loss=False, position_decay=1.0):
         self.tp = tp
         self.vocab_parallel_loss = vocab_parallel_loss and tp.size > 1
+        self.position_decay = position_decay
         super().__init__(model, config)
         if self.parameters[0].device.type == "cpu":
             self.optimizer = torch.optim.AdamW(self.parameters, lr=config.learning_rate,
@@ -281,11 +282,18 @@ class NativeSuffixLearner(SuffixLearner):
             logit_head=self.model.head.local_logits).logits[0]
 
     def replay_divergence(self, student, teacher):
-        if not self.vocab_parallel_loss:
-            return super().replay_divergence(student, teacher)
-        from .qwen38_loss import vocab_divergence
-        return vocab_divergence(student, teacher, start=self.model.head.vocab_start,
-                                 tp=self.tp, kind=self.config.loss)
+        if self.vocab_parallel_loss:
+            from .qwen38_loss import vocab_divergence
+            loss = vocab_divergence(student, teacher, start=self.model.head.vocab_start,
+                                    tp=self.tp, kind=self.config.loss)
+        else:
+            loss = super().replay_divergence(student, teacher)
+        if self.position_decay == 1.0:
+            return loss
+        positions = loss.shape[0]
+        # A wrong early token blocks acceptance of the rest of the proposal.
+        weights = loss.new_tensor([self.position_decay ** index for index in range(positions)])
+        return loss * (positions * weights / weights.sum())
 
     @staticmethod
     def parameter_stamp(parameter):

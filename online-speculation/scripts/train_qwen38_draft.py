@@ -46,6 +46,8 @@ def main():
     parser.add_argument("--sequence-length", type=int, default=256)
     parser.add_argument("--fit-width", type=int, help="logical draft width for fitting and validation")
     parser.add_argument("--shallow-layers", type=int, choices=(8, 16))
+    parser.add_argument("--position-decay", type=float, default=1.0,
+                        help="geometric loss weight for later draft positions")
     parser.add_argument("--seed", type=int, default=731)
     parser.add_argument("--audit", action="store_true", help="hash frozen target and draft before/after fitting")
     parser.add_argument("--timing", action="store_true", help="measure synchronized update phases in validation workers")
@@ -60,6 +62,8 @@ def main():
     if (args.online or args.steps < 1 or not 2 <= width <= args.block_size
             or not width <= args.sequence_length <= args.max_model_len):
         parser.error("offline fitting requires positive steps and 2 <= fit_width <= block_size within the sequence window")
+    if not 0 < args.position_decay <= 1:
+        parser.error("position decay must be in (0, 1]")
     if args.validation and (min(args.validation_count, args.validation_every, args.min_steps, args.patience) < 1
                             or not 1 <= args.probe_candidates < width
                             or args.min_steps > args.steps or args.validation_every > args.steps):
@@ -95,6 +99,7 @@ def main():
     settings = native_options(args) | speculative_options(args)
     settings["additional_config"]["qwen38_orthrus"]["offline"] = True
     settings["additional_config"]["qwen38_orthrus"]["offline_target_features"] = bool(args.shallow_layers)
+    settings["additional_config"]["qwen38_orthrus"]["offline_position_decay"] = args.position_decay
     if args.audit or args.timing:
         settings["worker_extension_cls"] = "qwen38_validation_worker.ValidationWorker"
     llm = LLM(**settings)
@@ -154,7 +159,8 @@ def main():
     report = {"mode": "offline_target_feature_suffix" if args.shallow_layers else "offline_all_draft",
               "draft_layers": expected_layers, "data_sha256": dataset.fingerprint, "steps": len(records),
               "eligible_records": len(dataset), "skipped_records": dataset.skipped,
-              "seed": args.seed, "loss": "forward_kl", "fit_width": width, "optimizer_device": args.optimizer_device,
+              "seed": args.seed, "loss": "forward_kl", "position_decay": args.position_decay,
+              "fit_width": width, "optimizer_device": args.optimizer_device,
               "checkpoint_layers": args.checkpoint_layers, "head": head, "records": records,
               "stats": llm.collective_rpc("orthrus_stats")}
     if probes:
