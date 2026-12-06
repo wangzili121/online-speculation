@@ -1954,3 +1954,5 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 对 fork 发布候选 `57b4165` 在 61 卡 6/7 补测连续补位。5、7、9、16、17、20、24、31 路每档都达到了指定活跃请求数，复用 5 个槽，真实固定 head 产生的 greedy 输出与整个请求普通解码逐 token 一致。槽 31 至 24 的额外拒绝回滚跨过 KV 分页，覆盖消费长度 1–8。每槽的 accepted KV、卷积、FP32 GDN 状态和下一步完整词表 logits 逐位一致。 [容量和跨页原始记录](validation/pypto-qwen38/tp2-gdn-refill-20261207/capacity-qualification)
 
 在同卡矩阵的 32 路近 4.8 档，Orthrus 比 MTP3 多 4.84 秒，累计起草为 4.71 秒、验证设备累计 5.61 秒。保持同一调度时，即使完全省去起草仍有时间差。八路的普通目标混合步耗时 2.47 秒，整段差距约 0.35 秒。两档后续都应继续单独测量目标调度与验证成本。 [完整阶段计时](validation/pypto-qwen38/tp2-gdn-refill-20261207/matched-matrix/summary.json)
+
+完整 greedy 块的设备内 compact 回滚在 61 卡 6/7 完成 A/B。1、3、8 并发的候选与普通目标 greedy 输出一致，混合温度 1 的输出和随机数状态也一致。单并发的独立回滚耗时约从 75.5 ms 降至 6.5 ms，端到端中位吞吐从 45.61 到 45.97 tok/s。三并发为 87.03→87.67，八并发为 138.45→138.54 tok/s。该原型已确认省去了大部分独立回滚调用，端到端收益约 0.1%–0.8%。 [原始 A/B](validation/pypto-qwen38/tp2-gdn-refill-20261207/inline-compact-restore-ab.json) · [候选差异](validation/pypto-qwen38/tp2-gdn-refill-20261207/inline-compact-restore.patch)

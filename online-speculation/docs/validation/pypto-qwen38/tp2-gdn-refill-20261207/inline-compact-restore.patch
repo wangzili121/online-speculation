@@ -1,0 +1,107 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 15f4546..d72224e 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -6680,6 +6680,10 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             active_rows = rows
+         native_prefill = pl.cast(qkv_mode == 9, pl.INT32)
+         forward_mode = verify_mode + (2 - verify_mode) * native_prefill
++        # Mode 4 reuses the ordinary projections and selects device-side
++        # acceptance and restoration only after the full verifier forward.
++        if verify_mode == 4:
++            forward_mode = 0
+         projection_mode = qkv_mode * (1 - native_prefill)
+         short_decode = 0
+         rowwise_tp = 0
+@@ -7214,7 +7218,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             packed_greedy_inline(logits_out, decision_valid, decision_out, rank, 1, full_decode_qz)
+     if verify_mode != 0:
+         merged_rows = pl.cast(DECISION_ROWS, pl.INDEX)
+-        if verify_mode == 3:
++        if verify_mode >= 3:
+             merged_rows = pl.tensor.dim(counts, 0) * pl.cast(4 * snapshot_mode, pl.INDEX)
+         with pl.at(level=pl.Level.CORE_GROUP, name_hint='qwen_verify_reuse', allow_early_resolve=False) as reuse:
+             for peer in pl.range(2):
+@@ -7250,7 +7254,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             for peer in pl.range(2):
+                 pld.system.notify(verify_signal, peer=peer, offsets=[rank, 0], value=1, op=pld.NotifyOp.AtomicAdd)
+         tp_finish(verify_signal, rank, 1)
+-        if verify_mode == 3:
++        if verify_mode >= 3:
+             logit_stride = 4 * snapshot_mode
+             with pl.spmd(1, name_hint="orthrus_inline_verify_accept", deps=[release]) as accepted_prefix:
+                 for entry in pl.range(pl.tile.get_block_idx(), pl.tensor.dim(counts, 0), 1):
+@@ -7290,9 +7294,34 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                             channel = head * 256
+                             conv_dst[history * 4:history * 4 + 4, channel:channel + 256] = pl.slice(
+                                 conv_src, [4, 256], [snapshot * 4, channel])
+-                        src = (snapshot * 24 + head) * 128
+-                        dst = (history * 24 + head) * 128
+-                        state_dst[dst:dst + 128, 0:128] = pl.slice(state_src, [128, 128], [src, 0])
++                        if compact_width > 0:
++                            # The annotated flat bank views are created above
++                            # this vector scope, as in the standalone restore.
++                            for part in pl.range(2):
++                                compact_dst = (history * 24 + head) * 128 + part * 64
++                                compact_src = ((entry * 48 + layer) * 24 + head) * 128 + part * 64
++                                compact_initial = pl.load(state_src, [compact_src, 0], [64, 128],
++                                                          target_memory=pl.MemorySpace.Vec)
++                                for token, (previous,) in pl.range(step, init_values=(compact_initial,)):
++                                    factor = compact_width * 48 * 24 * 128
++                                    factor = factor + token * compact_width * 48 * 24 * 6
++                                    factor = factor + (((entry * 48 + layer) * 24 + head) * 2 + part) * 3
++                                    decay = pl.load(state_src, [factor, 0], [1, 128],
++                                                    target_memory=pl.MemorySpace.Vec)
++                                    key = pl.load(state_src, [factor + 1, 0], [1, 128],
++                                                  target_memory=pl.MemorySpace.Vec)
++                                    delta = pl.load(state_src, [factor + 2, 0], [1, 64],
++                                                    target_memory=pl.MemorySpace.Vec)
++                                    broadcast = pl.row_expand_mul(
++                                        pl.tile.full([64, 128], dtype=pl.FP32, value=1.0),
++                                        pl.tile.reshape(delta, [64, 1]))
++                                    compact_recovered, = pl.yield_(pl.add(
++                                        pl.col_expand_mul(previous, decay), pl.col_expand_mul(broadcast, key)))
++                                pl.store(compact_recovered, [compact_dst, 0], state_dst)
++                        else:
++                            src = (snapshot * 24 + head) * 128
++                            dst = (history * 24 + head) * 128
++                            state_dst[dst:dst + 128, 0:128] = pl.slice(state_src, [128, 128], [src, 0])
+         # The original verifier addresses snapshots using physical request slots.
+         # Wide request pools use the packed Orthrus verifier and prefix restore.
+         if not local_snapshots:
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 893a425..f4e65c5 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -722,8 +722,22 @@ class TensorParallelRunner:
+             and getattr(self, '_inline_verify_restore', True)
+             and all(slot.phase == 'decode' and slot.request.sampling.temperature == 0 for slot in slots)
+         )
++        compact_inline_restore = (
++            kind == 'target' and not fused and snapshot_mode == 2
++            and self.settings.speculative_method == 'orthrus'
++            and self.settings.orthrus_online_layers == 0
++            and self.settings.speculative_tokens == 7
++            and 0 < getattr(self.settings, 'orthrus_compact_verify_capacity', 0)
++            and batch <= ORTHRUS_VERIFY_GROUP
++            and getattr(self, '_inline_compact_restore', False)
++            and all(slot.phase == 'decode' and slot.request.sampling.temperature == 0
++                    and count == 8 and slot.request.max_tokens - slot.generated_count >= 8
++                    for slot, count in zip(slots, counts, strict=True))
++        )
+         if inline_restore:
+             fused_mode = 3
++        elif compact_inline_restore:
++            fused_mode = 4
+         # Only the inline decode body and standalone drafter read lookahead RoPE.
+         steps = (3 if fused_mode == 1 else 0) if kind == 'target' else (2 if fused else 0)
+         rope_buffers = [(host['cos'], host['sin'])]
+@@ -898,7 +912,7 @@ class TensorParallelRunner:
+                              'requests': [s.request.request_id for s in slots],
+                              'greedy_indices': [i for i, s in enumerate(slots) if s.request.sampling.temperature == 0],
+                              'greedy_rows': tuple(greedy_rows), 'logit_stride': logit_stride, 'decision_epoch': self._kind_epochs[kind]}
+-        if inline_restore:
++        if inline_restore or compact_inline_restore:
+             counts_from_device = accepted_counts[:, :len(slots)]
+             if not torch.equal(counts_from_device[0], counts_from_device[1]):
+                 raise RuntimeError("Ranks disagree on Orthrus verification")
