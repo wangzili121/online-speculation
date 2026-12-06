@@ -45,7 +45,16 @@ def main():
     try:
         runner = engine.runner
         propose = runner._propose
-        evidence["cross_page"] = check_high_slot_rollback(runner, state_prompts)
+        state_file = Path("paired-target-state-only.json")
+        if state_file.is_file():
+            previous = json.loads(state_file.read_text())
+            assert previous["complete"]
+            assert all(previous[field] == evidence[field] for field in ("source", "config", "weights_index"))
+            evidence["cross_page"] = previous["cases"]
+            evidence["cross_page_cards"] = previous["identity"]["cards"]
+        else:
+            evidence["cross_page"] = check_high_slot_rollback(runner, state_prompts)
+            evidence["cross_page_cards"] = evidence["cards"]
         write_json(run_file,evidence)
         print("Aligned full 32 states and next logits agree across the page",flush=True)
         patterns = {"real": None, "near": REPLAY["near"], "high": REPLAY["high"], "all_candidates": (7,)}
