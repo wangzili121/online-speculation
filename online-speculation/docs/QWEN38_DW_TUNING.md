@@ -1757,3 +1757,5 @@ K8 候选 `5fcc87b` 在同两张 A2 完成 9、16、24、32 路连续补请求�
 | Orthrus，受控回放 | 4.854 | 231.39 | 6076 | 87.27 |
 
 Orthrus 回放比 MTP3 慢 26.46%。其普通目标步骤 9.174 秒，其中混合预填与普通解码 3.412 秒；验证 6.964 秒、起草 5.355 秒、独立回滚 0.264 秒。MTP3 的整流约 16.27 秒，单独记录的普通目标步骤 5.964 秒，混合目标工作也存在于其融合验证路径。Orthrus 首次启动后在八 token 的 32 路预热期间触发 507018，随后同代码、同卡的带预热追踪复验完成。故障根因仍未确认。本表来自完整且通过输出检查的复验。 [AR](validation/pypto-qwen38/tp2-round7-20261205/continuous-32-128-output-ar.json) · [MTP3](validation/pypto-qwen38/tp2-round7-20261205/continuous-32-128-output-mtp3.json) · [Orthrus](validation/pypto-qwen38/tp2-round7-20261205/continuous-32-128-output-orthrus.json)
+
+仅跳过尚未完成的纯预填步骤的词表投影，候选 `647193a` 在 61 卡 6/7、同卡 cap64 配置对比实际接受数一致的两臂。16 路为 138.59→138.87 tok/s，纯预填 2.722→2.708 秒。32 路为 155.13→155.39 tok/s，纯预填 3.873→3.851 秒。所有 greedy 请求匹配 AR。整流改变量不超过 0.21%，保留发布版模型图。 [原始对照](validation/pypto-qwen38/tp2-round7-20261205/continuous-32-skip-partial-prefill-vocab.json)
