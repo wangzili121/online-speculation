@@ -1,0 +1,817 @@
+{
+  "source": "51a285347c2d0553ffb376b0b327cd6a4e4d7774",
+  "card": "4",
+  "complete": true,
+  "checks": [
+    {
+      "layer": 0,
+      "rank": 0,
+      "rows": 272,
+      "median_us": {
+        "reference": 1745.4099999999999,
+        "paired": 1594.888
+      },
+      "samples_us": {
+        "reference": [
+          1767.6,
+          1754.09,
+          1719.639,
+          1755.39,
+          1715.51,
+          1739.47,
+          1749.83,
+          1740.99
+        ],
+        "paired": [
+          1616.038,
+          1602.119,
+          1604.429,
+          1596.418,
+          1587.278,
+          1591.588,
+          1593.358,
+          1586.948
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 0,
+      "rank": 0,
+      "rows": 528,
+      "median_us": {
+        "reference": 2150.1895,
+        "paired": 1909.151
+      },
+      "samples_us": {
+        "reference": [
+          2182.975,
+          2181.005,
+          2125.804,
+          2176.345,
+          2158.235,
+          2142.144,
+          2124.305,
+          2138.644
+        ],
+        "paired": [
+          1924.462,
+          1923.982,
+          1914.412,
+          1903.612,
+          1913.431,
+          1873.992,
+          1904.871,
+          1895.902
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 0,
+      "rank": 0,
+      "rows": 784,
+      "median_us": {
+        "reference": 2559.9445,
+        "paired": 2258.876
+      },
+      "samples_us": {
+        "reference": [
+          2566.079,
+          2563.56,
+          2555.489,
+          2586.54,
+          2536.689,
+          2597.999,
+          2552.209,
+          2556.329
+        ],
+        "paired": [
+          2294.397,
+          2250.475,
+          2280.616,
+          2235.865,
+          2260.176,
+          2257.576,
+          2267.536,
+          2240.356
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 0,
+      "rank": 1,
+      "rows": 272,
+      "median_us": {
+        "reference": 1804.9005000000002,
+        "paired": 1673.1840000000002
+      },
+      "samples_us": {
+        "reference": [
+          1818.451,
+          1811.64,
+          1798.161,
+          1851.101,
+          1774.23,
+          1830.21,
+          1775.49,
+          1787.581
+        ],
+        "paired": [
+          1659.649,
+          1686.859,
+          1663.199,
+          1649.249,
+          1692.93,
+          1657.009,
+          1691.909,
+          1683.169
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 0,
+      "rank": 1,
+      "rows": 528,
+      "median_us": {
+        "reference": 2191.83,
+        "paired": 1954.5575
+      },
+      "samples_us": {
+        "reference": [
+          2260.826,
+          2227.695,
+          2180.815,
+          2208.785,
+          2168.435,
+          2180.335,
+          2200.515,
+          2183.145
+        ],
+        "paired": [
+          1915.942,
+          1988.403,
+          1961.553,
+          1947.562,
+          1964.502,
+          1935.222,
+          1932.133,
+          1971.132
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 0,
+      "rank": 1,
+      "rows": 784,
+      "median_us": {
+        "reference": 2752.6765,
+        "paired": 2526.1245
+      },
+      "samples_us": {
+        "reference": [
+          4746.584,
+          2904.913,
+          2802.842,
+          2702.511,
+          2677.17,
+          2637.55,
+          2660.96,
+          2958.534
+        ],
+        "paired": [
+          2917.434,
+          2662.34,
+          2510.969,
+          2437.488,
+          2353.877,
+          2346.667,
+          2541.28,
+          2588.689
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 32,
+      "rank": 0,
+      "rows": 272,
+      "median_us": {
+        "reference": 1847.101,
+        "paired": 1689.8845000000001
+      },
+      "samples_us": {
+        "reference": [
+          1845.111,
+          1856.231,
+          1826.651,
+          1849.091,
+          1802.13,
+          1866.431,
+          1800.771,
+          1866.591
+        ],
+        "paired": [
+          1730.15,
+          1685.019,
+          1679.529,
+          1693.16,
+          1710.92,
+          1686.609,
+          1697.199,
+          1673.74
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 32,
+      "rank": 0,
+      "rows": 528,
+      "median_us": {
+        "reference": 2224.6305,
+        "paired": 1975.8925
+      },
+      "samples_us": {
+        "reference": [
+          2224.686,
+          2208.485,
+          3485.35,
+          2249.496,
+          2207.425,
+          2243.226,
+          2167.184,
+          2224.575
+        ],
+        "paired": [
+          1980.883,
+          2027.833,
+          2088.774,
+          1979.452,
+          1954.242,
+          1972.333,
+          1953.753,
+          1912.802
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 32,
+      "rank": 0,
+      "rows": 784,
+      "median_us": {
+        "reference": 2635.1499999999996,
+        "paired": 2322.5465
+      },
+      "samples_us": {
+        "reference": [
+          2643.08,
+          2607.1,
+          2658.53,
+          2627.22,
+          2602.499,
+          2652.2,
+          2656.66,
+          2571.419
+        ],
+        "paired": [
+          2330.127,
+          4315.499,
+          2314.966,
+          2274.945,
+          2294.626,
+          2375.448,
+          2334.567,
+          2286.616
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 32,
+      "rank": 1,
+      "rows": 272,
+      "median_us": {
+        "reference": 1737.595,
+        "paired": 1615.538
+      },
+      "samples_us": {
+        "reference": [
+          1734.97,
+          1748.64,
+          1691.809,
+          1740.22,
+          1730.18,
+          1767.76,
+          1710.24,
+          1808.38
+        ],
+        "paired": [
+          1592.718,
+          1646.289,
+          1633.929,
+          1621.598,
+          1611.588,
+          1552.648,
+          1619.488,
+          1605.049
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 32,
+      "rank": 1,
+      "rows": 528,
+      "median_us": {
+        "reference": 2311.551,
+        "paired": 2061.889
+      },
+      "samples_us": {
+        "reference": [
+          2411.177,
+          2337.337,
+          2285.156,
+          2354.767,
+          2304.306,
+          2318.796,
+          2290.916,
+          2287.846
+        ],
+        "paired": [
+          2101.694,
+          2058.314,
+          2066.553,
+          2069.554,
+          2016.963,
+          2027.523,
+          2065.464,
+          2030.853
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 32,
+      "rank": 1,
+      "rows": 784,
+      "median_us": {
+        "reference": 2763.7415,
+        "paired": 2477.689
+      },
+      "samples_us": {
+        "reference": [
+          3188.426,
+          2782.881,
+          2758.601,
+          2798.042,
+          2730.601,
+          2768.882,
+          2737.871,
+          2734.371
+        ],
+        "paired": [
+          2841.372,
+          2474.019,
+          2485.948,
+          2481.359,
+          2453.828,
+          2457.538,
+          2504.409,
+          2453.988
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 63,
+      "rank": 0,
+      "rows": 272,
+      "median_us": {
+        "reference": 1967.2825,
+        "paired": 1825.786
+      },
+      "samples_us": {
+        "reference": [
+          1969.102,
+          1998.823,
+          1967.152,
+          1976.863,
+          1954.672,
+          1967.413,
+          1918.992,
+          1933.912
+        ],
+        "paired": [
+          1888.152,
+          1825.881,
+          1849.691,
+          1825.691,
+          1880.111,
+          1802.13,
+          1809.57,
+          1795.271
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 63,
+      "rank": 0,
+      "rows": 528,
+      "median_us": {
+        "reference": 2317.7070000000003,
+        "paired": 2056.7884999999997
+      },
+      "samples_us": {
+        "reference": [
+          2314.717,
+          2353.667,
+          2302.896,
+          2320.697,
+          2298.166,
+          2338.777,
+          2301.056,
+          2331.547
+        ],
+        "paired": [
+          2068.703,
+          2040.404,
+          2408.087,
+          2085.273,
+          2048.434,
+          2038.443,
+          2050.783,
+          2062.794
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 63,
+      "rank": 0,
+      "rows": 784,
+      "median_us": {
+        "reference": 2581.1445,
+        "paired": 2269.5209999999997
+      },
+      "samples_us": {
+        "reference": [
+          2579.689,
+          2627.9,
+          2624.2,
+          2562.899,
+          2565.48,
+          2598.36,
+          2559.059,
+          2582.6
+        ],
+        "paired": [
+          2271.996,
+          2245.946,
+          2317.256,
+          2269.676,
+          2269.366,
+          2259.385,
+          2322.427,
+          2206.805
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 63,
+      "rank": 1,
+      "rows": 272,
+      "median_us": {
+        "reference": 1785.3305,
+        "paired": 1640.1185
+      },
+      "samples_us": {
+        "reference": [
+          1821.331,
+          1808.89,
+          1767.6,
+          1803.061,
+          1753.74,
+          1825.371,
+          1761.8,
+          1765.93
+        ],
+        "paired": [
+          1663.499,
+          1650.689,
+          1645.429,
+          1649.599,
+          1629.028,
+          1617.539,
+          1634.808,
+          1619.379
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 63,
+      "rank": 1,
+      "rows": 528,
+      "median_us": {
+        "reference": 2202.0155,
+        "paired": 1917.9810000000002
+      },
+      "samples_us": {
+        "reference": [
+          2222.035,
+          2262.775,
+          2222.296,
+          2184.155,
+          2159.474,
+          2199.855,
+          2150.945,
+          2204.176
+        ],
+        "paired": [
+          1979.863,
+          1995.663,
+          1941.702,
+          1889.682,
+          1912.012,
+          1905.362,
+          1918.361,
+          1917.601
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    },
+    {
+      "layer": 63,
+      "rank": 1,
+      "rows": 784,
+      "median_us": {
+        "reference": 2649.02,
+        "paired": 2361.047
+      },
+      "samples_us": {
+        "reference": [
+          2676.811,
+          2651.8,
+          2623.09,
+          2675.881,
+          2646.24,
+          2639.56,
+          2621.27,
+          2691.621
+        ],
+        "paired": [
+          2383.447,
+          2349.677,
+          2353.537,
+          2325.586,
+          2359.747,
+          2362.347,
+          2373.607,
+          2371.697
+        ]
+      },
+      "precision": [
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        },
+        {
+          "different": 0,
+          "tail_different": 0,
+          "reference_finite": true,
+          "paired_finite": true
+        }
+      ]
+    }
+  ]
+}

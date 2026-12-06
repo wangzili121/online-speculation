@@ -1,0 +1,75 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 1b4b50d..a9859fa 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -4271,8 +4271,9 @@ def mlp_down_scratch(ffn_middle_ws: pl.Tensor[[R, 8704], pl.BF16],
+ @pl.jit.inline(auto_scope=False)
+ def prefill_gate_up_pair_rows(x: pl.Tensor, w: pl.Tensor, out: pl.Tensor):
+     rows = pl.tensor.dim(x, 0)
++    pairs = rows // 256
+     projected = pl.create_tensor([rows, 17408], dtype=pl.BF16)
+-    mat_tasks = rows // 256 * 136
++    mat_tasks = pairs * 136
+     with pl.spmd(pl.system.available_cluster_count(), name_hint="qwen_prefill_gate_up_pair_rows"):
+         for task in pl.range(pl.tile.get_block_idx(), mat_tasks, pl.tile.get_block_num()):
+             row = task // 136 * 256
+@@ -4288,7 +4289,7 @@ def prefill_gate_up_pair_rows(x: pl.Tensor, w: pl.Tensor, out: pl.Tensor):
+                 second = pl.tile.matmul_acc(second, b, wt, init_cond=k == 0)
+             pl.store(first, [row, col], projected)
+             pl.store(second, [row + 128, col], projected)
+-    vec_tasks = rows // 32 * 68
++    vec_tasks = pairs * 8 * 68
+     with pl.spmd(64, name_hint="qwen_prefill_swiglu_pair_rows"):
+         for task in pl.range(pl.tile.get_block_idx(), vec_tasks, pl.tile.get_block_num()):
+             row = task // 68 * 32
+@@ -4306,6 +4307,17 @@ def prefill_gate_up_pair_rows(x: pl.Tensor, w: pl.Tensor, out: pl.Tensor):
+     return out
+ 
+ 
++@pl.jit.inline(auto_scope=False)
++def ffn_paired_prefill_with_tail(x: pl.Tensor, gate_up_weight: pl.Tensor,
++                                down_weight: pl.Tensor, middle: pl.Tensor, output: pl.Tensor):
++    with pl.scope():
++        prefill_gate_up_pair_rows(x, gate_up_weight, middle)
++        ffn_gate_up_nz_m16_tail(x, gate_up_weight, middle)
++    with pl.scope():
++        linear_partial_down_pair_m128(middle, down_weight, output)
++        linear_partial_m16_ffn_tail(middle, down_weight, output)
++
++
+ @pl.jit.inline(auto_scope=False)
+ def mlp_partial_scratch(x: pl.Tensor, gate_up_weight: pl.Tensor, down_weight: pl.Tensor,
+                         ffn_partial_out: pl.Tensor[[R, 5120], pl.FP32],
+@@ -6683,7 +6695,8 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             active_rows = pl.cast(pl.read(row_offsets, [last]) + pl.read(counts, [last]), pl.INDEX)
+         else:
+             active_rows = rows
+-        native_prefill = pl.cast(qkv_mode == 9, pl.INT32)
++        pair_mixed_ffn = pl.cast(qkv_mode == 14, pl.INT32)
++        native_prefill = pl.cast(qkv_mode == 9, pl.INT32) + pair_mixed_ffn
+         forward_mode = verify_mode + (2 - verify_mode) * native_prefill
+         paired_target = pl.cast(qkv_mode == 13, pl.INT32)
+         projection_mode = qkv_mode * (1 - native_prefill) * (1 - paired_target)
+@@ -7130,6 +7143,8 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                                     orthrus_m16_partial_down(ff_middle, down_weight, mlp_part, active_rows)
+                                 else:
+                                     linear_partial_m16(ff_middle, down_weight, mlp_part, active_rows, True)
++                        elif pair_mixed_ffn == 1:
++                            ffn_paired_prefill_with_tail(post_norm, gate_up_weight, down_weight, ff_middle, mlp_part)
+                         elif use_small_mixed_bands == 1:
+                             with pl.scope():
+                                 ffn_gate_up_nz_prefill(post_norm, gate_up_weight, ff_middle, 24)
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 7b5c76f..25fc5b7 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -848,6 +848,9 @@ class TensorParallelRunner:
+                 # Paired projections reuse weights without selecting the native
+                 # mixed attention or TP path on the full prefill shape.
+                 qkv_mode = 13
++            if (qkv_mode == 9 and 256 < rows < 1024 and rows % 256 == 16
++                    and getattr(self, "_orthrus_pair_mixed_prefill_ffn", False)):
++                qkv_mode = 14
+             fuse_target_top1 = 0
+             if inline_restore and getattr(self, "_orthrus_fuse_target_top1", True):
+                 logit_extent = logit_stride * len(slots)
