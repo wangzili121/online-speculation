@@ -1,7 +1,6 @@
 """A2 resident A/B for wide and single-request draft GDN gate parameters."""
 
 import hashlib
-import inspect
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,7 @@ import pypto.language as pl
 from pypto.ir import DistributedConfig
 from pypto.runtime import DistributedWorker, RunConfig
 from pypto.runtime.distributed_runner import _assemble_chip_callables
+from serving import model as reference_model
 from serving.model import linear_bf16_m16, linear_projection_pair_m128
 from serving.weight import TextWeights
 import torch
@@ -145,7 +145,7 @@ def main():
                 worker.free_tensor(tensor)
     index=hashlib.sha256((MODEL/"model.safetensors.index.json").read_bytes()).hexdigest()
     Path("draft-gdn-gates.json").write_text(json.dumps(dict(card=os.environ["ASCEND_RT_VISIBLE_DEVICES"],
-        source=hashlib.sha256(Path(inspect.getfile(linear_bf16_m16)).read_bytes()).hexdigest(),
+        source=hashlib.sha256(Path(reference_model.__file__).read_bytes()).hexdigest(),
         model_index=index,cases=cases),indent=2)+"\n")
 
 
