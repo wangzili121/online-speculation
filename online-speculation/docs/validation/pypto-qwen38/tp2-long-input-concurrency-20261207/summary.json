@@ -1,0 +1,500 @@
+{
+  "complete": true,
+  "identity": {
+    "native_release": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+    "host": "liteserver-cf0e-1.novalocal",
+    "cards": "2,3",
+    "tp": 2,
+    "max_num_seqs": 8,
+    "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+    "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+    "prompt_ids_sha256": "8edeaee7cd9b10757875a68b7f4c752f0c993151a1ad2eb0c15010d7f4d26abd",
+    "dataset_sha256": "6a3186d6bbfa47adf8d546b2b9b82edd722c496184cc26500184241b1c273f8a",
+    "input_lengths": [
+      511,
+      768,
+      895,
+      512,
+      896,
+      767,
+      511,
+      768,
+      895,
+      512,
+      896,
+      767,
+      511,
+      768,
+      895,
+      512,
+      896,
+      767,
+      511,
+      768,
+      895,
+      512,
+      896,
+      767
+    ],
+    "context": 1024,
+    "max_num_batched_tokens": 1024,
+    "tokens_per_request": 64,
+    "temperature": 0,
+    "ignore_eos": true,
+    "prefill_cap": 256,
+    "async_scheduling": false
+  },
+  "commits": {
+    "ar": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+    "mtp3": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+    "orthrus": "1ccbd4220c8155e042989be93ea5b819fa64070d"
+  },
+  "crossover_reference": "native MTP3 and Orthrus must both match the same serial AR token sequence",
+  "concurrencies": {
+    "1": {
+      "replays": [
+        {
+          "tok_s": 51.58757483077439,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 4.793103448275862,
+          "candidates": 6,
+          "pattern": "edge",
+          "ttft_p50_ms": 399.79334800000004,
+          "tpot_p50_ms": 13.615576373015873,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 9231271636,
+            "verification": 10152526741
+          },
+          "relative_to_mtp3_pct": 1.1481325280631394
+        },
+        {
+          "tok_s": 50.97441710937805,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 4.7272727272727275,
+          "candidates": 7,
+          "pattern": "near",
+          "ttft_p50_ms": 399.241616,
+          "tpot_p50_ms": 13.730058174603174,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 9183219621,
+            "verification": 10401608318
+          },
+          "relative_to_mtp3_pct": -0.05409026817895235
+        },
+        {
+          "tok_s": 58.457024335408576,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 6.0,
+          "candidates": 7,
+          "pattern": "high",
+          "ttft_p50_ms": 398.724053,
+          "tpot_p50_ms": 11.21009603968254,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 9168606274,
+            "verification": 8475897418
+          },
+          "relative_to_mtp3_pct": 14.61711204820675
+        }
+      ],
+      "ar": {
+        "tok_s": 19.527889288671936,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "ttft_p50_ms": 477.278825,
+        "tpot_p50_ms": 44.68471675396825,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "mtp3": {
+        "tok_s": 51.00200423024283,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "ttft_p50_ms": 501.455865,
+        "tpot_p50_ms": 12.191706777777778,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "orthrus": {
+        "tok_s": 35.233250873593555,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "accepted_per_round": 2.48491879350348,
+        "candidates": 7,
+        "pattern": "real",
+        "ttft_p50_ms": 398.50232700000004,
+        "tpot_p50_ms": 22.082274373015874,
+        "matches_serial_ar": true,
+        "target_stage_ns": {
+          "prefill_or_ordinary": 9605336503,
+          "verification": 16940971108
+        },
+        "relative_to_mtp3_pct": -30.917909197181757
+      },
+      "crossover_by_max_candidates": {
+        "6": {
+          "lowest_observed_win": 4.793103448275862,
+          "interpolated_brackets": []
+        },
+        "7": {
+          "lowest_observed_win": 6.0,
+          "interpolated_brackets": [
+            {
+              "estimate": 4.731965059776629,
+              "endpoints": [
+                "near",
+                "high"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "2": {
+      "replays": [
+        {
+          "tok_s": 77.075219960355,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 4.666666666666667,
+          "candidates": 7,
+          "pattern": "near",
+          "ttft_p50_ms": 627.2067274999999,
+          "tpot_p50_ms": 16.360512825396825,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 8194943611,
+            "verification": 5750371122
+          },
+          "relative_to_mtp3_pct": 6.338774682302284
+        },
+        {
+          "tok_s": 86.72456896992756,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 6.014084507042254,
+          "candidates": 7,
+          "pattern": "high",
+          "ttft_p50_ms": 627.1108915,
+          "tpot_p50_ms": 13.303959111111112,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 8148940238,
+            "verification": 4669252760
+          },
+          "relative_to_mtp3_pct": 19.65174285401332
+        }
+      ],
+      "ar": {
+        "tok_s": 31.95295518877536,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "ttft_p50_ms": 904.0051060000001,
+        "tpot_p50_ms": 49.90405503968254,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "mtp3": {
+        "tok_s": 72.48082384870892,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "ttft_p50_ms": 762.106989,
+        "tpot_p50_ms": 15.514017119047619,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "orthrus": {
+        "tok_s": 51.04767031457152,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "accepted_per_round": 2.5232273838630808,
+        "candidates": 7,
+        "pattern": "real",
+        "ttft_p50_ms": 517.3437835,
+        "tpot_p50_ms": 31.29188192063492,
+        "matches_serial_ar": true,
+        "target_stage_ns": {
+          "prefill_or_ordinary": 11083308655,
+          "verification": 9409221761
+        },
+        "relative_to_mtp3_pct": -29.570791826090957
+      },
+      "crossover_by_max_candidates": {
+        "7": {
+          "lowest_observed_win": 4.666666666666667,
+          "interpolated_brackets": []
+        }
+      }
+    },
+    "3": {
+      "replays": [
+        {
+          "tok_s": 90.18069391328329,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 4.628787878787879,
+          "candidates": 7,
+          "pattern": "near",
+          "ttft_p50_ms": 817.534256,
+          "tpot_p50_ms": 20.269332476190478,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 7694594950,
+            "verification": 4521015136
+          },
+          "relative_to_mtp3_pct": 1.991605803349894
+        },
+        {
+          "tok_s": 97.45568442392826,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 6.216748768472907,
+          "candidates": 7,
+          "pattern": "high",
+          "ttft_p50_ms": 814.6562074999999,
+          "tpot_p50_ms": 19.74626119047619,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 8394368005,
+            "verification": 3574117621
+          },
+          "relative_to_mtp3_pct": 10.219397497859362
+        }
+      ],
+      "ar": {
+        "tok_s": 35.54671021750861,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "ttft_p50_ms": 1155.0458745,
+        "tpot_p50_ms": 69.0399886031746,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "mtp3": {
+        "tok_s": 88.41972160646316,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "ttft_p50_ms": 636.3758435,
+        "tpot_p50_ms": 25.143370880952382,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "orthrus": {
+        "tok_s": 59.59157934584872,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "accepted_per_round": 2.5384615384615383,
+        "candidates": 7,
+        "pattern": "real",
+        "ttft_p50_ms": 556.4757635000001,
+        "tpot_p50_ms": 41.82686008730159,
+        "matches_serial_ar": true,
+        "target_stage_ns": {
+          "prefill_or_ordinary": 11479349136,
+          "verification": 7004948684
+        },
+        "relative_to_mtp3_pct": -32.60374692076299
+      },
+      "crossover_by_max_candidates": {
+        "7": {
+          "lowest_observed_win": 4.628787878787879,
+          "interpolated_brackets": []
+        }
+      }
+    },
+    "4": {
+      "replays": [
+        {
+          "tok_s": 107.0600820602007,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 4.628787878787879,
+          "candidates": 7,
+          "pattern": "near",
+          "ttft_p50_ms": 1065.4061665,
+          "tpot_p50_ms": 20.675534944444443,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 7186299338,
+            "verification": 3450631588
+          },
+          "relative_to_mtp3_pct": 0.14754781436567832
+        },
+        {
+          "tok_s": 118.19253813590046,
+          "first_difference": null,
+          "same_band_ar_difference": null,
+          "accepted_per_round": 6.140096618357488,
+          "candidates": 7,
+          "pattern": "high",
+          "ttft_p50_ms": 1066.0680195,
+          "tpot_p50_ms": 17.178763357142856,
+          "matches_serial_ar": true,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 7192505557,
+            "verification": 2778021895
+          },
+          "relative_to_mtp3_pct": 10.561216061934896
+        }
+      ],
+      "ar": {
+        "tok_s": 43.45985057295268,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "ttft_p50_ms": 1664.4528070000001,
+        "tpot_p50_ms": 69.5602674047619,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "mtp3": {
+        "tok_s": 106.9023499793007,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "ttft_p50_ms": 691.2067935,
+        "tpot_p50_ms": 26.0109676984127,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "orthrus": {
+        "tok_s": 69.9405504346873,
+        "first_difference": null,
+        "same_band_ar_difference": null,
+        "accepted_per_round": 2.4986945169712795,
+        "candidates": 7,
+        "pattern": "real",
+        "ttft_p50_ms": 612.7133289999999,
+        "tpot_p50_ms": 48.703732492063494,
+        "matches_serial_ar": true,
+        "target_stage_ns": {
+          "prefill_or_ordinary": 10882872077,
+          "verification": 5399258707
+        },
+        "relative_to_mtp3_pct": -34.57529189187164
+      },
+      "crossover_by_max_candidates": {
+        "7": {
+          "lowest_observed_win": 4.628787878787879,
+          "interpolated_brackets": []
+        }
+      }
+    },
+    "8": {
+      "replays": [
+        {
+          "tok_s": 93.40246678583077,
+          "first_difference": [
+            6,
+            19,
+            321,
+            13
+          ],
+          "same_band_ar_difference": [
+            6,
+            19,
+            321,
+            13
+          ],
+          "accepted_per_round": 3.6770833333333335,
+          "candidates": 7,
+          "pattern": "near",
+          "ttft_p50_ms": 1600.2755229999998,
+          "tpot_p50_ms": 48.34823937301587,
+          "matches_serial_ar": false,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 8677879592,
+            "verification": 3796875897
+          }
+        },
+        {
+          "tok_s": 102.22733099108537,
+          "first_difference": [
+            6,
+            19,
+            321,
+            13
+          ],
+          "same_band_ar_difference": [
+            6,
+            19,
+            321,
+            13
+          ],
+          "accepted_per_round": 4.6,
+          "candidates": 7,
+          "pattern": "high",
+          "ttft_p50_ms": 1535.4244265000002,
+          "tpot_p50_ms": 33.98839948412699,
+          "matches_serial_ar": false,
+          "target_stage_ns": {
+            "prefill_or_ordinary": 7936268099,
+            "verification": 3454902040
+          }
+        }
+      ],
+      "ar": {
+        "tok_s": 66.72399126318143,
+        "first_difference": [
+          22,
+          14,
+          628,
+          668
+        ],
+        "same_band_ar_difference": [
+          22,
+          14,
+          628,
+          668
+        ],
+        "ttft_p50_ms": 2333.706306,
+        "tpot_p50_ms": 91.21010921428572,
+        "matches_serial_ar": false,
+        "target_stage_ns": null
+      },
+      "mtp3": {
+        "tok_s": 137.50581040828345,
+        "first_difference": null,
+        "same_band_ar_difference": [
+          22,
+          14,
+          668,
+          628
+        ],
+        "ttft_p50_ms": 1113.3248575,
+        "tpot_p50_ms": 39.07012922222222,
+        "matches_serial_ar": true,
+        "target_stage_ns": null
+      },
+      "orthrus": {
+        "tok_s": 96.7394559712806,
+        "first_difference": [
+          6,
+          19,
+          321,
+          13
+        ],
+        "same_band_ar_difference": [
+          6,
+          19,
+          321,
+          13
+        ],
+        "accepted_per_round": 2.479892761394102,
+        "candidates": 7,
+        "pattern": "real",
+        "ttft_p50_ms": 977.5244514999999,
+        "tpot_p50_ms": 65.76156804761905,
+        "matches_serial_ar": false,
+        "target_stage_ns": {
+          "prefill_or_ordinary": 9187587462,
+          "verification": 3223146935
+        }
+      },
+      "crossover_by_max_candidates": {}
+    }
+  }
+}
