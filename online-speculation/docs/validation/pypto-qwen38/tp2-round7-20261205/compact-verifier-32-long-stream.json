@@ -1,0 +1,2111 @@
+{
+  "identity": {
+    "cards": "0,1",
+    "host": "liteserver-cf0e-2.novalocal",
+    "tp": 2,
+    "model_config_sha256": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+    "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+    "prompts_sha256": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+    "max_live": 32,
+    "budget": 1024,
+    "prefill_cap": 32
+  },
+  "reference_cards": "3,4",
+  "source": "53a17c3ad1558fbee355fb9bb9dbc1dfc5905d7e",
+  "samples": [
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 21.82793109,
+      "tok_s": 234.56185466636452,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6222.3894445000005,
+      "tpot_p50_ms": 80.5911583503937,
+      "tpot_p95_ms": 83.98346307874016,
+      "stats": {
+        "proposed": 5842,
+        "accepted": 4099,
+        "rejected_rounds": 824,
+        "draft_ns": 4752400376,
+        "verify_ns": 16181607398,
+        "rounds": 844,
+        "verify_calls": 106,
+        "restore_ns": 468660621
+      },
+      "first_difference": null,
+      "pattern": "eight",
+      "verify_routes": {
+        "top1_0_projection_9": 22,
+        "top1_0_projection_0": 3,
+        "top1_0_projection_6": 106
+      },
+      "accepted_per_round": 4.856635071090047,
+      "target_shapes": [
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 7,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 55676969,
+          "worker_ns": 50898555
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 27,
+          "decode_requests": 29,
+          "decode_rows": 29,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 92190772,
+          "worker_ns": 81506492
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 66,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            80
+          ],
+          "calls": 1,
+          "total_ns": 114687396,
+          "worker_ns": 108976842
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 5,
+          "prefill_rows": 130,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 155290725,
+          "worker_ns": 150257518
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 7,
+          "prefill_rows": 194,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            208
+          ],
+          "calls": 1,
+          "total_ns": 241418019,
+          "worker_ns": 236184050
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 249,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 1,
+          "total_ns": 211097176,
+          "worker_ns": 209492998
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 3,
+          "total_ns": 634719744,
+          "worker_ns": 626686975
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 252722427,
+          "worker_ns": 244508804
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 10,
+          "decode_rows": 10,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 250714304,
+          "worker_ns": 247836842
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 255585919,
+          "worker_ns": 248369528
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 19,
+          "decode_rows": 19,
+          "shape": [
+            2,
+            288
+          ],
+          "calls": 1,
+          "total_ns": 258999448,
+          "worker_ns": 250351160
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 9,
+          "prefill_rows": 288,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            288
+          ],
+          "calls": 1,
+          "total_ns": 261662508,
+          "worker_ns": 256078095
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 10,
+          "prefill_rows": 207,
+          "decode_requests": 22,
+          "decode_rows": 22,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 235999378,
+          "worker_ns": 227772705
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 18,
+          "prefill_rows": 456,
+          "decode_requests": 14,
+          "decode_rows": 14,
+          "shape": [
+            2,
+            480
+          ],
+          "calls": 1,
+          "total_ns": 374637295,
+          "worker_ns": 365909027
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 26,
+          "prefill_rows": 712,
+          "decode_requests": 6,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            720
+          ],
+          "calls": 1,
+          "total_ns": 589266861,
+          "worker_ns": 580212279
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 30,
+          "prefill_rows": 916,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            928
+          ],
+          "calls": 1,
+          "total_ns": 637983882,
+          "worker_ns": 628277382
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1010,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 1,
+          "total_ns": 667850689,
+          "worker_ns": 662313737
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1024,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 6,
+          "total_ns": 3979248621,
+          "worker_ns": 3943460578
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 5,
+          "decode_rows": 40,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 61851059,
+          "worker_ns": 57345489
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 64,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 105,
+          "total_ns": 6847501330,
+          "worker_ns": 6788944248
+        }
+      ],
+      "draft_shapes": [
+        {
+          "requests": 4,
+          "calls": 1,
+          "total_ns": 53485495
+        },
+        {
+          "requests": 8,
+          "calls": 21,
+          "total_ns": 1407142029
+        },
+        {
+          "requests": 32,
+          "calls": 21,
+          "total_ns": 3292276346
+        }
+      ]
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 20.375135227,
+      "tok_s": 251.2866757917395,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6085.301504499999,
+      "tpot_p50_ms": 69.66463577952756,
+      "tpot_p95_ms": 72.74336348818898,
+      "stats": {
+        "proposed": 5839,
+        "accepted": 4097,
+        "rejected_rounds": 823,
+        "draft_ns": 4734267876,
+        "verify_ns": 14894477945,
+        "rounds": 844,
+        "verify_calls": 43,
+        "restore_ns": 383971875
+      },
+      "first_difference": null,
+      "pattern": "wide",
+      "verify_routes": {
+        "top1_0_projection_9": 22,
+        "top1_0_projection_0": 24,
+        "top1_0_projection_6": 22
+      },
+      "accepted_per_round": 4.854265402843602,
+      "target_shapes": [
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 7,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 55506627,
+          "worker_ns": 50791224
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 27,
+          "decode_requests": 29,
+          "decode_rows": 29,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 92307934,
+          "worker_ns": 84216792
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 66,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            80
+          ],
+          "calls": 1,
+          "total_ns": 113673495,
+          "worker_ns": 108862210
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 5,
+          "prefill_rows": 130,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 155335816,
+          "worker_ns": 150304219
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 7,
+          "prefill_rows": 194,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            208
+          ],
+          "calls": 1,
+          "total_ns": 241166036,
+          "worker_ns": 236090539
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 249,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 1,
+          "total_ns": 211260808,
+          "worker_ns": 209791352
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 3,
+          "total_ns": 634642453,
+          "worker_ns": 626462422
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 250275309,
+          "worker_ns": 244530004
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 10,
+          "decode_rows": 10,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 250986767,
+          "worker_ns": 248112784
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 256559960,
+          "worker_ns": 249254487
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 18,
+          "decode_rows": 18,
+          "shape": [
+            2,
+            288
+          ],
+          "calls": 1,
+          "total_ns": 258907616,
+          "worker_ns": 250928487
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 10,
+          "prefill_rows": 207,
+          "decode_requests": 22,
+          "decode_rows": 22,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 236510983,
+          "worker_ns": 227059987
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 12,
+          "prefill_rows": 384,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            384
+          ],
+          "calls": 1,
+          "total_ns": 300238154,
+          "worker_ns": 294774262
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 17,
+          "prefill_rows": 447,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            464
+          ],
+          "calls": 1,
+          "total_ns": 437634698,
+          "worker_ns": 428596185
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 24,
+          "prefill_rows": 655,
+          "decode_requests": 8,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            672
+          ],
+          "calls": 1,
+          "total_ns": 489707466,
+          "worker_ns": 480716484
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 30,
+          "prefill_rows": 886,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            896
+          ],
+          "calls": 1,
+          "total_ns": 593461379,
+          "worker_ns": 584479157
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1010,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 1,
+          "total_ns": 662264006,
+          "worker_ns": 657382151
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1024,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 6,
+          "total_ns": 3964691429,
+          "worker_ns": 3931948868
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 5,
+          "decode_rows": 40,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 62653878,
+          "worker_ns": 57915295
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 64,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 21,
+          "total_ns": 1374555146,
+          "worker_ns": 1360354059
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 32,
+          "decode_rows": 256,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 21,
+          "total_ns": 4250415447,
+          "worker_ns": 4227676350
+        }
+      ],
+      "draft_shapes": [
+        {
+          "requests": 4,
+          "calls": 1,
+          "total_ns": 54068161
+        },
+        {
+          "requests": 8,
+          "calls": 21,
+          "total_ns": 1408513433
+        },
+        {
+          "requests": 32,
+          "calls": 21,
+          "total_ns": 3272114478
+        }
+      ]
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 21.754010864,
+      "tok_s": 235.358896895327,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6109.817057,
+      "tpot_p50_ms": 80.3478057952756,
+      "tpot_p95_ms": 83.45648601574804,
+      "stats": {
+        "proposed": 5839,
+        "accepted": 4097,
+        "rejected_rounds": 823,
+        "draft_ns": 4738867650,
+        "verify_ns": 16130987161,
+        "rounds": 844,
+        "verify_calls": 106,
+        "restore_ns": 468049394
+      },
+      "first_difference": null,
+      "pattern": "eight",
+      "verify_routes": {
+        "top1_0_projection_9": 22,
+        "top1_0_projection_0": 3,
+        "top1_0_projection_6": 106
+      },
+      "accepted_per_round": 4.854265402843602,
+      "target_shapes": [
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 7,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 57197387,
+          "worker_ns": 51244619
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 27,
+          "decode_requests": 29,
+          "decode_rows": 29,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 91393953,
+          "worker_ns": 81864406
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 66,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            80
+          ],
+          "calls": 1,
+          "total_ns": 116469187,
+          "worker_ns": 110843873
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 5,
+          "prefill_rows": 130,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 155865822,
+          "worker_ns": 150876276
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 7,
+          "prefill_rows": 194,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            208
+          ],
+          "calls": 1,
+          "total_ns": 241839744,
+          "worker_ns": 236449043
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 249,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 1,
+          "total_ns": 211119117,
+          "worker_ns": 209534198
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 3,
+          "total_ns": 635222960,
+          "worker_ns": 627175840
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 250442411,
+          "worker_ns": 244471353
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 10,
+          "decode_rows": 10,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 250202159,
+          "worker_ns": 247278355
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 256143766,
+          "worker_ns": 248734292
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 18,
+          "decode_rows": 18,
+          "shape": [
+            2,
+            288
+          ],
+          "calls": 1,
+          "total_ns": 258045137,
+          "worker_ns": 250095787
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 10,
+          "prefill_rows": 207,
+          "decode_requests": 22,
+          "decode_rows": 22,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 236715606,
+          "worker_ns": 228414542
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 12,
+          "prefill_rows": 384,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            384
+          ],
+          "calls": 1,
+          "total_ns": 301746431,
+          "worker_ns": 295581912
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 17,
+          "prefill_rows": 447,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            464
+          ],
+          "calls": 1,
+          "total_ns": 438430187,
+          "worker_ns": 429948220
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 24,
+          "prefill_rows": 655,
+          "decode_requests": 8,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            672
+          ],
+          "calls": 1,
+          "total_ns": 489340222,
+          "worker_ns": 480704994
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 30,
+          "prefill_rows": 886,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            896
+          ],
+          "calls": 1,
+          "total_ns": 594919845,
+          "worker_ns": 585706401
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1010,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 1,
+          "total_ns": 662603811,
+          "worker_ns": 657531773
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1024,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 6,
+          "total_ns": 3973780149,
+          "worker_ns": 3938919356
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 5,
+          "decode_rows": 40,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 64701381,
+          "worker_ns": 57470360
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 64,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 105,
+          "total_ns": 6842273814,
+          "worker_ns": 6783451005
+        }
+      ],
+      "draft_shapes": [
+        {
+          "requests": 4,
+          "calls": 1,
+          "total_ns": 53283602
+        },
+        {
+          "requests": 8,
+          "calls": 21,
+          "total_ns": 1403990729
+        },
+        {
+          "requests": 32,
+          "calls": 21,
+          "total_ns": 3282093941
+        }
+      ]
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 20.381853052,
+      "tok_s": 251.20385211969685,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6094.2827865,
+      "tpot_p50_ms": 69.72936005118109,
+      "tpot_p95_ms": 72.84557181102362,
+      "stats": {
+        "proposed": 5839,
+        "accepted": 4097,
+        "rejected_rounds": 823,
+        "draft_ns": 4740483530,
+        "verify_ns": 14878916277,
+        "rounds": 844,
+        "verify_calls": 43,
+        "restore_ns": 381359718
+      },
+      "first_difference": null,
+      "pattern": "wide",
+      "verify_routes": {
+        "top1_0_projection_9": 22,
+        "top1_0_projection_0": 24,
+        "top1_0_projection_6": 22
+      },
+      "accepted_per_round": 4.854265402843602,
+      "target_shapes": [
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 7,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 55368986,
+          "worker_ns": 50683123
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 27,
+          "decode_requests": 29,
+          "decode_rows": 29,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 88990996,
+          "worker_ns": 81155037
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 66,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            80
+          ],
+          "calls": 1,
+          "total_ns": 113406212,
+          "worker_ns": 108655348
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 5,
+          "prefill_rows": 130,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 155096303,
+          "worker_ns": 150136187
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 7,
+          "prefill_rows": 194,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            208
+          ],
+          "calls": 1,
+          "total_ns": 242620103,
+          "worker_ns": 237013869
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 249,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 1,
+          "total_ns": 212868566,
+          "worker_ns": 210911234
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 3,
+          "total_ns": 636047921,
+          "worker_ns": 627769378
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 249660802,
+          "worker_ns": 244130870
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 10,
+          "decode_rows": 10,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 249964886,
+          "worker_ns": 247224075
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 255117834,
+          "worker_ns": 248187176
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 18,
+          "decode_rows": 18,
+          "shape": [
+            2,
+            288
+          ],
+          "calls": 1,
+          "total_ns": 257515011,
+          "worker_ns": 250026326
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 10,
+          "prefill_rows": 207,
+          "decode_requests": 22,
+          "decode_rows": 22,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 235536163,
+          "worker_ns": 227436611
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 12,
+          "prefill_rows": 384,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            384
+          ],
+          "calls": 1,
+          "total_ns": 300262474,
+          "worker_ns": 294567830
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 17,
+          "prefill_rows": 447,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            464
+          ],
+          "calls": 1,
+          "total_ns": 437563286,
+          "worker_ns": 429092121
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 24,
+          "prefill_rows": 655,
+          "decode_requests": 8,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            672
+          ],
+          "calls": 1,
+          "total_ns": 489742486,
+          "worker_ns": 481046978
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 30,
+          "prefill_rows": 886,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            896
+          ],
+          "calls": 1,
+          "total_ns": 593743132,
+          "worker_ns": 584570328
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1010,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 1,
+          "total_ns": 662209016,
+          "worker_ns": 657110579
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1024,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 6,
+          "total_ns": 3964699868,
+          "worker_ns": 3930907984
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 5,
+          "decode_rows": 40,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 61754748,
+          "worker_ns": 57248237
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 64,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 21,
+          "total_ns": 1368203059,
+          "worker_ns": 1354292118
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 32,
+          "decode_rows": 256,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 21,
+          "total_ns": 4246894281,
+          "worker_ns": 4224448166
+        }
+      ],
+      "draft_shapes": [
+        {
+          "requests": 4,
+          "calls": 1,
+          "total_ns": 53239232
+        },
+        {
+          "requests": 8,
+          "calls": 21,
+          "total_ns": 1405400667
+        },
+        {
+          "requests": 32,
+          "calls": 21,
+          "total_ns": 3282300827
+        }
+      ]
+    },
+    {
+      "concurrency": 32,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 29.51266113,
+      "tok_s": 173.4848639181322,
+      "rng_hashes": null,
+      "ttft_p50_ms": 6092.85722,
+      "tpot_p50_ms": 119.85150735826772,
+      "tpot_p95_ms": 124.87119819685039,
+      "stats": {
+        "proposed": 9412,
+        "accepted": 3439,
+        "rejected_rounds": 1315,
+        "draft_ns": 8731408702,
+        "verify_ns": 19803234802,
+        "rounds": 1367,
+        "verify_calls": 96,
+        "restore_ns": 458642229
+      },
+      "first_difference": null,
+      "pattern": "real_wide",
+      "verify_routes": {
+        "top1_0_projection_9": 22,
+        "top1_0_projection_0": 39,
+        "top1_0_projection_6": 60,
+        "top1_0_projection_2": 5
+      },
+      "accepted_per_round": 2.5157278712509146,
+      "target_shapes": [
+        {
+          "path": "ordinary",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 42950236,
+          "worker_ns": 42418509
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 9,
+          "decode_requests": 7,
+          "decode_rows": 7,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 1,
+          "total_ns": 55426476,
+          "worker_ns": 50737294
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 1,
+          "prefill_rows": 32,
+          "decode_requests": 31,
+          "decode_rows": 31,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 97248549,
+          "worker_ns": 89322400
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 2,
+          "prefill_rows": 57,
+          "decode_requests": 6,
+          "decode_rows": 6,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 93313585,
+          "worker_ns": 88347909
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 2,
+          "prefill_rows": 64,
+          "decode_requests": 30,
+          "decode_rows": 30,
+          "shape": [
+            2,
+            96
+          ],
+          "calls": 1,
+          "total_ns": 128527403,
+          "worker_ns": 120776076
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 27,
+          "decode_requests": 29,
+          "decode_rows": 29,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 1,
+          "total_ns": 92668428,
+          "worker_ns": 83025959
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 73,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            80
+          ],
+          "calls": 1,
+          "total_ns": 113902907,
+          "worker_ns": 108967672
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 3,
+          "prefill_rows": 96,
+          "decode_requests": 5,
+          "decode_rows": 5,
+          "shape": [
+            2,
+            112
+          ],
+          "calls": 1,
+          "total_ns": 174191069,
+          "worker_ns": 169315884
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 5,
+          "prefill_rows": 130,
+          "decode_requests": 3,
+          "decode_rows": 3,
+          "shape": [
+            2,
+            144
+          ],
+          "calls": 1,
+          "total_ns": 155585459,
+          "worker_ns": 150519902
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 5,
+          "prefill_rows": 160,
+          "decode_requests": 27,
+          "decode_rows": 27,
+          "shape": [
+            2,
+            192
+          ],
+          "calls": 1,
+          "total_ns": 189729705,
+          "worker_ns": 181493922
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 6,
+          "prefill_rows": 185,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            192
+          ],
+          "calls": 1,
+          "total_ns": 189930907,
+          "worker_ns": 185058832
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 6,
+          "prefill_rows": 192,
+          "decode_requests": 25,
+          "decode_rows": 25,
+          "shape": [
+            2,
+            224
+          ],
+          "calls": 1,
+          "total_ns": 235318580,
+          "worker_ns": 227379810
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 7,
+          "prefill_rows": 201,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            208
+          ],
+          "calls": 1,
+          "total_ns": 240747341,
+          "worker_ns": 235868206
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 7,
+          "prefill_rows": 224,
+          "decode_requests": 1,
+          "decode_rows": 1,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 230499055,
+          "worker_ns": 225676191
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 249,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 1,
+          "total_ns": 214031510,
+          "worker_ns": 209289706
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 9,
+          "decode_rows": 9,
+          "shape": [
+            2,
+            272
+          ],
+          "calls": 1,
+          "total_ns": 253021230,
+          "worker_ns": 246864310
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 17,
+          "decode_rows": 17,
+          "shape": [
+            2,
+            288
+          ],
+          "calls": 1,
+          "total_ns": 256951374,
+          "worker_ns": 249769133
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 8,
+          "prefill_rows": 256,
+          "decode_requests": 23,
+          "decode_rows": 23,
+          "shape": [
+            2,
+            288
+          ],
+          "calls": 1,
+          "total_ns": 259161960,
+          "worker_ns": 250851785
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 10,
+          "prefill_rows": 207,
+          "decode_requests": 22,
+          "decode_rows": 22,
+          "shape": [
+            2,
+            240
+          ],
+          "calls": 1,
+          "total_ns": 237390143,
+          "worker_ns": 228430652
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 12,
+          "prefill_rows": 384,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            384
+          ],
+          "calls": 1,
+          "total_ns": 300767930,
+          "worker_ns": 295081426
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 17,
+          "prefill_rows": 447,
+          "decode_requests": 15,
+          "decode_rows": 15,
+          "shape": [
+            2,
+            464
+          ],
+          "calls": 1,
+          "total_ns": 439524288,
+          "worker_ns": 430375215
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 24,
+          "prefill_rows": 655,
+          "decode_requests": 8,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            672
+          ],
+          "calls": 1,
+          "total_ns": 491665448,
+          "worker_ns": 480790345
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 30,
+          "prefill_rows": 886,
+          "decode_requests": 2,
+          "decode_rows": 2,
+          "shape": [
+            2,
+            896
+          ],
+          "calls": 1,
+          "total_ns": 594258917,
+          "worker_ns": 584810751
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1010,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 1,
+          "total_ns": 661362886,
+          "worker_ns": 656477791
+        },
+        {
+          "path": "ordinary",
+          "prefill_requests": 32,
+          "prefill_rows": 1024,
+          "decode_requests": 0,
+          "decode_rows": 0,
+          "shape": [
+            2,
+            1024
+          ],
+          "calls": 6,
+          "total_ns": 3960661983,
+          "worker_ns": 3928195095
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 1,
+          "decode_rows": 8,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 3,
+          "total_ns": 126050655,
+          "worker_ns": 121425373
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 2,
+          "decode_rows": 16,
+          "shape": [
+            2,
+            16
+          ],
+          "calls": 2,
+          "total_ns": 95640721,
+          "worker_ns": 87859723
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 4,
+          "decode_rows": 32,
+          "shape": [
+            2,
+            32
+          ],
+          "calls": 25,
+          "total_ns": 1319258774,
+          "worker_ns": 1274806985
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 5,
+          "decode_rows": 40,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 1,
+          "total_ns": 57499590,
+          "worker_ns": 57065795
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 6,
+          "decode_rows": 48,
+          "shape": [
+            2,
+            48
+          ],
+          "calls": 2,
+          "total_ns": 121897628,
+          "worker_ns": 117018293
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 8,
+          "decode_rows": 64,
+          "shape": [
+            2,
+            64
+          ],
+          "calls": 32,
+          "total_ns": 2084242200,
+          "worker_ns": 2065097696
+        },
+        {
+          "path": "verify",
+          "prefill_requests": 0,
+          "prefill_rows": 0,
+          "decode_requests": 32,
+          "decode_rows": 256,
+          "shape": [
+            2,
+            256
+          ],
+          "calls": 31,
+          "total_ns": 6286855138,
+          "worker_ns": 6250740725
+        }
+      ],
+      "draft_shapes": []
+    }
+  ],
+  "verify_capacity": 32,
+  "high_slot_rollback": [
+    {
+      "width": 8,
+      "slots": [
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0
+      ],
+      "accepted_positions": [
+        1,
+        7
+      ],
+      "state_exact": [
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        },
+        {
+          "conv": true,
+          "gdn": true,
+          "key": true,
+          "value": true
+        }
+      ],
+      "next_logits_exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "complete": true
+}
