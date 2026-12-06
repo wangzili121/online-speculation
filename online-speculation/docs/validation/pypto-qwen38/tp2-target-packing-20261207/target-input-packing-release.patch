@@ -1,0 +1,34 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index fdae03c..823ef87 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -666,7 +666,7 @@ class TensorParallelRunner:
+             if created_route:
+                 self._teacher_tail_route = None
+ 
+-    def _pack_decode_inputs(self, slots, sequences, positions, counts, offsets, batch, rows, actual_rows, steps):
++    def _pack_model_inputs(self, slots, sequences, positions, counts, offsets, batch, rows, actual_rows, steps):
+         packed_ids, packed_positions, row_sequences, slot_ids = [], [], [], []
+         for index, (slot, ids, position, count) in enumerate(zip(slots, sequences, positions, counts, strict=True)):
+             packed_ids.extend(ids)
+@@ -740,15 +740,14 @@ class TensorParallelRunner:
+         rope_buffers = [(host['cos'], host['sin'])]
+         for step in range(1, steps + 1):
+             rope_buffers.append((host[f'cos_step{step}'], host[f'sin_step{step}']))
+-        # Orthrus verification packs the same decode fields with zero lookahead steps.
+-        packed_decode = fused_mode == 1 or (
+-            kind == 'target' and snapshot_mode > 0 and self.settings.speculative_method == 'orthrus'
+-        )
+-        if packed_decode and all(
++        # Orthrus uses the same row layout for verification and for the
++        # ordinary target pass that handles prefill, mixed, and decode batches.
++        packed_target = kind == 'target' and self.settings.speculative_method == 'orthrus'
++        if (fused_mode == 1 or packed_target) and all(
+             not count or position + count + steps <= self.cos.shape[0]
+             for position, count in zip(positions, counts, strict=True)
+         ):
+-            self._pack_decode_inputs(slots, sequences, positions, counts, offsets, batch, rows, actual_rows, steps)
++            self._pack_model_inputs(slots, sequences, positions, counts, offsets, batch, rows, actual_rows, steps)
+         else:
+             for name in ('ids', 'counts', 'positions', 'slots'):
+                 host[name].zero_()

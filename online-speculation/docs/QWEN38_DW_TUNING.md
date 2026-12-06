@@ -1956,3 +1956,7 @@ vLLM 的 DFlash2 讨论已有同类容量分析，建议将 GDN 状态改为一�
 在同卡矩阵的 32 路近 4.8 档，Orthrus 比 MTP3 多 4.84 秒，累计起草为 4.71 秒、验证设备累计 5.61 秒。保持同一调度时，即使完全省去起草仍有时间差。八路的普通目标混合步耗时 2.47 秒，整段差距约 0.35 秒。两档后续都应继续单独测量目标调度与验证成本。 [完整阶段计时](validation/pypto-qwen38/tp2-gdn-refill-20261207/matched-matrix/summary.json)
 
 完整 greedy 块的设备内 compact 回滚在 61 卡 6/7 完成 A/B。1、3、8 并发的候选与普通目标 greedy 输出一致，混合温度 1 的输出和随机数状态也一致。单并发的独立回滚耗时约从 75.5 ms 降至 6.5 ms，端到端中位吞吐从 45.61 到 45.97 tok/s。三并发为 87.03→87.67，八并发为 138.45→138.54 tok/s。该原型已确认省去了大部分独立回滚调用，端到端收益约 0.1%–0.8%。 [原始 A/B](validation/pypto-qwen38/tp2-gdn-refill-20261207/inline-compact-restore-ab.json) · [候选差异](validation/pypto-qwen38/tp2-gdn-refill-20261207/inline-compact-restore.patch)
+
+### TP2 普通 target 打包与 M256 设备实验
+
+`f8926e8` 复用已有批量打包处理 Orthrus 的普通目标请求。双卡 1、8、32 并发与 AR 逐 token 一致，混合采样输出及 RNG 状态相同。32 并发受控回放的平均接受数同为 4.940，普通 target 外层开销从 106.8 降到 53.9 ms，吞吐为 261.08 → 261.74 tok/s。M256 SwiGLU 的融合和合并读取均通过逐元素对照，设备时间仍以原实现最快。独立 M256 分组 TP 归约通过精度检查，128 次归约从 53.96 降到 49.49 ms。[设置、源码和原始数据](validation/pypto-qwen38/tp2-target-packing-20261207/)

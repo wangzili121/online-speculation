@@ -1,0 +1,576 @@
+{
+  "matched_matrix": {
+    "identity": {
+      "host": "liteserver-cf0e-2.novalocal",
+      "cards": "0,1",
+      "tp": 2,
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "prompts": "b0af24e8f5823d443ce0772b4465d5d78999bab26f8016cd839fe6f58a42af02",
+      "source": "adeaeb1cb0426bc2052815e843b177188a100ef8",
+      "max_live": 32,
+      "budget": 1024,
+      "per_request_prefill": 32,
+      "temperature": 0
+    },
+    "samples": [
+      {
+        "concurrency": 1,
+        "accepted": 4.7272727272727275,
+        "mtp_tok_s": 48.54133287136951,
+        "orthrus_tok_s": 44.318585309706826,
+        "gap_ns": 502501658,
+        "target_phases": {
+          "prefill": {
+            "count": 36,
+            "worker_ns": 1967095393,
+            "host_ns": 44153076
+          },
+          "verify": {
+            "count": 44,
+            "worker_ns": 1813782379,
+            "host_ns": 27372229
+          }
+        },
+        "maximum_target_host_savings_ns": 71525305,
+        "maximum_external_restore_savings_ns": 97849781
+      },
+      {
+        "concurrency": 2,
+        "accepted": 4.681818181818182,
+        "mtp_tok_s": 76.57145101848616,
+        "orthrus_tok_s": 73.71357310970777,
+        "gap_ns": 129619188,
+        "target_phases": {
+          "mixed": {
+            "count": 2,
+            "worker_ns": 97755803,
+            "host_ns": 9175113
+          },
+          "prefill": {
+            "count": 17,
+            "worker_ns": 1272063423,
+            "host_ns": 20672595
+          },
+          "verify": {
+            "count": 22,
+            "worker_ns": 978413867,
+            "host_ns": 10717426
+          }
+        },
+        "maximum_target_host_savings_ns": 40565134,
+        "maximum_external_restore_savings_ns": 56576044
+      },
+      {
+        "concurrency": 3,
+        "accepted": 4.828125,
+        "mtp_tok_s": 92.5735760577043,
+        "orthrus_tok_s": 84.5909702345801,
+        "gap_ns": 391439693,
+        "target_phases": {
+          "mixed": {
+            "count": 3,
+            "worker_ns": 232217233,
+            "host_ns": 14351725
+          },
+          "prefill": {
+            "count": 18,
+            "worker_ns": 1804561754,
+            "host_ns": 33166319
+          },
+          "verify": {
+            "count": 22,
+            "worker_ns": 1129006384,
+            "host_ns": 24119305
+          }
+        },
+        "maximum_target_host_savings_ns": 71637349,
+        "maximum_external_restore_savings_ns": 65686020
+      },
+      {
+        "concurrency": 4,
+        "accepted": 4.744186046511628,
+        "mtp_tok_s": 112.60487414816309,
+        "orthrus_tok_s": 108.67007484094471,
+        "gap_ns": 164636222,
+        "target_phases": {
+          "mixed": {
+            "count": 5,
+            "worker_ns": 442738240,
+            "host_ns": 25157209
+          },
+          "prefill": {
+            "count": 18,
+            "worker_ns": 1789809971,
+            "host_ns": 26813449
+          },
+          "verify": {
+            "count": 22,
+            "worker_ns": 1118816638,
+            "host_ns": 16059443
+          }
+        },
+        "maximum_target_host_savings_ns": 68030101,
+        "maximum_external_restore_savings_ns": 63687266
+      },
+      {
+        "concurrency": 8,
+        "accepted": 4.89873417721519,
+        "mtp_tok_s": 143.81157778540947,
+        "orthrus_tok_s": 137.1501124389101,
+        "gap_ns": 345843574,
+        "target_phases": {
+          "mixed": {
+            "count": 18,
+            "worker_ns": 2469302355,
+            "host_ns": 88232430
+          },
+          "prefill": {
+            "count": 11,
+            "worker_ns": 1909661891,
+            "host_ns": 26202671
+          },
+          "verify": {
+            "count": 21,
+            "worker_ns": 1347838945,
+            "host_ns": 22652727
+          }
+        },
+        "maximum_target_host_savings_ns": 137087828,
+        "maximum_external_restore_savings_ns": 94136513
+      },
+      {
+        "concurrency": 32,
+        "accepted": 4.938095238095238,
+        "mtp_tok_s": 340.781677748178,
+        "orthrus_tok_s": 257.6989932791929,
+        "gap_ns": 4843859335,
+        "target_phases": {
+          "ordinary_decode": {
+            "count": 1,
+            "worker_ns": 43035660,
+            "host_ns": 4420740
+          },
+          "mixed": {
+            "count": 10,
+            "worker_ns": 2369144354,
+            "host_ns": 74053655
+          },
+          "prefill": {
+            "count": 15,
+            "worker_ns": 6194763986,
+            "host_ns": 57368097
+          },
+          "verify": {
+            "count": 42,
+            "worker_ns": 5605525571,
+            "host_ns": 41981949
+          }
+        },
+        "maximum_target_host_savings_ns": 177824441,
+        "maximum_external_restore_savings_ns": 399840748
+      }
+    ]
+  },
+  "rank_local_checkpoint_bytes": {
+    "ffn": 17112760320,
+    "attention": 7342049280,
+    "vocabulary_projection": 1271398400,
+    "mtp_additional_parameters": 424777728
+  },
+  "packing_comparison": {
+    "identity": {
+      "cards": "6,7",
+      "host": "liteserver-cf0e-2.novalocal",
+      "source": "ae69a4d9d520f8ff0adf9217ba19234d048c6217",
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+      "block": 8,
+      "target_budget": 1024,
+      "prefill_threshold": 32
+    },
+    "mixed_tokens_and_rng_exact": true,
+    "samples": [
+      {
+        "concurrency": 1,
+        "pattern": "near",
+        "reference": {
+          "tok_s": 45.438445528968,
+          "accepted": 4.7272727272727275,
+          "wall_ns": 5633995552,
+          "target_phases": {
+            "prefill": {
+              "count": 36,
+              "worker_ns": 1951731458,
+              "host_ns": 32578273
+            },
+            "verify": {
+              "count": 44,
+              "worker_ns": 1778496656,
+              "host_ns": 19912658
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 1656054632,
+            "draft_dispatch_calls": 44,
+            "draft_to_target_ns": 33239729,
+            "draft_to_target_calls": 44
+          }
+        },
+        "packed": {
+          "tok_s": 45.64213445697812,
+          "accepted": 4.7272727272727275,
+          "wall_ns": 5608852501,
+          "target_phases": {
+            "prefill": {
+              "count": 36,
+              "worker_ns": 1952683233,
+              "host_ns": 28076462
+            },
+            "verify": {
+              "count": 44,
+              "worker_ns": 1776821419,
+              "host_ns": 19452033
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 1654312177,
+            "draft_dispatch_calls": 44,
+            "draft_to_target_ns": 31718292,
+            "draft_to_target_calls": 44
+          }
+        }
+      },
+      {
+        "concurrency": 1,
+        "pattern": "real",
+        "reference": {
+          "tok_s": 30.342770061606277,
+          "accepted": 2.2467532467532467,
+          "wall_ns": 8436935701,
+          "target_phases": {
+            "ordinary_decode": {
+              "count": 2,
+              "worker_ns": 85340903,
+              "host_ns": 1331985
+            },
+            "prefill": {
+              "count": 36,
+              "worker_ns": 1959932391,
+              "host_ns": 33732758
+            },
+            "verify": {
+              "count": 77,
+              "worker_ns": 3119996670,
+              "host_ns": 32111000
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 2905367171,
+            "draft_dispatch_calls": 77,
+            "draft_to_target_ns": 53930185,
+            "draft_to_target_calls": 77
+          }
+        },
+        "packed": {
+          "tok_s": 30.48875837794756,
+          "accepted": 2.2467532467532467,
+          "wall_ns": 8396537400,
+          "target_phases": {
+            "ordinary_decode": {
+              "count": 2,
+              "worker_ns": 85024359,
+              "host_ns": 796799
+            },
+            "prefill": {
+              "count": 36,
+              "worker_ns": 1953243902,
+              "host_ns": 28628596
+            },
+            "verify": {
+              "count": 77,
+              "worker_ns": 3114857042,
+              "host_ns": 32302500
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 2898109699,
+            "draft_dispatch_calls": 77,
+            "draft_to_target_ns": 53859726,
+            "draft_to_target_calls": 77
+          }
+        }
+      },
+      {
+        "concurrency": 8,
+        "pattern": "near",
+        "reference": {
+          "tok_s": 137.56584526714846,
+          "accepted": 4.935897435897436,
+          "wall_ns": 7443708124,
+          "target_phases": {
+            "mixed": {
+              "count": 20,
+              "worker_ns": 2617434840,
+              "host_ns": 64386689
+            },
+            "prefill": {
+              "count": 11,
+              "worker_ns": 1825990233,
+              "host_ns": 23683695
+            },
+            "verify": {
+              "count": 21,
+              "worker_ns": 1327601121,
+              "host_ns": 18352192
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 1325502554,
+            "draft_dispatch_calls": 21,
+            "draft_to_target_ns": 28485978,
+            "draft_to_target_calls": 21
+          }
+        },
+        "packed": {
+          "tok_s": 139.21044992291024,
+          "accepted": 4.886075949367089,
+          "wall_ns": 7355769632,
+          "target_phases": {
+            "mixed": {
+              "count": 19,
+              "worker_ns": 2529081223,
+              "host_ns": 44041709
+            },
+            "prefill": {
+              "count": 11,
+              "worker_ns": 1827923865,
+              "host_ns": 13766133
+            },
+            "verify": {
+              "count": 21,
+              "worker_ns": 1344370637,
+              "host_ns": 18392185
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 1331904701,
+            "draft_dispatch_calls": 21,
+            "draft_to_target_ns": 28846971,
+            "draft_to_target_calls": 21
+          }
+        }
+      },
+      {
+        "concurrency": 8,
+        "pattern": "real",
+        "reference": {
+          "tok_s": 100.24349339354424,
+          "accepted": 2.252918287937743,
+          "wall_ns": 10215126841,
+          "target_phases": {
+            "ordinary_decode": {
+              "count": 1,
+              "worker_ns": 42604345,
+              "host_ns": 529207
+            },
+            "mixed": {
+              "count": 33,
+              "worker_ns": 3857406430,
+              "host_ns": 87448348
+            },
+            "prefill": {
+              "count": 8,
+              "worker_ns": 1379069784,
+              "host_ns": 13822413
+            },
+            "verify": {
+              "count": 36,
+              "worker_ns": 2244035810,
+              "host_ns": 28697900
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 2248230301,
+            "draft_dispatch_calls": 36,
+            "draft_to_target_ns": 42004948,
+            "draft_to_target_calls": 36
+          }
+        },
+        "packed": {
+          "tok_s": 99.93331729823232,
+          "accepted": 2.2231075697211153,
+          "wall_ns": 10246832865,
+          "target_phases": {
+            "ordinary_decode": {
+              "count": 1,
+              "worker_ns": 42617476,
+              "host_ns": 431735
+            },
+            "mixed": {
+              "count": 37,
+              "worker_ns": 4069552809,
+              "host_ns": 56157422
+            },
+            "prefill": {
+              "count": 8,
+              "worker_ns": 1348698414,
+              "host_ns": 8690766
+            },
+            "verify": {
+              "count": 35,
+              "worker_ns": 2188087555,
+              "host_ns": 27357519
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 2189433551,
+            "draft_dispatch_calls": 35,
+            "draft_to_target_ns": 41146281,
+            "draft_to_target_calls": 35
+          }
+        }
+      },
+      {
+        "concurrency": 32,
+        "pattern": "near",
+        "reference": {
+          "tok_s": 261.0783561678547,
+          "accepted": 4.940405244338498,
+          "wall_ns": 19610970726,
+          "target_phases": {
+            "ordinary_decode": {
+              "count": 1,
+              "worker_ns": 43208462,
+              "host_ns": 2947773
+            },
+            "mixed": {
+              "count": 10,
+              "worker_ns": 2239631911,
+              "host_ns": 52544686
+            },
+            "prefill": {
+              "count": 15,
+              "worker_ns": 6217706146,
+              "host_ns": 51333063
+            },
+            "verify": {
+              "count": 42,
+              "worker_ns": 5589042373,
+              "host_ns": 31875847
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 4555327348,
+            "draft_dispatch_calls": 42,
+            "draft_to_target_ns": 67071422,
+            "draft_to_target_calls": 42
+          }
+        },
+        "packed": {
+          "tok_s": 261.73750645913015,
+          "accepted": 4.940405244338498,
+          "wall_ns": 19561583165,
+          "target_phases": {
+            "ordinary_decode": {
+              "count": 1,
+              "worker_ns": 42974699,
+              "host_ns": 2828152
+            },
+            "mixed": {
+              "count": 10,
+              "worker_ns": 2239593600,
+              "host_ns": 30179578
+            },
+            "prefill": {
+              "count": 15,
+              "worker_ns": 6211300897,
+              "host_ns": 20868991
+            },
+            "verify": {
+              "count": 42,
+              "worker_ns": 5588284226,
+              "host_ns": 33582372
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 4553902285,
+            "draft_dispatch_calls": 42,
+            "draft_to_target_ns": 70636671,
+            "draft_to_target_calls": 42
+          }
+        }
+      },
+      {
+        "concurrency": 32,
+        "pattern": "real",
+        "reference": {
+          "tok_s": 176.64277820299358,
+          "accepted": 2.500727802037846,
+          "wall_ns": 28985051368,
+          "target_phases": {
+            "ordinary_decode": {
+              "count": 2,
+              "worker_ns": 85360263,
+              "host_ns": 3162555
+            },
+            "mixed": {
+              "count": 20,
+              "worker_ns": 3917695472,
+              "host_ns": 100769700
+            },
+            "prefill": {
+              "count": 9,
+              "worker_ns": 5099294494,
+              "host_ns": 41587391
+            },
+            "verify": {
+              "count": 97,
+              "worker_ns": 10037074718,
+              "host_ns": 84952546
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 8509691543,
+            "draft_dispatch_calls": 97,
+            "draft_to_target_ns": 133562030,
+            "draft_to_target_calls": 97
+          }
+        },
+        "packed": {
+          "tok_s": 179.71961799743772,
+          "accepted": 2.509393063583815,
+          "wall_ns": 28488820848,
+          "target_phases": {
+            "ordinary_decode": {
+              "count": 2,
+              "worker_ns": 86891590,
+              "host_ns": 2927003
+            },
+            "mixed": {
+              "count": 17,
+              "worker_ns": 3427365860,
+              "host_ns": 49602252
+            },
+            "prefill": {
+              "count": 10,
+              "worker_ns": 5361346101,
+              "host_ns": 18115649
+            },
+            "verify": {
+              "count": 93,
+              "worker_ns": 9980502785,
+              "host_ns": 77072135
+            }
+          },
+          "draft_handoff": {
+            "draft_dispatch_ns": 8396095903,
+            "draft_dispatch_calls": 93,
+            "draft_to_target_ns": 126323912,
+            "draft_to_target_calls": 93
+          }
+        }
+      }
+    ]
+  }
+}

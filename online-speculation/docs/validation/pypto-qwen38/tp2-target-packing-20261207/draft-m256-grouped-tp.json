@@ -1,0 +1,108 @@
+{
+  "cards": "4,5",
+  "shape": [
+    2,
+    256,
+    5120
+  ],
+  "rounds": 128,
+  "samples": [
+    {
+      "mode": "whole-window",
+      "trial": 2,
+      "execution_ms": 54.143844,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "64-groups",
+      "trial": 2,
+      "execution_ms": 50.611205,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "64-groups",
+      "trial": 3,
+      "execution_ms": 49.444502,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "whole-window",
+      "trial": 3,
+      "execution_ms": 53.769521,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "whole-window",
+      "trial": 4,
+      "execution_ms": 53.370376,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "64-groups",
+      "trial": 4,
+      "execution_ms": 49.369611,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "64-groups",
+      "trial": 5,
+      "execution_ms": 48.949397,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "whole-window",
+      "trial": 5,
+      "execution_ms": 54.839642,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "whole-window",
+      "trial": 6,
+      "execution_ms": 55.638121,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "64-groups",
+      "trial": 6,
+      "execution_ms": 49.562503,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "64-groups",
+      "trial": 7,
+      "execution_ms": 49.131549,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "whole-window",
+      "trial": 7,
+      "execution_ms": 54.913353,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "whole-window",
+      "trial": 8,
+      "execution_ms": 53.469457,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "64-groups",
+      "trial": 8,
+      "execution_ms": 50.069569,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "64-groups",
+      "trial": 9,
+      "execution_ms": 49.541403,
+      "max_abs": 0.0
+    },
+    {
+      "mode": "whole-window",
+      "trial": 9,
+      "execution_ms": 53.396476,
+      "max_abs": 0.0
+    }
+  ],
+  "complete": true
+}
