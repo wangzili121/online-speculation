@@ -21,6 +21,10 @@
 | Online MoE、EP 交换、共享专家和 router | 原生 W8A8 驻留权重上计算输入梯度，包含 EP 发回与 TP 归并 | 有早期真实专家、路由和低活跃 rank 数据。当前需分开量化反量化、专家反向、EP 交换与返回，覆盖集中路由和稀疏路由 |
 | Adam、发布和 Serving | 设备梯度统计、FP32 Adam、D2D 发布。已优化输入/教师回读、多 DP 调度和版本隔离 | 云道 GSM8K K16、last-1 已取得约 1.09× 的在线吞吐。合并回读回接 0.0.2 后的 16 卡收益仍待测量 |
 
+## 2026-12-07 Packed Verify 合并 Engram 查表
+
+同一 DP 合并冻结 Engram 的表行读取，按请求维护独立历史。真实 W8A8、三档上下文中，Verify 宿主准备单请求降低 3.3%–4.5%，四 DP 各两请求降低 27.2%–28.3%。24 组输入及修正前缀续算逐字节一致，33 项 Packed 契约通过。阶段计时和逐项形状见 [性能报告](ORTHRUS_DSV41_PERFORMANCE_REPORT.md#packed-verify-合并-engram-查表2026-12-07) 和 [原始样本](validation/dsv41/pypto-a3-packed-verify-engram-batch-20261207.json)。
+
 ## 2026-12-06 共享专家短行梯度与 FFN 权重绑定
 
 共享专家 SwiGLU VJP 只对有效行做逐 panel 的反向。无效行改为每行一次 BF16 清零。FFN 输入反向和路由专家反向共用冻结权重视图的逐层缓存。每轮仍按当前 owner 绑定采集带，保留路由和 Norm 输入的原始语义。

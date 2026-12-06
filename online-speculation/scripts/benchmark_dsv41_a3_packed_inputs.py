@@ -22,6 +22,19 @@ def load_baseline(name, path):
     return module
 
 
+def synthetic_engram(width):
+    def lookup(ids, n, offset, **kwargs):
+        return torch.tensor(ids, dtype=torch.bfloat16)[None, :, None].expand(2, n, width)
+
+    def lookup_packed(requests, capacity):
+        ids = [token for tokens, _, _ in requests for token in tokens]
+        result = torch.zeros((2, capacity, width), dtype=torch.bfloat16)
+        result[:, :len(ids)] = lookup(ids, len(ids), 0)
+        return result
+
+    return SimpleNamespace(lookup=lookup, lookup_packed=lookup_packed)
+
+
 def measure(args):
     prior = load_baseline("_packed_prior", args.baseline)
     factories = {"baseline": prior.PackedSession, "candidate": PackedSession}
@@ -45,12 +58,13 @@ def measure(args):
         graphs = SimpleNamespace(
             host_io=dict(idle_inputs=(template, template)), rope_tables=(table, table),
             weights=SimpleNamespace(lookup_rows=lambda ids: ids[:, None].expand(-1, hidden).to(torch.bfloat16)),
-            engram=SimpleNamespace(lookup=lambda ids, n, offset, **kw:
-                                   torch.tensor(ids, dtype=torch.bfloat16)[None, :, None].expand(
-                                       2, n, template["engram_lookup"].shape[-1])),
+            engram=synthetic_engram(template["engram_lookup"].shape[-1]),
         )
-        for phase, owners, rows in (("prefill", 1, (7, 1)), ("verify", 1, (4,)), ("verify", 1, (8,)),
-                                     ("verify", 2, (8, 1)), ("verify", 4, (16,))):
+        for phase, owners, rows in (
+            ("prefill", 1, (7, 1)), ("verify", 1, (4,)), ("verify", 1, (8,)),
+            ("verify", 1, (1, 1)), ("verify", 1, (4, 4)), ("verify", 2, (8, 1)),
+            ("verify", 4, (8, 8)), ("verify", 4, (16,)),
+        ):
             sessions = {}
             if args.model:
                 for engram in engrams.values():
@@ -111,7 +125,20 @@ def measure(args):
                             assert value.shape == other.shape and value.dtype == other.dtype
                             assert torch.equal(value.contiguous().view(torch.uint8),
                                                other.contiguous().view(torch.uint8)), key
+            history_checked = bool(args.model)
+            if history_checked:
+                for a_group, b_group in zip(groups["baseline"], groups["candidate"], strict=True):
+                    for (a, _), (b, _) in zip(a_group, b_group, strict=True):
+                        corrected = []
+                        assert torch.equal(engrams["baseline"].history[a.handle], engrams["candidate"].history[b.handle])
+                        for name, record in (("baseline", a), ("candidate", b)):
+                            engram = engrams[name]
+                            position = record.committed + 1
+                            engram.history[record.handle] = engram.history[record.handle][:position]
+                            corrected.append(engram.lookup([2307], 1, position, request_id=record.handle))
+                        assert torch.equal(*corrected)
             inputs.append(dict(context_capacity=context, phase=phase, owners=owners, rows_per_owner=rows,
+                               history_checked=history_checked,
                                byte_exact=True, median_us={name: median(v) for name, v in timings.items()},
                                samples_us=timings))
     source = "checkpoint" if args.model else "deterministic synthetic tensors"
