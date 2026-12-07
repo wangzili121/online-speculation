@@ -46,7 +46,7 @@ image="${EVAL_IMAGE:-$default_image}"
 case "${1:-}" in
   dspark|dspark-matrix|replay-native) image="${default_image%-fixed}-dspark-official";;
   dspark-compact) image="${default_image%-fixed}-dspark-compact";;
-  dspark-serving) image="${EVAL_IMAGE:-${default_image%-fixed}-dspark-serving-stream}";;
+  dspark-serving) image="${EVAL_IMAGE:-${default_image%-fixed}-dspark-serving-4k}";;
 esac
 
 usage() {
@@ -55,7 +55,7 @@ Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|replay-native|
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
-dspark-serving  Run the same subset once per concurrency with budget-driven prefill and streaming refill
+dspark-serving  Run the same subset once per concurrency with a 2048-token output cap and streaming refill
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -432,8 +432,8 @@ dspark() {
   prepare
   ensure_head
   if [[ "$mode" != dspark ]]; then
-    local concurrency limit=128 repeats=2
-    local -a levels=(1 2 4) datasets=() scheduler=()
+    local concurrency limit=128 repeats=2 context=2048 max_tokens=256
+    local -a levels=(1 2 4) datasets=() serving_options=()
     if [[ "$mode" == dspark-compact || "$mode" == dspark-serving ]]; then
       levels=(1 2)
       limit=64
@@ -441,12 +441,14 @@ dspark() {
     fi
     if [[ "$mode" == dspark-serving ]]; then
       repeats=1
-      scheduler=(--prefill-chunk 0 --batch-token-budget 1024 --serving-stream)
+      context=4096
+      max_tokens=2048
+      serving_options=(--max-input-tokens 1792 --prefill-chunk 0 --batch-token-budget 1024 --serving-stream)
     fi
     for concurrency in "${levels[@]}"; do
-      RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream official --official-limit "$limit" --context 2048 \
-        --max-tokens 256 --repeats "$repeats" ${datasets[@]+"${datasets[@]}"} \
-        ${scheduler[@]+"${scheduler[@]}"} "$@" --concurrency "$concurrency"
+      RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream official --official-limit "$limit" --context "$context" \
+        --max-tokens "$max_tokens" --repeats "$repeats" ${datasets[@]+"${datasets[@]}"} \
+        ${serving_options[@]+"${serving_options[@]}"} "$@" --concurrency "$concurrency"
     done
     python3 "$here/summary_dspark.py" "$RUN_DIR" --matrix "${levels[@]}"
   else

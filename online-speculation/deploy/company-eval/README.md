@@ -53,14 +53,14 @@ SKIP_EVAL_BUILD=1 bash run.sh dspark-matrix
 
 时间有限时用 `bash run.sh dspark-compact`。它从 DeepSpec 的 GSM8K、HumanEval 和 MT-Bench 各固定抽 64 道题，只跑并发 1 和 2，每档重放两遍。生成设置与上面的固定 head 对照相同。原始报告在 `c1/`、`c2/`，总表在 `RUN_DIR/results.csv` 和 `RUN_DIR/summary.md`。
 
-`bash run.sh dspark-serving` 用同一题单、同一对卡重跑并发 1 和 2，每档一轮。AR 和 MTP3 使用原生 TP2 `3e5d21c`，构建时应用 GDN 短块修复。固定 head Orthrus K8 使用已发布的 `f28b1de`，该版本内置同一短块修复。三组用相同的 1024-token 调度步预算，根据剩余预算切分 prefill，保留 2048 总上下文和 256 输出上限。原生 AR 和 MTP3 开启异步调度，Orthrus 使用当前发布版的同步调度。三组关闭 prefix cache。客户端通过本机 HTTP 收取流式 token，在请求结束时补位。TTFT 和 TPOT 以客户端收到的数据为准。每个数据集独立计时。
+`bash run.sh dspark-serving` 用同一题单、同一对卡重跑并发 1 和 2，每档一轮。AR 和 MTP3 使用原生 TP2 `3e5d21c`，构建时应用 GDN 短块修复。固定 head Orthrus K8 使用已发布的 `f28b1de`，该版本内置同一短块修复。三组用相同的 1024-token 调度步预算，根据剩余预算切分 prefill，将总上下文设为 4096，保留 1792 输入预算，采用 [DeepSpec 公开评测脚本](https://github.com/deepseek-ai/DeepSpec/blob/005e03b81cec38b7da6399833d609ee89a2587f2/eval.py) 的 2048 输出上限，遇 EOS 提前结束。所有对照组使用相同 prompt 和停止规则。原生 AR 和 MTP3 开启异步调度，Orthrus 使用当前发布版的同步调度。三组关闭 prefix cache。客户端通过本机 HTTP 收取流式 token，在请求结束时补位。TTFT 和 TPOT 以客户端收到的数据为准。每个数据集独立计时。
 
 ```bash
 NPU_DEVICES=4,5 SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1 \
-  bash run.sh dspark-serving
+  bash run.sh dspark-serving --deepspec-datasets gsm8k
 ```
 
-临时缩小题量可加 `--official-limit 2 --max-tokens 32 --max-input-tokens 1792`。正式结果在本次 `RUN_DIR` 的 `summary.md` 和 `results.csv`。
+上面的命令跑 GSM8K 的固定 64 题子集。加 `--official-limit 0` 使用 DeepSpec 的 500 道 GSM8K 题。省去 `--deepspec-datasets gsm8k` 则同时跑 HumanEval 和 MT-Bench。原生 MTP3 对照使用 greedy，表中注明采样配置和触顶数。临时短测可加 `--official-limit 2 --max-tokens 32`。正式结果在本次 `RUN_DIR` 的 `summary.md` 和 `results.csv`。
 
 `--official-limit 0` 使用官方 3,030 道候选题的完整采样，仍执行相同的上下文预算检查。`--repeats 3` 可重复三轮。`bash run.sh dspark` 可单测一个并发档，默认并发 1、1024 总上下文、192 输出上限和一轮。
 

@@ -50,7 +50,7 @@ def arguments():
     parser.add_argument("--deepspec-datasets", nargs="+", choices=tuple(DEEPSPEC_COUNTS),
                         help="Select datasets from the official DeepSpec workload")
     parser.add_argument("--holdout", type=int, default=32, help="Independent requests per domain")
-    parser.add_argument("--context", type=int, choices=(512, 1024, 2048), default=1024)
+    parser.add_argument("--context", type=int, choices=(512, 1024, 2048, 4096), default=1024)
     parser.add_argument("--max-input-tokens", type=int,
                         help="Keep the same eligible prompt pool when comparing output budgets")
     parser.add_argument("--max-tokens", type=int, default=192)
