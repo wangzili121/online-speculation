@@ -93,26 +93,48 @@ download() {
   fi
 }
 
+source_git() {
+  local label="$1" path="$2" attempt
+  shift 2
+  for attempt in 1 2 3; do
+    if git -C "$path" -c http.version=HTTP/1.1 "$@"; then return 0; fi
+    printf '%s failed (attempt %s/3)\n' "$label" "$attempt" >&2
+    if (( attempt < 3 )); then sleep "$attempt"; fi
+  done
+  return 1
+}
+
 fetch() {
   local path="$1" url="$2" sha="$3"
   if [[ ! -d "$path/.git" ]]; then
-    git init -q "$path"
+    git init -q "$path" || return
   fi
   if ! git -C "$path" cat-file -e "$sha^{commit}" 2>/dev/null; then
-    git -C "$path" fetch --depth 1 "$url" "$sha"
+    source_git "Fetch $sha" "$path" fetch --depth 1 "$url" "$sha" || return
   fi
 }
+
+archive_into() (
+  local repo="$1" revision="$2" target="$3" archive
+  shift 3
+  printf 'Packaging Git source %s -> %s\n' "$revision" "$target"
+  archive="$(mktemp "$state/source-archive.XXXXXXXX")" || return
+  trap 'rm -f -- "$archive"' EXIT
+  source_git "Archive $revision" "$repo" archive --format=tar -o "$archive" "$revision" "$@" || return
+  tar xf "$archive" -C "$target"
+)
 
 sources() {
   local qwen_checkout="$state/qwen.git"
   local qwen=pypto-serving-qwen3.8-27B
   local qwen_url="${QWEN_URL:-https://github.com/wangzili121/Qwen3.8-27B.git}"
-  local learner_checkout
-  fetch "$qwen_checkout" "$qwen_url" "$qwen_pin"
+  local learner_checkout qwen_runtime native_runtime
+  fetch "$qwen_checkout" "$qwen_url" "$qwen_pin" || return
   if [[ -n "$native_pin" ]]; then
-    fetch "$qwen_checkout" "${QWEN_UPSTREAM_URL:-$qwen_url}" "$native_pin"
-    [[ "$(git -C "$qwen_checkout" show "$qwen_pin:$qwen/pypto.pin")" == \
-       "$(git -C "$qwen_checkout" show "$native_pin:$qwen/pypto.pin")" ]] || {
+    fetch "$qwen_checkout" "${QWEN_UPSTREAM_URL:-$qwen_url}" "$native_pin" || return
+    qwen_runtime="$(source_git 'Read Orthrus PyPTO pin' "$qwen_checkout" show "$qwen_pin:$qwen/pypto.pin")" || return
+    native_runtime="$(source_git 'Read native PyPTO pin' "$qwen_checkout" show "$native_pin:$qwen/pypto.pin")" || return
+    [[ "$qwen_runtime" == "$native_runtime" ]] || {
       echo 'Orthrus and upstream require different PyPTO revisions' >&2; return 2;
     }
     printf 'Native AR/MTP3: %s\n' "$native_pin"
@@ -120,17 +142,17 @@ sources() {
   learner_checkout="$(git -C "$here" rev-parse --show-toplevel)"
   if ! git -C "$learner_checkout" cat-file -e "$learner_pin:online-speculation/src" 2>/dev/null; then
     learner_checkout="$state/learner.git"
-    fetch "$learner_checkout" "${LEARNER_URL:-https://github.com/wangzili121/online-speculation.git}" "$learner_pin"
+    fetch "$learner_checkout" "${LEARNER_URL:-https://github.com/wangzili121/online-speculation.git}" "$learner_pin" || return
   fi
   printf 'Serving: %s\nLearner: %s\n' "$qwen_pin" "$learner_pin"
   if [[ -n "${1:-}" ]]; then
     local ctx="$1"
     mkdir -p "$ctx/learner"
-    git -C "$qwen_checkout" archive "$qwen_pin" "$qwen" | tar xf - -C "$ctx"
+    archive_into "$qwen_checkout" "$qwen_pin" "$ctx" "$qwen" || return
     mv "$ctx/$qwen" "$ctx/qwen"
     mkdir "$ctx/native"
     if [[ -n "$native_pin" ]]; then
-      git -C "$qwen_checkout" archive "$native_pin" "$qwen" | tar xf - -C "$ctx"
+      archive_into "$qwen_checkout" "$native_pin" "$ctx" "$qwen" || return
       mv "$ctx/$qwen" "$ctx/native/qwen"
       # The serving release already contains the same short-tail recurrence.
       if [[ "$profile" != serving && "$profile" != k32 ]]; then
@@ -138,8 +160,9 @@ sources() {
       fi
       git -C "$ctx/native/qwen" apply --no-index "$here/gdn-prefill-tail.patch"
     fi
-    git -C "$learner_checkout" archive "$learner_pin:online-speculation" src | tar xf - -C "$ctx/learner"
-    git -C "$learner_checkout" show "$learner_pin:online-speculation/scripts/reshard_qwen38_pypto_head.py" > "$ctx/learner/reshard_qwen38_pypto_head.py"
+    archive_into "$learner_checkout" "$learner_pin:online-speculation" "$ctx/learner" \
+      src scripts/reshard_qwen38_pypto_head.py || return
+    mv "$ctx/learner/scripts/reshard_qwen38_pypto_head.py" "$ctx/learner/"
   fi
 }
 
@@ -148,7 +171,7 @@ build() {
   local ctx
   ctx="$(mktemp -d "$state/docker-context.XXXXXXXX")"
   cp "$here"/{Dockerfile,benchmark.py,prepare_data.py,convert_head.py,device_probe.py,container-start.sh,modelscope-shards.json} "$ctx/"
-  sources "$ctx"
+  sources "$ctx" || return
   docker build --network="${DOCKER_BUILD_NETWORK:-host}" \
     --build-arg "PYPTO_BASE_IMAGE=$PYPTO_BASE_IMAGE" --build-arg "QWEN_PIN=$qwen_pin" \
     --build-arg "NATIVE_PIN=$native_pin" --build-arg "LEARNER_PIN=$learner_pin" \
