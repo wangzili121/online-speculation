@@ -1,0 +1,180 @@
+{
+  "complete": true,
+  "physical_card": "2",
+  "layers": 32,
+  "physical_rows": 32,
+  "hidden": 5120,
+  "intermediate": 8704,
+  "data_dependency": "previous output plus RMSNorm",
+  "gamma_layout": "1 + checkpoint scale",
+  "model_index_sha256": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+  "compile_errors": {
+    "k512": "Mat buffer usage (589824 bytes) exceeds platform limit (524288 bytes)\nCheck failed: limit == 0 || used <= limit at /results/pypto-core/src/ir/transforms/allocate_memory_addr_pass.cpp:483",
+    "n128-k512": "Mat buffer usage (589824 bytes) exceeds platform limit (524288 bytes)\nCheck failed: limit == 0 || used <= limit at /results/pypto-core/src/ir/transforms/allocate_memory_addr_pass.cpp:483"
+  },
+  "precision": {
+    "baseline": {
+      "exact": true,
+      "differing": 0,
+      "max_abs": 0.0
+    },
+    "k256": {
+      "exact": true,
+      "differing": 0,
+      "max_abs": 0.0
+    },
+    "n128-k256": {
+      "exact": true,
+      "differing": 0,
+      "max_abs": 0.0
+    },
+    "k256-no-pipeline": {
+      "exact": true,
+      "differing": 0,
+      "max_abs": 0.0
+    },
+    "k256-68-workers": {
+      "exact": true,
+      "differing": 0,
+      "max_abs": 0.0
+    }
+  },
+  "variants": [
+    [
+      "baseline",
+      64,
+      256,
+      128,
+      2
+    ],
+    [
+      "k256",
+      64,
+      256,
+      256,
+      2
+    ],
+    [
+      "k512",
+      64,
+      256,
+      512,
+      2
+    ],
+    [
+      "n128-k256",
+      64,
+      128,
+      256,
+      2
+    ],
+    [
+      "n128-k512",
+      64,
+      128,
+      512,
+      2
+    ],
+    [
+      "k256-no-pipeline",
+      64,
+      256,
+      256,
+      1
+    ],
+    [
+      "k256-68-workers",
+      68,
+      256,
+      256,
+      2
+    ]
+  ],
+  "timings": {
+    "baseline": {
+      "median_ms": 7.955961,
+      "samples_ms": [
+        7.962361,
+        7.955751,
+        7.956171,
+        7.950511,
+        7.944621,
+        7.949721,
+        7.983941,
+        10.139626,
+        8.002791,
+        8.007342,
+        7.941661,
+        7.932321
+      ]
+    },
+    "k256": {
+      "median_ms": 7.8696945,
+      "samples_ms": [
+        7.89264,
+        7.87865,
+        7.88596,
+        7.89063,
+        7.85583,
+        7.87226,
+        7.841609,
+        7.93663,
+        7.85563,
+        7.83362,
+        7.848339,
+        7.867129
+      ]
+    },
+    "n128-k256": {
+      "median_ms": 7.814463999999999,
+      "samples_ms": [
+        7.8658,
+        7.800349,
+        7.823639,
+        7.831639,
+        7.817879,
+        7.800449,
+        7.80892,
+        7.85604,
+        7.811049,
+        7.806249,
+        7.91245,
+        7.785769
+      ]
+    },
+    "k256-no-pipeline": {
+      "median_ms": 9.095389,
+      "samples_ms": [
+        9.082023,
+        9.099294,
+        9.096744,
+        9.078084,
+        9.121204,
+        9.101394,
+        9.063634,
+        9.160995,
+        9.110624,
+        9.084004,
+        9.093474,
+        9.094034
+      ]
+    },
+    "k256-68-workers": {
+      "median_ms": 7.878645000000001,
+      "samples_ms": [
+        7.905831,
+        7.90641,
+        7.84308,
+        7.89817,
+        7.88391,
+        7.8959,
+        7.87032,
+        8.267604,
+        7.87338,
+        7.862899,
+        7.87245,
+        7.86149
+      ]
+    }
+  }
+}
