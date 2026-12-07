@@ -1,0 +1,164 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index a9859fa..d983baa 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -267,13 +267,14 @@ def linear_partial_m128_ffn_streaming(x: pl.Tensor[[R, 8704], pl.BF16], w: pl.Te
+
+
+ @pl.jit.inline
+-def linear_partial_m128_ffn_wide(x: pl.Tensor[[R, 8704], pl.BF16], w: pl.Tensor[[5120, 8704], pl.BF16], out: pl.Tensor[[R, 5120], pl.FP32]):
++def linear_partial_m128_ffn_wide(x: pl.Tensor[[R, 8704], pl.BF16], w: pl.Tensor[[5120, 8704], pl.BF16], out: pl.Tensor[[R, 5120], pl.FP32],
++                                  first_row: pl.Scalar[pl.INDEX]):
+     rows = pl.tensor.dim(x, 0)
+-    logical_tasks = rows // 128 * 20
++    logical_tasks = (rows - first_row) // 128 * 20
+     launch_blocks = pl.min(logical_tasks, MAX_LAUNCH_BLOCKS)
+     with pl.spmd(launch_blocks, name_hint='qwen_ffn_down_m128_n256_fp32'):
+         for task in pl.range(pl.tile.get_block_idx(), logical_tasks, launch_blocks):
+-            row = task // 20 * 128
++            row = first_row + task // 20 * 128
+             col = task % 20 * 256
+             acc = pl.create_tensor([128, 256], dtype=pl.FP32)
+             for k in pl.pipeline(0, 34, stage=2):
+@@ -4143,9 +4144,10 @@ def ffn_gate_up_nz_decode_bypass(x: pl.Tensor, gate_up_w: pl.Tensor[[1, 17408, 5
+
+
+ @pl.jit.inline(auto_scope=False)
+-def ffn_gate_up_nz_prefill(x: pl.Tensor, gate_up_w: pl.Tensor[[1, 17408, 5120], pl.BF16, pl.NZ], middle: pl.Tensor, workers: pl.constexpr):
++def ffn_gate_up_nz_prefill(x: pl.Tensor, gate_up_w: pl.Tensor[[1, 17408, 5120], pl.BF16, pl.NZ], middle: pl.Tensor, workers: pl.constexpr,
++                           first_row: pl.Scalar[pl.INDEX]):
+     rows = pl.tensor.dim(x, 0)
+-    logical_tasks = rows // 128 * 68
++    logical_tasks = (rows - first_row) // 128 * 68
+     # Each cluster owns two slots. AIC reuses a slot after both AIVs release it.
+     exchange = pl.create_tensor([workers * 2 * 128, 256], dtype=pl.BF16)
+     ffts = pl.create_tensor([256], dtype=pl.INT64)
+@@ -4153,7 +4155,7 @@ def ffn_gate_up_nz_prefill(x: pl.Tensor, gate_up_w: pl.Tensor[[1, 17408, 5120],
+         worker = pl.tile.get_block_idx()
+         pl.system.set_ffts(ffts)
+         for task in pl.range(worker, logical_tasks, workers):
+-            row = task // 68 * 128
++            row = first_row + task // 68 * 128
+             panel = task % 68
+             pair_col = panel * 256
+             gate_acc = pl.tile.create([128, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Acc)
+@@ -4174,7 +4176,7 @@ def ffn_gate_up_nz_prefill(x: pl.Tensor, gate_up_w: pl.Tensor[[1, 17408, 5120],
+             pl.system.sync_set(0, pipe=pl.PipeType.FIX, ffts_mode=2, core_type=pl.KernelType.AIC)
+         for lane in pl.split_aiv(2, mode=pl.SplitMode.NONE):
+             for vec_task in pl.range(worker, logical_tasks, workers):
+-                vec_row = vec_task // 68 * 128
++                vec_row = first_row + vec_task // 68 * 128
+                 vec_col = vec_task % 68 * 128
+                 vec_exchange = (worker * 2 + vec_task // workers % 2) * 128 + lane * 64
+                 pl.system.sync_wait(0, pipe=pl.PipeType.MTE2, core_type=pl.KernelType.AIV)
+@@ -4197,7 +4199,7 @@ def ffn_gate_up_nz_prefill(x: pl.Tensor, gate_up_w: pl.Tensor[[1, 17408, 5120],
+ def ffn_gate_up_nz(x: pl.Tensor, gate_up_w: pl.Tensor, middle: pl.Tensor, use_large_mixed: pl.Scalar[pl.INT32]):
+     rows = pl.tensor.dim(x, 0)
+     if rows >= 2048:
+-        middle = ffn_gate_up_nz_prefill(x, gate_up_w, middle, 24)
++        middle = ffn_gate_up_nz_prefill(x, gate_up_w, middle, 24, 0)
+         if rows % 128 == 96:
+             if use_large_mixed == 1:
+                 # Each NZ weight panel serves all 96 remaining rows.
+@@ -4258,7 +4260,7 @@ def mlp_down_scratch(ffn_middle_ws: pl.Tensor[[R, 8704], pl.BF16],
+         if rows % 256 == 0:
+             linear_partial_down_pair_m128(ffn_middle_ws, down_weight, out)
+         else:
+-            linear_partial_m128_ffn_wide(ffn_middle_ws, down_weight, out)
++            linear_partial_m128_ffn_wide(ffn_middle_ws, down_weight, out, 0)
+         if rows % 128 != 0:
+             linear_partial_m16_ffn_tail(ffn_middle_ws, down_weight, out)
+     elif rows == 128:
+@@ -4310,12 +4312,31 @@ def prefill_gate_up_pair_rows(x: pl.Tensor, w: pl.Tensor, out: pl.Tensor):
+ @pl.jit.inline(auto_scope=False)
+ def ffn_paired_prefill_with_tail(x: pl.Tensor, gate_up_weight: pl.Tensor,
+                                 down_weight: pl.Tensor, middle: pl.Tensor, output: pl.Tensor):
++    rows = pl.tensor.dim(x, 0)
++    paired_rows = rows // 256 * 256
++    tail_start = rows // 128 * 128
++    tail_rows = rows % 128
++    # Pair complete bands, then use the existing kernels for the suffix.
+     with pl.scope():
+         prefill_gate_up_pair_rows(x, gate_up_weight, middle)
+-        ffn_gate_up_nz_m16_tail(x, gate_up_weight, middle)
++        if rows % 256 >= 128:
++            ffn_gate_up_nz_prefill(x, gate_up_weight, middle, 24, paired_rows)
++        if tail_rows == 96:
++            ffn_gate_up_nz_m128(x, gate_up_weight, middle, 32, 64, 96, tail_only=True)
++        elif tail_rows == 112:
++            ffn_gate_up_nz_m128(x, gate_up_weight, middle, 16, 64, 112, tail_only=True)
++        elif tail_rows != 0:
++            ffn_gate_up_nz_m16_tail(x, gate_up_weight, middle)
+     with pl.scope():
+         linear_partial_down_pair_m128(middle, down_weight, output)
+-        linear_partial_m16_ffn_tail(middle, down_weight, output)
++        if rows % 256 >= 128:
++            linear_partial_m128_ffn_wide(middle, down_weight, output, paired_rows)
++        if tail_rows == 96:
++            mlp_down_decode_band(middle, down_weight, output, 96, tail_start)
++        elif tail_rows == 112:
++            mlp_down_decode_band(middle, down_weight, output, 112, tail_start)
++        elif tail_rows != 0:
++            linear_partial_m16_ffn_tail(middle, down_weight, output)
+
+
+ @pl.jit.inline(auto_scope=False)
+@@ -4344,7 +4365,7 @@ def mlp_partial_scratch(x: pl.Tensor, gate_up_weight: pl.Tensor, down_weight: pl
+                 prefill_gate_up_pair_rows(x, gate_up_weight, ffn_middle_ws)
+             else:
+                 # The aligned single-request prefill uses both AIV lanes while AIC loads the next panel.
+-                ffn_gate_up_nz_prefill(x, gate_up_weight, ffn_middle_ws, 24)
++                ffn_gate_up_nz_prefill(x, gate_up_weight, ffn_middle_ws, 24, 0)
+         else:
+             ffn_gate_up_nz(x, gate_up_weight, ffn_middle_ws, 0)
+         if full_decode == 1:
+@@ -6237,7 +6258,7 @@ def model_fwd_body(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[24
+                                 linear_partial_m16(ff_middle, down_weight, mlp_part, active_rows, True)
+                         elif use_small_mixed_bands == 1:
+                             with pl.scope():
+-                                ffn_gate_up_nz_prefill(post_norm, gate_up_weight, ff_middle, 24)
++                                ffn_gate_up_nz_prefill(post_norm, gate_up_weight, ff_middle, 24, 0)
+                                 if rows % 128 == 96:
+                                     ffn_gate_up_nz_m128(post_norm, gate_up_weight, ff_middle, 32, 64, 96, tail_only=True)
+                                 elif rows % 128 == 112:
+@@ -6245,7 +6266,7 @@ def model_fwd_body(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[24
+                                 elif rows % 128 != 0:
+                                     ffn_gate_up_nz_m16_tail(post_norm, gate_up_weight, ff_middle)
+                             with pl.scope():
+-                                linear_partial_m128_ffn_wide(ff_middle, down_weight, mlp_part)
++                                linear_partial_m128_ffn_wide(ff_middle, down_weight, mlp_part, 0)
+                                 if rows % 128 == 96:
+                                     mlp_down_decode_band(ff_middle, down_weight, mlp_part, 96, rows // 128 * 128)
+                                 elif rows % 128 == 112:
+@@ -7147,7 +7168,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                             ffn_paired_prefill_with_tail(post_norm, gate_up_weight, down_weight, ff_middle, mlp_part)
+                         elif use_small_mixed_bands == 1:
+                             with pl.scope():
+-                                ffn_gate_up_nz_prefill(post_norm, gate_up_weight, ff_middle, 24)
++                                ffn_gate_up_nz_prefill(post_norm, gate_up_weight, ff_middle, 24, 0)
+                                 if rows % 128 == 96:
+                                     ffn_gate_up_nz_m128(post_norm, gate_up_weight, ff_middle, 32, 64, 96, tail_only=True)
+                                 elif rows % 128 == 112:
+@@ -7155,7 +7176,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                                 elif rows % 128 != 0:
+                                     ffn_gate_up_nz_m16_tail(post_norm, gate_up_weight, ff_middle)
+                             with pl.scope():
+-                                linear_partial_m128_ffn_wide(ff_middle, down_weight, mlp_part)
++                                linear_partial_m128_ffn_wide(ff_middle, down_weight, mlp_part, 0)
+                                 if rows % 128 == 96:
+                                     mlp_down_decode_band(ff_middle, down_weight, mlp_part, 96, rows // 128 * 128)
+                                 elif rows % 128 == 112:
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 1ace26e..272e83d 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -848,7 +848,8 @@ class TensorParallelRunner:
+                 # Paired projections reuse weights without selecting the native
+                 # mixed attention or TP path on the full prefill shape.
+                 qkv_mode = 13
+-            if qkv_mode == 9 and 256 < rows < 1024 and rows % 256 == 16:
++            if (qkv_mode == 9 and 256 < rows < 1024
++                    and (rows % 256 == 16 or getattr(self, "_orthrus_pair_mixed_ffn_wide", False))):
+                 qkv_mode = 14
+             fuse_target_top1 = 0
+             if inline_restore and getattr(self, "_orthrus_fuse_target_top1", True):
