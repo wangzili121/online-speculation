@@ -5,7 +5,7 @@ from collections import defaultdict
 import csv
 import json
 from pathlib import Path
-from statistics import median
+from statistics import fmean, median
 
 from benchmark import metrics
 from prepare_data import DEEPSPEC_COUNTS, DEEPSPEC_HASHES, DEEPSPEC_REV, DEEPSPEC_SEED
@@ -69,9 +69,13 @@ def load_run(root):
         arms = {}
         for arm in ARMS:
             phase = repeat["phases"][f"{arm}_stream"]
-            if [[req["id"] for req in wave["requests"]] for wave in phase["batches"]] != [
-                    [row["id"] for row in wave] for wave in workload["stream"]]:
-                raise ValueError(f"Unpaired request waves for {arm}")
+            actual = [[req["id"] for req in wave["requests"]] for wave in phase["batches"]]
+            if config.get("serving_stream"):
+                expected = [[row["id"] for row in flattened[name]] for name in datasets]
+            else:
+                expected = [[row["id"] for row in wave] for wave in workload["stream"]]
+            if actual != expected:
+                raise ValueError(f"Unpaired request groups for {arm}")
             by_domain = defaultdict(list)
             for wave in phase["batches"]:
                 by_domain[wave["domain"]].append(wave)
@@ -105,7 +109,11 @@ def dataset_rows(report, measured, name, repeat):
         vs_ar = None if mismatches[arm] else 100 * (speed / totals["ar"]["output_tok_s"] - 1)
         vs_mtp = None if mismatches[arm] or mismatches["mtp"] else 100 * (speed / totals["mtp"]["output_tok_s"] - 1)
         conc = report["config"]["concurrency"]
+        ttft = [req["ttft_ms"] for req in requests[arm] if req["ttft_ms"] is not None]
+        tpot = [req["tpot_ms"] for req in requests[arm] if req["tpot_ms"] is not None]
         rows.append(dict(
+            ttft_mean_ms=fmean(ttft) if ttft else None, ttft_p50_ms=median(ttft) if ttft else None,
+            tpot_mean_ms=fmean(tpot) if tpot else None, tpot_p50_ms=median(tpot) if tpot else None,
             concurrency=conc, repeat=repeat, dataset=name, arm=label,
             serving_sha=pins["qwen"] if arm == "fixed" else native_pin,
             requests=m["requests"], output_tokens=m["output_tokens"], wall_seconds=m["seconds"],
@@ -146,7 +154,10 @@ def render(report, measured):
         f"· TP{report['tp']} · cards {report['physical_devices']}.",
         f"Context {config['context']} · input cap {input_cap} · output cap {config['max_tokens']} "
         f"· {len(measured)} repeat(s) · greedy.",
-        "End-to-end tok/s divides total emitted tokens by total request-wave wall time, including prefill.",
+        ("Streaming SSE over local HTTP, with a new request sent when a slot frees. "
+         "Throughput includes prefill. TTFT and TPOT are measured by the client."
+         if config.get("serving_stream") else
+         "End-to-end tok/s divides total emitted tokens by total request-wave wall time, including prefill."),
         "Decode-active measurements include mixed steps when prefill and decode share a batch.",
         "Accepted candidates per round and committed tokens per round use request decode rounds.",
         "MTP3 target execution includes fused drafting. Detailed timing and batch counters are in results.csv.",
@@ -155,6 +166,10 @@ def render(report, measured):
         "Draft accepted/request round | TTFT p95 ms | TPOT p95 ms | Cap hits | AR mismatches |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+    if config.get("serving_stream"):
+        schedule = ", ".join(f"{label} {'async' if report['arm_settings'][arm]['async_scheduling'] else 'sync'}"
+                             for arm, label in ARMS.items())
+        lines.insert(5, f"Engine scheduling · {schedule}.")
     if scheduler := report.get("scheduler"):
         chunk = scheduler["long_prefill_token_threshold"]
         prefill = f"at most {chunk} tokens per request per step" if chunk else "batch-budget driven"
@@ -195,7 +210,7 @@ def summarize(root, concurrency_levels=()):
         if concurrency_levels and report["config"]["concurrency"] != concurrency_levels[index]:
             raise ValueError("Report concurrency differs from its matrix directory")
         for key in ("model_hashes", "head_hashes", "tp", "source_pins", "packages", "host", "physical_devices",
-                    "image_id", "scheduler", "sampling", "gdn_prefill_patch"):
+                    "image_id", "scheduler", "sampling", "gdn_prefill_patch", "arm_settings"):
             expected = reference.get(key)
             actual = report.get(key)
             if key == "scheduler" and expected and actual:
@@ -203,7 +218,7 @@ def summarize(root, concurrency_levels=()):
                 actual = {k: v for k, v in actual.items() if k != "max_num_seqs"}
             if actual != expected:
                 raise ValueError(f"Matrix has different {key}")
-        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats", "official_limit", "deepspec_datasets"):
+        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats", "official_limit", "deepspec_datasets", "serving_stream"):
             if reference["config"].get(key) != report["config"].get(key):
                 raise ValueError(f"Matrix has different {key}")
         if workload != prompts:

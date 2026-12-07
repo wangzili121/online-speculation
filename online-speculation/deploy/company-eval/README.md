@@ -53,7 +53,7 @@ SKIP_EVAL_BUILD=1 bash run.sh dspark-matrix
 
 时间有限时用 `bash run.sh dspark-compact`。它从 DeepSpec 的 GSM8K、HumanEval 和 MT-Bench 各固定抽 64 道题，只跑并发 1 和 2，每档重放两遍。生成设置与上面的固定 head 对照相同。原始报告在 `c1/`、`c2/`，总表在 `RUN_DIR/results.csv` 和 `RUN_DIR/summary.md`。
 
-`bash run.sh dspark-serving` 用同一题单、同一对卡重跑并发 1 和 2，每档一轮。AR 和 MTP3 使用原生 TP2 `3e5d21c`，构建时应用 GDN 短块修复。固定 head Orthrus K8 使用已发布的 `f28b1de`，该版本内置同一短块修复。三组用相同的 1024-token 调度步预算，根据剩余预算切分 prefill，保留 2048 总上下文和 256 输出上限。同步执行，关闭 prefix cache。
+`bash run.sh dspark-serving` 用同一题单、同一对卡重跑并发 1 和 2，每档一轮。AR 和 MTP3 使用原生 TP2 `3e5d21c`，构建时应用 GDN 短块修复。固定 head Orthrus K8 使用已发布的 `f28b1de`，该版本内置同一短块修复。三组用相同的 1024-token 调度步预算，根据剩余预算切分 prefill，保留 2048 总上下文和 256 输出上限。原生 AR 和 MTP3 开启异步调度，Orthrus 使用当前发布版的同步调度。三组关闭 prefix cache。客户端通过本机 HTTP 收取流式 token，在请求结束时补位。TTFT 和 TPOT 以客户端收到的数据为准。每个数据集独立计时。
 
 ```bash
 NPU_DEVICES=4,5 SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1 \

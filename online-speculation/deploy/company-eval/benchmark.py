@@ -2,11 +2,13 @@
 import argparse
 import asyncio
 from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 import hashlib
 import importlib.metadata
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -34,6 +36,8 @@ def arguments():
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--native-baselines", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--mtp", action="store_true", help="Include native greedy MTP3")
+    parser.add_argument("--serving-stream", action="store_true",
+                        help="Measure loopback SSE with continuous refill and asynchronous native scheduling")
     parser.add_argument("--baseline-report", type=Path, help="Reuse compatible native AR/MTP results")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
@@ -94,6 +98,10 @@ def arguments():
         or not args.mtp or (args.width, args.candidates) != (8, 7) or args.baseline_report
     ):
         parser.error("DeepSpec requires freshly paired greedy AR, MTP3 and fixed K8/7; numeric samples use complete waves")
+    if args.serving_stream and (
+        args.domain != "dspark" or not os.environ.get("ORTHRUS_EVAL_NATIVE_PIN")
+    ):
+        parser.error("--serving-stream requires the paired native DeepSpec image")
     if args.domain != "dspark" and (args.repeats != 1 or args.concurrency == 4):
         parser.error("Repeated or four-request comparisons require the DeepSpec workload")
     if not 1 <= args.candidates < args.width <= 32 or args.stride < args.concurrency or args.publish_every < 1:
@@ -265,8 +273,92 @@ def metrics(batches):
                 candidate_acceptance=accepted / proposed if proposed else None, counters=dict(stats))
 
 
-async def run(engine, arm, args, report, workload, save):
+@asynccontextmanager
+async def benchmark_client(app, concurrency, streaming):
     import httpx
+    if not streaming:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
+            yield client
+        return
+
+    import uvicorn
+    # ASGITransport buffers the response body. Use HTTP to observe SSE as it arrives.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", access_log=False,
+                                               log_level="warning", timeout_graceful_shutdown=5))
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            deadline = time.monotonic() + 15
+            while not server.started:
+                if task.done():
+                    await task
+                    raise RuntimeError("Benchmark HTTP server exited during startup")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Benchmark HTTP server did not start")
+                await asyncio.sleep(.01)
+            limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", limits=limits,
+                                         timeout=120, trust_env=False) as client:
+                yield client
+        finally:
+            server.should_exit = True
+            await task
+
+
+async def stream_request(client, row, payload):
+    tokens = []
+    first = finished = reason = None
+    started = time.monotonic()
+    async with client.stream("POST", "/v1/completions", json={**payload, "stream": True}) as response:
+        if response.is_error:
+            await response.aread()
+            raise RuntimeError(f"{row['id']}: HTTP {response.status_code}: {response.text[:600]}")
+        async for line in response.aiter_lines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            received = time.monotonic()
+            if data == "[DONE]":
+                finished = received
+                break
+            event = json.loads(data)
+            if "error" in event:
+                raise RuntimeError(f"{row['id']}: {event['error']}")
+            for choice in event.get("choices", ()):
+                if chunk := choice.get("token_ids"):
+                    if first is None:
+                        first = received
+                    tokens.extend(chunk)
+                reason = choice.get("finish_reason") or reason
+    if first is None or finished is None or reason is None:
+        raise RuntimeError(f"{row['id']}: incomplete completion stream")
+    return dict(id=row["id"], tokens=tokens, finish_reason=reason,
+                ttft_ms=(first - started) * 1e3,
+                tpot_ms=(finished - first) * 1e3 / (len(tokens) - 1) if len(tokens) > 1 else None)
+
+
+async def refill(items, concurrency, request):
+    pending = iter(enumerate(items))
+    results = [None] * len(items)
+
+    async def worker():
+        for index, row in pending:
+            results[index] = await request(row)
+
+    tasks = [asyncio.create_task(worker()) for _ in range(min(concurrency, len(items)))]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    return results
+
+
+async def run(engine, arm, args, report, workload, save):
     from serving.api import app
 
     runner = engine.runner
@@ -289,27 +381,37 @@ async def run(engine, arm, args, report, workload, save):
                 raise RuntimeError("Scheduler failed to retire completed requests")
             await asyncio.sleep(.002)
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
+    async with benchmark_client(app, args.concurrency, args.serving_stream) as client:
+        def request_body(row, token_limit):
+            return dict(model=engine.config.served_model_name, prompt=row["tokens"],
+                        max_tokens=token_limit, temperature=args.temperature, top_k=args.top_k,
+                        seed=int.from_bytes(hashlib.sha256(f"{args.seed}:{row['id']}".encode()).digest()[:7],
+                                            "big"))
+
         async def batch(items, token_limit):
             await idle()
             before = runner.spec_stats.copy()
             started = time.monotonic()
-            responses = await asyncio.gather(*(client.post("/v1/completions", json=dict(
-                model=engine.config.served_model_name, prompt=row["tokens"],
-                max_tokens=token_limit, temperature=args.temperature, top_k=args.top_k,
-                seed=int.from_bytes(hashlib.sha256(f"{args.seed}:{row['id']}".encode()).digest()[:7],
-                                    "big"))) for row in items))
-            await idle()
-            elapsed = time.monotonic() - started
-            results = []
-            for response, row in zip(responses, items, strict=True):
-                if response.is_error:
-                    raise RuntimeError(f"{row['id']}: HTTP {response.status_code}: {response.text[:600]}")
-                answer = response.raise_for_status().json()
-                choice = answer["choices"][0]
-                results.append(dict(id=row["id"], tokens=choice["token_ids"],
-                                    finish_reason=choice["finish_reason"],
-                                    ttft_ms=answer["metrics"]["ttft_ms"], tpot_ms=answer["metrics"]["tpot_ms"]))
+            if args.serving_stream:
+                async def request(row):
+                    return await stream_request(client, row, request_body(row, token_limit))
+                results = await refill(items, args.concurrency, request)
+                elapsed = time.monotonic() - started
+                await idle()
+            else:
+                responses = await asyncio.gather(*(client.post("/v1/completions", json=request_body(row, token_limit))
+                                                   for row in items))
+                await idle()
+                elapsed = time.monotonic() - started
+                results = []
+                for response, row in zip(responses, items, strict=True):
+                    if response.is_error:
+                        raise RuntimeError(f"{row['id']}: HTTP {response.status_code}: {response.text[:600]}")
+                    answer = response.raise_for_status().json()
+                    choice = answer["choices"][0]
+                    results.append(dict(id=row["id"], tokens=choice["token_ids"],
+                                        finish_reason=choice["finish_reason"], ttft_ms=answer["metrics"]["ttft_ms"],
+                                        tpot_ms=answer["metrics"]["tpot_ms"]))
             return dict(domain=items[0]["domain"], requests=results, elapsed_s=elapsed,
                         delta={key: value - before[key] for key, value in runner.spec_stats.items()})
 
@@ -320,8 +422,17 @@ async def run(engine, arm, args, report, workload, save):
             batches = []
             groups = defaultdict(list)
             start_version = learner.published_version if learner else 0
-            print(f"{name} round {repeat} starting ({len(workload[split])} batches)", flush=True)
-            for index, items in enumerate(workload[split], 1):
+            waves = workload[split]
+            if args.serving_stream:
+                cohorts = defaultdict(list)
+                for wave in waves:
+                    cohorts[wave[0]["domain"]].extend(wave)
+                waves = list(cohorts.values())
+            unit = "datasets" if args.serving_stream else "batches"
+            print(f"{name} round {repeat} starting ({len(waves)} {unit})", flush=True)
+            for index, items in enumerate(waves, 1):
+                if args.serving_stream:
+                    print(f"{name} {items[0]['domain']} ({len(items)} requests)", flush=True)
                 group = await batch(items, args.max_tokens)
                 batches.append(group)
                 groups[group["domain"]].append(group)
@@ -504,9 +615,10 @@ def run_native(args):
     # asyncio.wait_for raises a distinct exception for the same polling timeout.
     if asyncio.TimeoutError is not TimeoutError:
         api.TimeoutError = asyncio.TimeoutError
-    arms = {"ar": ServingConfig(**common_config(args), speculative_tokens=0)}
+    common = {**common_config(args), "async_scheduling": args.serving_stream}
+    arms = {"ar": ServingConfig(**common, speculative_tokens=0)}
     if args.mtp:
-        arms["mtp"] = ServingConfig(**common_config(args), speculative_tokens=3)
+        arms["mtp"] = ServingConfig(**common, speculative_tokens=3)
     if args.preflight:
         print(f"Native AR/MTP preflight passed at {native_pin}", flush=True)
         return
@@ -584,6 +696,10 @@ def main():
                                         candidates=config.speculative_tokens)
                               for name, config in arms}
     report["arm_settings"]["fixed"]["verify_rows"] = 8 if wide else 4
+    if args.serving_stream:
+        report["scheduler"].pop("async_scheduling")
+        for name, settings in report["arm_settings"].items():
+            settings["async_scheduling"] = name in ("ar", "mtp")
     report["shutdown"] = {}
     if args.baseline_report:
         native = [name for name, _ in arms if name != "fixed"]

@@ -46,7 +46,7 @@ image="${EVAL_IMAGE:-$default_image}"
 case "${1:-}" in
   dspark|dspark-matrix|replay-native) image="${default_image%-fixed}-dspark-official";;
   dspark-compact) image="${default_image%-fixed}-dspark-compact";;
-  dspark-serving) image="${EVAL_IMAGE:-${default_image%-fixed}-dspark-serving}";;
+  dspark-serving) image="${EVAL_IMAGE:-${default_image%-fixed}-dspark-serving-stream}";;
 esac
 
 usage() {
@@ -55,7 +55,7 @@ Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|replay-native|
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
-dspark-serving  Run the same subset once per concurrency with budget-driven prefill
+dspark-serving  Run the same subset once per concurrency with budget-driven prefill and streaming refill
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -441,7 +441,7 @@ dspark() {
     fi
     if [[ "$mode" == dspark-serving ]]; then
       repeats=1
-      scheduler=(--prefill-chunk 0 --batch-token-budget 1024)
+      scheduler=(--prefill-chunk 0 --batch-token-budget 1024 --serving-stream)
     fi
     for concurrency in "${levels[@]}"; do
       RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream official --official-limit "$limit" --context 2048 \
