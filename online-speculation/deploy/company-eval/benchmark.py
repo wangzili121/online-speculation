@@ -50,6 +50,10 @@ def arguments():
     parser.add_argument("--max-input-tokens", type=int,
                         help="Keep the same eligible prompt pool when comparing output budgets")
     parser.add_argument("--max-tokens", type=int, default=192)
+    parser.add_argument("--prefill-chunk", type=int,
+                        help="Per-request prefill cap per step (0 uses the remaining batch budget)")
+    parser.add_argument("--batch-token-budget", type=int, default=256,
+                        help="Total tokens per scheduler step across all active requests")
     parser.add_argument("--width", type=int, default=8)
     parser.add_argument("--candidates", type=int, default=7)
     parser.add_argument("--concurrency", type=int, choices=(1, 2, 4), default=1)
@@ -79,6 +83,10 @@ def arguments():
         parser.error("Require a nonempty stream, a nonnegative holdout and 1 <= max-tokens < context")
     if args.max_input_tokens is not None and not 1 <= args.max_input_tokens <= args.context - args.max_tokens:
         parser.error("--max-input-tokens must fit in context after reserving max-tokens")
+    if args.prefill_chunk is not None and not 0 <= args.prefill_chunk <= args.context:
+        parser.error("--prefill-chunk must be between 0 and the context limit")
+    if args.batch_token_budget < args.concurrency * (args.candidates + 1):
+        parser.error("--batch-token-budget must fit one verification block per request")
     if args.layers and not args.holdout:
         parser.error("Online updates require a holdout")
     if args.domain == "dspark" and (
@@ -443,11 +451,11 @@ def add_comparisons(report):
 
 
 def common_config(args):
-    # Four simultaneous chunks share the 256-token budget. A fixed chunk
-    # boundary prevents prefill shape from changing as other requests finish.
-    prefill_chunk = 64 if args.domain == "dspark" else 128
+    prefill_chunk = args.prefill_chunk
+    if prefill_chunk is None:
+        prefill_chunk = 64 if args.domain == "dspark" else 128
     return dict(model_root=args.model, devices=(0, 1), max_model_len=args.context,
-                max_num_batched_tokens=256, max_num_seqs=args.concurrency, prefix_cache=False,
+                max_num_batched_tokens=args.batch_token_budget, max_num_seqs=args.concurrency, prefix_cache=False,
                 long_prefill_token_threshold=prefill_chunk, async_scheduling=False)
 
 

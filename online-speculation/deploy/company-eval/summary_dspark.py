@@ -155,6 +155,10 @@ def render(report, measured):
         "Draft accepted/request round | TTFT p95 ms | TPOT p95 ms | Cap hits | AR mismatches |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+    if scheduler := report.get("scheduler"):
+        chunk = scheduler["long_prefill_token_threshold"]
+        prefill = f"at most {chunk} tokens per request per step" if chunk else "batch-budget driven"
+        lines.insert(5, f"Prefill {prefill} · step budget {scheduler['max_num_batched_tokens']} tokens.")
     if config["stream"] == "official":
         coverage = report["sampling"]["coverage"]
         selected = sum(row["selected"] for row in coverage.values())

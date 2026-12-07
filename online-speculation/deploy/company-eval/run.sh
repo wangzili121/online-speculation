@@ -13,7 +13,10 @@ export MODEL_ROOT="${MODEL_ROOT:-$storage/Qwen3.8-27B}"
 export HEAD_PT="${HEAD_PT:-$storage/best_tpf_draft}"
 model_revision=1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
 profile="${ORTHRUS_EVAL_PROFILE:-baseline}"
-case "${1:-}" in inference|dspark|dspark-matrix|dspark-compact|replay-native) profile=fixed;; esac
+case "${1:-}" in
+  inference|dspark|dspark-matrix|dspark-compact|replay-native) profile=fixed;;
+  dspark-serving) profile=serving;;
+esac
 native_pin=
 gdn_prefill_patch=
 case "$profile" in
@@ -27,27 +30,32 @@ case "$profile" in
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
-  fixed)
+  fixed|serving)
     qwen_pin=e1a0f70776b90a8db2eb79a00a214b4ecfa92834
     native_pin=3e5d21ce475a24d41d6ba933e0376cc6f5cee38a
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
     gdn_prefill_patch="$(git hash-object "$here/gdn-prefill-tail.patch")"
+    if [[ "$profile" == serving ]]; then
+      qwen_pin=f28b1de3a9f159dfc91a389e90aa1f3fc9078a32
+    fi
     default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-gdn-tail-fixed"
     verifier_rows=8;;
-  *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward or fixed' >&2; exit 2;;
+  *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward, fixed or serving' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
 case "${1:-}" in
   dspark|dspark-matrix|replay-native) image="${default_image%-fixed}-dspark-official";;
   dspark-compact) image="${default_image%-fixed}-dspark-compact";;
+  dspark-serving) image="${EVAL_IMAGE:-${default_image%-fixed}-dspark-serving}";;
 esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|dspark-compact|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
+dspark-serving  Run the same subset once per concurrency with budget-driven prefill
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -119,7 +127,10 @@ sources() {
     if [[ -n "$native_pin" ]]; then
       git -C "$qwen_checkout" archive "$native_pin" "$qwen" | tar xf - -C "$ctx"
       mv "$ctx/$qwen" "$ctx/native/qwen"
-      git -C "$ctx/qwen" apply --no-index "$here/gdn-prefill-tail.patch"
+      # The serving release already contains the same short-tail recurrence.
+      if [[ "$profile" != serving ]]; then
+        git -C "$ctx/qwen" apply --no-index "$here/gdn-prefill-tail.patch"
+      fi
       git -C "$ctx/native/qwen" apply --no-index "$here/gdn-prefill-tail.patch"
     fi
     git -C "$learner_checkout" archive "$learner_pin:online-speculation" src | tar xf - -C "$ctx/learner"
@@ -421,16 +432,21 @@ dspark() {
   prepare
   ensure_head
   if [[ "$mode" != dspark ]]; then
-    local concurrency limit=128
-    local -a levels=(1 2 4) datasets=()
-    if [[ "$mode" == dspark-compact ]]; then
+    local concurrency limit=128 repeats=2
+    local -a levels=(1 2 4) datasets=() scheduler=()
+    if [[ "$mode" == dspark-compact || "$mode" == dspark-serving ]]; then
       levels=(1 2)
       limit=64
       datasets=(--deepspec-datasets gsm8k humaneval mt-bench)
     fi
+    if [[ "$mode" == dspark-serving ]]; then
+      repeats=1
+      scheduler=(--prefill-chunk 0 --batch-token-budget 1024)
+    fi
     for concurrency in "${levels[@]}"; do
       RUN_DIR="$RUN_DIR/c$concurrency" dspark_run --stream official --official-limit "$limit" --context 2048 \
-        --max-tokens 256 --repeats 2 ${datasets[@]+"${datasets[@]}"} "$@" --concurrency "$concurrency"
+        --max-tokens 256 --repeats "$repeats" ${datasets[@]+"${datasets[@]}"} \
+        ${scheduler[@]+"${scheduler[@]}"} "$@" --concurrency "$concurrency"
     done
     python3 "$here/summary_dspark.py" "$RUN_DIR" --matrix "${levels[@]}"
   else
@@ -511,7 +527,7 @@ PY
 }
 
 case "${1:-}" in
-  dspark|dspark-matrix|dspark-compact) mode="$1"; shift; dspark "$mode" "$@";;
+  dspark|dspark-matrix|dspark-compact|dspark-serving) mode="$1"; shift; dspark "$mode" "$@";;
   replay-native) shift; run --replay-native "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
