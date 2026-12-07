@@ -39,7 +39,7 @@ case "$profile" in
     if [[ "$profile" == serving ]]; then
       qwen_pin=f28b1de3a9f159dfc91a389e90aa1f3fc9078a32
     elif [[ "$profile" == k32 ]]; then
-      qwen_pin=cfb42e1f2d429a0b22bed427515b7b2f4d817abd
+      qwen_pin=45c05b48bd76feb1bde70a8b0b90a0cc045700d8
       learner_pin=
     fi
     default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-gdn-tail-fixed"

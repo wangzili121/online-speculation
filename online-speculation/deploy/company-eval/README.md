@@ -152,6 +152,8 @@ bash ./run.sh model
 
 固定 head 的评测镜像只加入两个锁定版本的 Qwen serving 源码和评测脚本。宿主机用 GitHub HTTPS 拉取缺失的版本，将源码直接写入 Docker 构建目录。四份 Goal Plus 训练分片由镜像内的转换脚本合成 TP2。运行时镜像与基模齐备时，设置 `SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1` 即可复用。短测通过后加 `SKIP_EVAL_BUILD=1` 复用同一评测镜像。
 
+Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归一化，并融合八行验证的 FFN 尾部归一化和 GDN 门控。原生 AR、MTP3 使用 `3e5d21c`，两份源码使用同一 PyPTO 版本。
+
 默认每个 K32 块最多提出 31 个候选。若需要测候选上限，可设 `K32_CANDIDATES=7` 或 `15`。验证每次最多处理八行，越过前一个验证块后才会提交下一次验证。`results.csv` 记录平均接受数、起草和验证耗时，以及每个起草轮次的验证调用数。
 
 ## 数据和对照组
