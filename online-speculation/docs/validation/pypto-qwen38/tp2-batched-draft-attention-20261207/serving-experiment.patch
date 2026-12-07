@@ -1,0 +1,525 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+index a23196a..c0d8c68 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -1,7 +1,7 @@
+ """Orthrus K32 program for the Qwen3.8 TP2 worker."""
+
+ from .attention_shape import AttentionShape
+-from .paged_attention import CONTEXTS, make_paged_attention
++from .paged_attention import CONTEXTS, make_batched_draft_attention, make_paged_attention
+
+
+ # One device dispatch by default, with an option to split at full-attention boundaries.
+@@ -13,7 +13,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                        gdn_valid_rows=False, physical_block_rows=32, context=512,
+                        row_parallel_tp=True, capture_layer=None, skip_padding_reduce=False,
+                        fuse_paired_attention=False, stream_ffn_weights=False, fuse_draft_top1=False,
+-                       fuse_wide_draft_top1=False):
++                       fuse_wide_draft_top1=False, batched_attention=False):
+     if context not in CONTEXTS:
+         raise ValueError(f"draft context must be one of {CONTEXTS}")
+     from .row_layout import row_geometry, make_pack, make_expand, make_capture
+@@ -33,6 +33,8 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                     and (batch_size < 4 or compact_four))
+     if fuse_paired_attention and physical_block_rows != 8:
+         raise ValueError("Fused attention preparation requires two packed eight-row blocks")
++    if batched_attention and (context != 1024 or batch_size not in (16, 32) or not fuse_paired_attention):
++        raise ValueError("Batched draft attention requires 16 or 32 packed K8 requests at 1K context")
+     use_grouped_tp = (row_parallel_tp and batch_size in (8, 16) and physical_block_rows == 8
+                       and context == 1024 and group_layers == 64)
+     signal_columns = 512 if use_grouped_tp else (16 * rows_per_dispatch if use_row_sync else 1)
+@@ -356,6 +358,59 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                 row_projection(gated, ow, partial)
+         return partial
+
++    @pl.jit.inline(auto_scope=False)
++    def attend_individual(q: pl.Tensor, k: pl.Tensor, v: pl.Tensor, padded_value: pl.Tensor, gate: pl.Tensor,
++                          key_pool: pl.Tensor, value_pool: pl.Tensor, table: pl.Tensor, bias: pl.Tensor,
++                          plan: pl.Tensor, attended: pl.Tensor, layer: pl.Scalar[pl.INT32],
++                          past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], past_second: pl.Scalar[pl.INT32],
++                          width_second: pl.Scalar[pl.INT32], past_third: pl.Scalar[pl.INT32],
++                          past_fourth: pl.Scalar[pl.INT32], width_third: pl.Scalar[pl.INT32],
++                          width_fourth: pl.Scalar[pl.INT32]):
++        for seq in pl.range(batch_size):
++            first = seq * physical_block_rows
++            local_past = past + seq * (past_second - past)
++            local_width = width + seq * (width_second - width)
++            if batch_size > 4:
++                local_past = pl.cast(pl.read(plan, [seq, 1]), pl.INDEX)
++                local_width = pl.cast(pl.read(plan, [seq, 2]), pl.INDEX)
++            elif batch_size == 4:
++                if seq >= 2:
++                    local_past = past_third + (seq - 2) * (past_fourth - past_third)
++                    local_width = width_third + (seq - 2) * (width_fourth - width_third)
++            # 页表必须覆盖全部历史；1K 的第 5 至 8 页同样要传入 Attention。
++            table_row = pl.slice(table, [1, history_pages], [seq, 0])
++            local_table: pl.Tensor[[history_pages], pl.INT32] = pl.reshape(table_row, [history_pages])
++            local_bias = pl.slice(bias, [1, context], [seq, 0])
++            if fuse_paired_attention:
++                padded_first = seq * 16
++                local_q = pl.slice(q, [attention_rows, 3072], [padded_first, 0])
++                local_k = pl.slice(k, [attention_rows, 512], [padded_first, 0])
++                local_v = pl.slice(padded_value, [attention_rows, 512], [padded_first, 0])
++                local_gate = pl.slice(gate, [attention_rows, 3072], [padded_first, 0])
++            elif physical_block_rows == 8:
++                local_q = attention_queries(q, first)
++                local_k = attention_keys(k, first)
++                local_v = attention_keys(v, first)
++                local_gate = attention_queries(gate, first)
++            else:
++                local_q = pl.slice(q, [attention_rows, 3072], [first, 0])
++                local_k = pl.slice(k, [attention_rows, 512], [first, 0])
++                local_v = pl.slice(v, [attention_rows, 512], [first, 0])
++                local_gate = pl.slice(gate, [attention_rows, 3072], [first, 0])
++            local_output = pl.create_tensor([attention_rows, 3072], dtype=pl.BF16)
++            attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
++                      local_table, local_bias, local_output, local_past, local_width, layer)
++            with pl.spmd(physical_block_rows // copy_rows * 24, name_hint="orthrus_store_attention_block"):
++                tile = pl.tile.get_block_idx()
++                row = tile // 24 * copy_rows
++                col = tile % 24 * 128
++                attended[first + row:first + row + copy_rows, col:col + 128] = pl.slice(
++                    local_output, [copy_rows, 128], [row, col])
++        return attended
++
++    attend_requests = (make_batched_draft_attention(shape, physical_pages=pool_pages, pool_layers=17)
++                       if batched_attention else attend_individual)
++
+     @pl.jit.inline(auto_scope=False)
+     def full(x: pl.Tensor, qw: pl.Tensor, kw: pl.Tensor, vw: pl.Tensor, qgamma: pl.Tensor,
+              kgamma: pl.Tensor, ow: pl.Tensor, cos: pl.Tensor, sin: pl.Tensor,
+@@ -380,46 +435,8 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                 prepare_paired_heads(qp, kp, v, cos, sin, qgamma, kgamma, q, k, value_scratch, gate)
+             else:
+                 prepare_heads(qp, kp, qgamma, kgamma, cos, sin, q, k, gate, 0)
+-            for seq in pl.range(batch_size):
+-                first = seq * physical_block_rows
+-                local_past = past + seq * (past_second - past)
+-                local_width = width + seq * (width_second - width)
+-                if batch_size > 4:
+-                    local_past = pl.cast(pl.read(plan, [seq, 1]), pl.INDEX)
+-                    local_width = pl.cast(pl.read(plan, [seq, 2]), pl.INDEX)
+-                elif batch_size == 4:
+-                    if seq >= 2:
+-                        local_past = past_third + (seq - 2) * (past_fourth - past_third)
+-                        local_width = width_third + (seq - 2) * (width_fourth - width_third)
+-                # 页表必须覆盖全部历史；1K 的第 5 至 8 页同样要传入 Attention。
+-                table_row = pl.slice(table, [1, history_pages], [seq, 0])
+-                local_table: pl.Tensor[[history_pages], pl.INT32] = pl.reshape(table_row, [history_pages])
+-                local_bias = pl.slice(bias, [1, context], [seq, 0])
+-                if fuse_paired_attention:
+-                    padded_first = seq * 16
+-                    local_q = pl.slice(q, [attention_rows, 3072], [padded_first, 0])
+-                    local_k = pl.slice(k, [attention_rows, 512], [padded_first, 0])
+-                    local_v = pl.slice(value_scratch, [attention_rows, 512], [padded_first, 0])
+-                    local_gate = pl.slice(gate, [attention_rows, 3072], [padded_first, 0])
+-                elif physical_block_rows == 8:
+-                    local_q = attention_queries(q, first)
+-                    local_k = attention_keys(k, first)
+-                    local_v = attention_keys(v, first)
+-                    local_gate = attention_queries(gate, first)
+-                else:
+-                    local_q = pl.slice(q, [attention_rows, 3072], [first, 0])
+-                    local_k = pl.slice(k, [attention_rows, 512], [first, 0])
+-                    local_v = pl.slice(v, [attention_rows, 512], [first, 0])
+-                    local_gate = pl.slice(gate, [attention_rows, 3072], [first, 0])
+-                local_output = pl.create_tensor([attention_rows, 3072], dtype=pl.BF16)
+-                attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
+-                          local_table, local_bias, local_output, local_past, local_width, layer)
+-                with pl.spmd(physical_block_rows // copy_rows * 24, name_hint="orthrus_store_attention_block"):
+-                    tile = pl.tile.get_block_idx()
+-                    row = tile // 24 * copy_rows
+-                    col = tile % 24 * 128
+-                    attended[first + row:first + row + copy_rows, col:col + 128] = pl.slice(
+-                        local_output, [copy_rows, 128], [row, col])
++            attend_requests(q, k, v, value_scratch, gate, key_pool, value_pool, table, bias, plan, attended, layer,
++                            past, width, past_second, width_second, past_third, past_fourth, width_third, width_fourth)
+             if rows_per_dispatch == 16:
+                 if fuse_conv_qk >= 2:
+                     orthrus_m16_row_projection(attended, ow, partial, 6)
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+index 9c0351e..fab381e 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+@@ -12,7 +12,8 @@ def capacity_for(total):
+     return next(size for size in (128, 256, *CONTEXTS) if total <= size)
+
+
+-def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_full_history_zero, one_pass=False, partition_tokens=None):
++def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_full_history_zero, one_pass=False, partition_tokens=None,
++                          batched=False):
+     import pypto.language as pl
+
+     K, HQ, HK, D = shape.block_size, shape.q_heads, shape.kv_heads, shape.head_dim
+@@ -28,7 +29,8 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+     @pl.jit.inline
+     def gather(pool: pl.Tensor, block: pl.Tensor, zero: pl.Tensor, table: pl.Tensor,
+                layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
++               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32],
++               block_row: pl.Scalar[pl.INT32], request_index: pl.Scalar[pl.INT32]):
+         local = pl.create_l1([SPAN, D], pl.BF16)
+         if skip_full_history_zero:
+             # A complete history span writes all L1 rows from cache pages below.
+@@ -42,22 +44,23 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+             begin = start + page * PAGE_ROWS
+             if begin < past:
+                 count = pl.min(PAGE_ROWS, past - begin)
+-                physical = pl.read(table, [begin // PAGE])
++                physical = pl.read(table, [request_index, begin // PAGE])
+                 source = ((layer * HK + head) * physical_pages + physical) * PAGE
+                 local = pl.gather_row(local, pool, [page * PAGE_ROWS, 0], [source, 0], [PAGE_ROWS, D],
+                                       valid_shape=[count, D])
+             lo = pl.max(begin, past)
+             hi = pl.min(begin + PAGE_ROWS, past + width)
+             if hi > lo:
+-                local = pl.gather_row(local, block, [lo - start, 0], [lo - past, head * D], [PAGE_ROWS, D],
++                local = pl.gather_row(local, block, [lo - start, 0], [block_row + lo - past, head * D], [PAGE_ROWS, D],
+                                       valid_shape=[hi - lo, D])
+         return local
+
+     @pl.jit.inline
+     def scores(q: pl.Tensor, block: pl.Tensor, pool: pl.Tensor, zero: pl.Tensor,
+                table: pl.Tensor, bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
+-        keys = gather(pool, block, zero, table, layer, head, past, width, start)
++               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32],
++               block_row: pl.Scalar[pl.INT32], request_index: pl.Scalar[pl.INT32]):
++        keys = gather(pool, block, zero, table, layer, head, past, width, start, block_row, request_index)
+         product = pl.matmul(q, keys, b_trans=True, out_dtype=pl.FP32)
+         rounded = pl.cast(product, pl.BF16, mode="rint")
+         scaled = pl.cast(pl.mul(pl.cast(rounded, pl.FP32), D ** -.5), pl.BF16, mode="rint")
+@@ -67,36 +70,85 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+     @pl.jit.inline
+     def pair(q: pl.Tensor, block: pl.Tensor, pool: pl.Tensor, zero: pl.Tensor,
+              table: pl.Tensor, bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-             past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
+-        first = scores(q, block, pool, zero, table, bias, layer, head, past, width, start)
+-        second = scores(q, block, pool, zero, table, bias, layer, head, past, width, start + SPAN)
++             past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32],
++               block_row: pl.Scalar[pl.INT32], request_index: pl.Scalar[pl.INT32]):
++        first = scores(q, block, pool, zero, table, bias, layer, head, past, width, start, block_row, request_index)
++        second = scores(q, block, pool, zero, table, bias, layer, head, past, width, start + SPAN, block_row, request_index)
+         return pl.concat(first, second)
+
+     @pl.jit.inline
+     def quad(q: pl.Tensor, block: pl.Tensor, pool: pl.Tensor, zero: pl.Tensor,
+              table: pl.Tensor, bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-             past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
+-        first = pair(q, block, pool, zero, table, bias, layer, head, past, width, start)
+-        second = pair(q, block, pool, zero, table, bias, layer, head, past, width, start + 2 * SPAN)
++             past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32],
++               block_row: pl.Scalar[pl.INT32], request_index: pl.Scalar[pl.INT32]):
++        first = pair(q, block, pool, zero, table, bias, layer, head, past, width, start, block_row, request_index)
++        second = pair(q, block, pool, zero, table, bias, layer, head, past, width, start + 2 * SPAN, block_row, request_index)
+         return pl.concat(first, second)
+
+     @pl.jit.inline
+     def octet(q: pl.Tensor, block: pl.Tensor, pool: pl.Tensor, zero: pl.Tensor,
+               table: pl.Tensor, bias: pl.Tensor, layer: pl.Scalar[pl.INT32], head: pl.Scalar[pl.INT32],
+-              past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32]):
+-        first = quad(q, block, pool, zero, table, bias, layer, head, past, width, start)
+-        second = quad(q, block, pool, zero, table, bias, layer, head, past, width, start + 4 * SPAN)
++              past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], start: pl.Scalar[pl.INT32],
++               block_row: pl.Scalar[pl.INT32], request_index: pl.Scalar[pl.INT32]):
++        first = quad(q, block, pool, zero, table, bias, layer, head, past, width, start, block_row, request_index)
++        second = quad(q, block, pool, zero, table, bias, layer, head, past, width, start + 4 * SPAN, block_row, request_index)
+         return pl.concat(first, second)
+
+     score_kernel = scores if streaming else {1: scores, 2: pair, 4: quad, 8: octet}[C // SPAN]
+
++    if batched:
++        context = shape.context
++
++        @pl.jit.inline
++        def paged_batch(query: pl.Tensor, key: pl.Tensor, value: pl.Tensor, gate: pl.Tensor,
++                        key_pool: pl.Tensor, value_pool: pl.Tensor, tables: pl.Tensor,
++                        biases: pl.Tensor, request_plan: pl.Tensor,
++                        zero: pl.Tensor, output: pl.Tensor, first: pl.Scalar[pl.INT32],
++                        count: pl.Scalar[pl.INT32],
++                        layer: pl.Scalar[pl.INT32]):
++            key_flat = pl.reshape(key_pool, [ROWS, D])
++            value_flat = pl.reshape(value_pool, [ROWS, D])
++            tasks = count * HQ
++            blocks = pl.min(tasks, pl.system.available_cluster_count())
++            with pl.spmd(blocks, name_hint="orthrus_batched_paged_attention",
++                         optimizations=[pl.cross_core_slot(slot_num=SLOTS)]):
++                for task in pl.range(pl.tile.get_block_idx(), tasks, blocks):
++                    seq = pl.read(request_plan, [first + task // HQ, 3])
++                    head = task % HQ
++                    kv = head // (HQ // HK)
++                    past = pl.read(request_plan, [seq, 1])
++                    width = pl.read(request_plan, [seq, 2])
++                    bias = pl.slice(biases, [1, context], [seq, 0])
++                    q = pl.slice(query, [M, D], [seq * M, head * D])
++                    g = pl.slice(gate, [M, D], [seq * M, head * D])
++                    score = score_kernel(q, key, key_flat, zero, tables, bias, layer, kv, past, width, 0, seq * M, seq)
++                    exponential = pl.exp(pl.row_expand_sub(score, pl.row_max(score)))
++                    probability = pl.cast(
++                        pl.row_expand_div(exponential, pl.row_sum(exponential)), pl.BF16, mode="rint")
++                    total = pl.create_tensor([M, D], dtype=pl.FP32)
++                    for part in pl.range(C // SPAN):
++                        start = part * SPAN
++                        values = gather(value_flat, value, zero, tables, layer, kv, past, width, start, seq * M, seq)
++                        p = pl.slice(probability, [M, SPAN], [0, start])
++                        total = pl.matmul_acc(total, p, values, init_cond=part == 0)
++                    attended = pl.cast(total, pl.BF16, mode="rint")
++                    raw_gate = pl.cast(g, pl.FP32)
++                    sigmoid = pl.cast(pl.recip(pl.add(pl.exp(pl.neg(raw_gate)), 1.)), pl.BF16, mode="rint")
++                    result = pl.cast(pl.mul(pl.cast(attended, pl.FP32), pl.cast(sigmoid, pl.FP32)),
++                                     pl.BF16, mode="rint")
++                    out_row = seq * 8
++                    output[out_row:out_row + 8, head * D:(head + 1) * D] = pl.slice(result, [8, D], [0, 0])
++            return output
++
++        return paged_batch
++
+     @pl.jit.inline
+     def paged(query: pl.Tensor, key: pl.Tensor, value: pl.Tensor, gate: pl.Tensor,
+               key_pool: pl.Tensor, value_pool: pl.Tensor, table: pl.Tensor[[TABLE_COLUMNS], pl.INT32], bias: pl.Tensor,
+               output: pl.Tensor, past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32],
+               layer: pl.Scalar[pl.INT32]):
+         # 固定元素数的 view 使截短页表在编译期失败，而不是运行到第 5 页才越界。
+-        complete_table = pl.reshape(table, [TABLE_COLUMNS])
++        complete_table = pl.reshape(table, [1, TABLE_COLUMNS])
+         key_flat = pl.reshape(key_pool, [ROWS, D])
+         value_flat = pl.reshape(value_pool, [ROWS, D])
+         zero = pl.create_tensor([SPAN, D], dtype=pl.BF16)
+@@ -117,14 +169,14 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+                 weighted = pl.full([M, D], dtype=pl.FP32, value=0.)
+                 for part in pl.range(parts):
+                     start = part * SPAN
+-                    score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
++                    score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start, 0, 0)
+                     updated_maximum = pl.maximum(maximum, pl.reshape(pl.row_max(score), [1, M]))
+                     previous_scale = pl.exp(pl.sub(maximum, updated_maximum))
+                     probability_mass = pl.exp(pl.row_expand_sub(score, pl.reshape(updated_maximum, [M, 1])))
+                     normalizer = pl.add(pl.mul(normalizer, previous_scale), pl.reshape(pl.row_sum(probability_mass), [1, M]))
+                     if one_pass:
+                         p = pl.cast(probability_mass, pl.BF16, mode="rint")
+-                        values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
++                        values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start, 0, 0)
+                         contribution = pl.matmul(p, values, out_dtype=pl.FP32)
+                         weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(previous_scale, [M, 1])), contribution)
+                     maximum = updated_maximum
+@@ -135,19 +187,19 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+                     # against all visible keys before casting the probabilities.
+                     for part in pl.range(parts):
+                         start = part * SPAN
+-                        score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
++                        score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start, 0, 0)
+                         exponential = pl.exp(pl.row_expand_sub(score, pl.reshape(maximum, [M, 1])))
+                         p = pl.cast(pl.row_expand_div(exponential, pl.reshape(normalizer, [M, 1])), pl.BF16, mode="rint")
+-                        values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
++                        values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start, 0, 0)
+                         total = pl.matmul_acc(total, p, values, init_cond=(part == 0))
+             else:
+-                fixed_score = score_kernel(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, 0)
++                fixed_score = score_kernel(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, 0, 0, 0)
+                 fixed_exponential = pl.exp(pl.row_expand_sub(fixed_score, pl.row_max(fixed_score)))
+                 probability = pl.cast(pl.row_expand_div(fixed_exponential, pl.row_sum(fixed_exponential)), pl.BF16, mode="rint")
+                 # 先保持固定区间累加，避免跨 Cube/Vector 的条件输出携带状态。
+                 for part in pl.range(C // SPAN):
+                     start = part * SPAN
+-                    values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
++                    values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start, 0, 0)
+                     p = pl.slice(probability, [M, SPAN], [0, start])
+                     total = pl.matmul_acc(total, p, values, init_cond=(part == 0))
+             attended = pl.cast(total, pl.BF16, mode="rint")
+@@ -169,7 +221,7 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+                     layer: pl.Scalar[pl.INT32]):
+         pages = (past + width + SPAN - 1) // SPAN
+         groups = (past + width + group_tokens - 1) // group_tokens
+-        complete_table = pl.reshape(table, [TABLE_COLUMNS])
++        complete_table = pl.reshape(table, [1, TABLE_COLUMNS])
+         key_flat = pl.reshape(key_pool, [ROWS, D])
+         value_flat = pl.reshape(value_pool, [ROWS, D])
+         zero = pl.create_tensor([SPAN, D], dtype=pl.BF16)
+@@ -194,13 +246,13 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+                 last = pl.min(first + group_tokens // SPAN, pages)
+                 for p in pl.range(first, last):
+                     start = p * SPAN
+-                    score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
++                    score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start, 0, 0)
+                     next_peak = pl.maximum(peak, pl.reshape(pl.row_max(score), [1, M]))
+                     correction = pl.exp(pl.sub(peak, next_peak))
+                     exponent = pl.exp(pl.row_expand_sub(score, pl.reshape(next_peak, [M, 1])))
+                     mass = pl.add(pl.mul(mass, correction), pl.reshape(pl.row_sum(exponent), [1, M]))
+                     pbf = pl.cast(exponent, pl.BF16, mode="rint")
+-                    page_values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
++                    page_values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start, 0, 0)
+                     contribution = pl.matmul(pbf, page_values, out_dtype=pl.FP32)
+                     weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(correction, [M, 1])), contribution)
+                     peak = next_peak
+@@ -251,6 +303,53 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+     return selected, entry
+
+
++def make_batched_draft_attention(shape, *, physical_pages, pool_layers):
++    """Use the existing fixed-capacity attention math for a batch of K8 requests."""
++    import pypto.language as pl
++
++    short, medium, long, extended = tuple(
++        _make_fixed_attention(shape, physical_pages=physical_pages, pool_layers=pool_layers,
++                              capacity=cap, skip_full_history_zero=False, batched=True)
++        for cap in (128, 256, 512, 1024)
++    )
++
++    @pl.jit.inline(auto_scope=False)
++    def attend(query: pl.Tensor, key: pl.Tensor, value: pl.Tensor, padded_value: pl.Tensor, gate: pl.Tensor,
++               key_pool: pl.Tensor, value_pool: pl.Tensor, tables: pl.Tensor,
++               biases: pl.Tensor, plan: pl.Tensor, output: pl.Tensor, layer: pl.Scalar[pl.INT32],
++               past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32], past_second: pl.Scalar[pl.INT32],
++               width_second: pl.Scalar[pl.INT32], past_third: pl.Scalar[pl.INT32], past_fourth: pl.Scalar[pl.INT32],
++               width_third: pl.Scalar[pl.INT32], width_fourth: pl.Scalar[pl.INT32]):
++        zero = pl.create_tensor([128, 256], dtype=pl.BF16)
++        with pl.spmd(1, name_hint="orthrus_batched_attention_zero"):
++            row = pl.tile.get_block_idx() * 128
++            zero[row:row + 128, 0:256] = pl.full([128, 256], dtype=pl.BF16, value=0.)
++        count = pl.read(plan, [0, 5])
++        if count > 0:
++            first = pl.read(plan, [0, 4])
++            short(query, key, padded_value, gate, key_pool, value_pool, tables, biases, plan, zero,
++                   output, first, count, layer)
++        count = pl.read(plan, [1, 5])
++        if count > 0:
++            first = pl.read(plan, [1, 4])
++            medium(query, key, padded_value, gate, key_pool, value_pool, tables, biases, plan, zero,
++                   output, first, count, layer)
++        count = pl.read(plan, [2, 5])
++        if count > 0:
++            first = pl.read(plan, [2, 4])
++            long(query, key, padded_value, gate, key_pool, value_pool, tables, biases, plan, zero,
++                   output, first, count, layer)
++        count = pl.read(plan, [3, 5])
++        if count > 0:
++            first = pl.read(plan, [3, 4])
++            extended(query, key, padded_value, gate, key_pool, value_pool, tables, biases, plan, zero,
++                   output, first, count, layer)
++        return output
++
++    return attend
++
++
++
+ def make_paged_attention(shape=AttentionShape(), *, physical_pages=256, pool_layers=1, capacity=None,
+                          skip_full_history_zero=False):
+     """按有效历史与块长选择固定形状 kernel；控制流在编排层，不进入混合核。"""
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index c3b0e5d..9e13f96 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -16,6 +16,7 @@ from ..schedule import BatchSlot, RequestState
+ from ..weight import TP_BANK_SPECS, TextWeights
+ from .checkpoint import BLOCK, load_manifest, rank_weights
+ from .kernels.draft import make_draft_program
++from .kernels.paged_attention import capacity_for
+ from .verification import (
+     MAX_LOCAL_TOP_K, SampledProposal, check_chunk, check_sampled_bonus, check_sampled_chunk,
+     make_sparse_draw, proposal_probabilities, served_prefix,
+@@ -56,10 +57,13 @@ SUFFIX = (
+
+ class OrthrusRunner(TensorParallelRunner):
+     batch_buckets = (1, 4, 8)
++    _compile_batched_draft_attention = False
++    _use_batched_draft_attention = False
+
+     def __init__(self, config, on_cache_event=None):
+         self.full_head, self.mask_token = load_manifest(config.orthrus_head, config.model_root)
+         self.draft_programs = {}
++        self.batched_draft_programs = {}
+         self.draft_output = {}
+         self.draft_banks = []
+         self.suffix = []
+@@ -234,26 +238,33 @@ class OrthrusRunner(TensorParallelRunner):
+         for size, physical_rows in self.draft_rows.items():
+             rows = size * BLOCK
+             width = self.settings.draft_width
+-            entry = make_draft_program(pool_pages=self.pool_blocks, batch_size=size, gdn_valid_rows=True,
+-                                       physical_block_rows=physical_rows, context=self.settings.max_model_len,
+-                                       capture_layer=self.learner.layers[0] if self.learner else None,
+-                                       skip_padding_reduce=size < 4 and width < physical_rows
+-                                       and (self.learner is None or width == 4),
+-                                       fuse_paired_attention=self.learner is None
+-                                       and width == 8 and physical_rows == 8,
+-                                       stream_ffn_weights=self.learner is None and width == 8,
+-                                       fuse_draft_top1=self.learner is None and width == 8 and size < 4,
+-                                       fuse_wide_draft_top1=self._supports_wide_draft_greedy(size))
+             ids, row_ids, cos, sin, table, bias, valid, decisions, plan = [
+                 torch.empty_like(value, device="meta") for value in self._draft_inputs(size)]
+-            program = entry.compile(ids, row_ids, *banks, *suffix, *state, cos, sin, table, bias,
+-                                    meta((rows, HIDDEN), torch.bfloat16),
+-                                    meta((size * physical_rows, TP_VOCAB), torch.bfloat16),
+-                                    valid, decisions, meta((BLOCK, HIDDEN), torch.bfloat16), -1, plan,
+-                                    0, 64, width, 1, 70, width, 2, 76, width, 3, 82, width,
+-                                    0, 1, 0, config=self.runconfig)
+-            self.draft_programs[size] = program
+-            programs.append(program)
++            can_batch_attention = (self._compile_batched_draft_attention and self.learner is None
++                                   and self.settings.max_model_len == 1024 and width == 8
++                                   and physical_rows == 8 and size in (16, 32))
++            variants = (False, True) if can_batch_attention else (False,)
++            for batched in variants:
++                entry = make_draft_program(pool_pages=self.pool_blocks, batch_size=size, gdn_valid_rows=True,
++                                           physical_block_rows=physical_rows, context=self.settings.max_model_len,
++                                           capture_layer=self.learner.layers[0] if self.learner else None,
++                                           skip_padding_reduce=size < 4 and width < physical_rows
++                                           and (self.learner is None or width == 4),
++                                           fuse_paired_attention=self.learner is None
++                                           and width == 8 and physical_rows == 8,
++                                           stream_ffn_weights=self.learner is None and width == 8,
++                                           fuse_draft_top1=self.learner is None and width == 8 and size < 4,
++                                           fuse_wide_draft_top1=self._supports_wide_draft_greedy(size),
++                                           batched_attention=batched)
++                program = entry.compile(ids, row_ids, *banks, *suffix, *state, cos, sin, table, bias,
++                                        meta((rows, HIDDEN), torch.bfloat16),
++                                        meta((size * physical_rows, TP_VOCAB), torch.bfloat16),
++                                        valid, decisions, meta((BLOCK, HIDDEN), torch.bfloat16), -1, plan,
++                                        0, 64, width, 1, 70, width, 2, 76, width, 3, 82, width,
++                                        0, 1, 0, config=self.runconfig)
++                compiled = self.batched_draft_programs if batched else self.draft_programs
++                compiled[size] = program
++                programs.append(program)
+         if self.learner:
+             programs.append(self.learner.compile_history(self))
+             programs.extend(self.learner.compile_colocated(self))
+@@ -352,6 +363,7 @@ class OrthrusRunner(TensorParallelRunner):
+         finally:
+             super().close()
+         self.draft_output.clear()
++        self.batched_draft_programs.clear()
+         self.draft_banks.clear()
+         self.suffix.clear()
+         self.feedback_hidden = None
+@@ -402,6 +414,21 @@ class OrthrusRunner(TensorParallelRunner):
+         # request containing the history slot, prefix length and draft width.
+         if size > DRAFT_SCALAR_SLOTS:
+             plan[:, :, :3] = torch.tensor(metadata, dtype=torch.int32).reshape(size, 3)
++        program = self.draft_programs[size]
++        if self._use_batched_draft_attention and size in self.batched_draft_programs:
++            plan_rows = plan[0].numpy()
++            # Columns 3–5 hold the bucketed request order and each bucket's span.
++            groups = {capacity: [] for capacity in (128, 256, 512, 1024)}
++            for seq, (_, past, width) in enumerate(plan_rows[:, :3]):
++                groups[capacity_for(int(past + width))].append(seq)
++            offset = 0
++            for bucket, indices in enumerate(groups.values()):
++                end = offset + len(indices)
++                plan_rows[offset:end, 3] = indices
++                plan_rows[bucket, 4:6] = offset, len(indices)
++                offset = end
++            plan[1, :, 3:6].copy_(plan[0, :, 3:6])
++            program = self.batched_draft_programs[size]
+         scalar_plan = metadata[:3 * DRAFT_SCALAR_SLOTS] * max(1, DRAFT_SCALAR_SLOTS // size)
+         # Decisions-only projection is safe only when every draft uses greedy sampling.
+         select_greedy = int(bool(greedy_rows))
+@@ -417,7 +444,7 @@ class OrthrusRunner(TensorParallelRunner):
+         # The single-request path also fuses post-attention RMSNorm.
+         if draft_mode == 2 and size == 1 and getattr(self, "_fused_draft_post_norm", True):
+             draft_mode = 4 if getattr(self, "_fused_draft_next_norm", True) else 3
+-        self._worker_call("run", self.draft_programs[size], ids, rows, *self.draft_banks, *self.suffix,
++        self._worker_call("run", program, ids, rows, *self.draft_banks, *self.suffix,
+                           *self.resident[:4], cos, sin, table, bias, hidden, logits, valid, decisions,
+                           self.feedback_hidden, -1 if feedback_index is None else feedback_index * physical_rows,
+                           plan, *scalar_plan, 0, select_greedy,
