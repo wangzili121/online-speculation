@@ -40,6 +40,7 @@ case "$profile" in
       qwen_pin=f28b1de3a9f159dfc91a389e90aa1f3fc9078a32
     elif [[ "$profile" == k32 ]]; then
       qwen_pin=cfb42e1f2d429a0b22bed427515b7b2f4d817abd
+      learner_pin=
     fi
     default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-gdn-tail-fixed"
     verifier_rows=8;;
@@ -50,7 +51,7 @@ case "${1:-}" in
   dspark|dspark-matrix|replay-native) image="${default_image%-fixed}-dspark-official";;
   dspark-compact) image="${default_image%-fixed}-dspark-compact";;
   dspark-serving) image="${EVAL_IMAGE:-${default_image%-fixed}-dspark-serving-4k}";;
-  dspark-k32) image="${EVAL_IMAGE:-${default_image%-fixed}-dspark-k32}";;
+  dspark-k32) image="${EVAL_IMAGE:-${default_image%-fixed}-dspark-k32-inference}";;
 esac
 
 usage() {
@@ -124,6 +125,17 @@ archive_into() (
   tar xf "$archive" -C "$target"
 )
 
+copy_git_tree() (
+  local repo="$1" tree="$2" target="$3" scratch
+  printf 'Preparing Git source %s -> %s\n' "$tree" "$target"
+  mkdir -p "$target" || return
+  scratch="$(mktemp -d "$state/source-index.XXXXXXXX")" || return
+  trap 'rm -rf -- "$scratch"' EXIT
+  export GIT_INDEX_FILE="$scratch/index"
+  git -C "$repo" read-tree "$tree" || return
+  source_git "Checkout $tree" "$repo" checkout-index --all --prefix="$target/"
+)
+
 sources() {
   local qwen_checkout="$state/qwen.git"
   local qwen=pypto-serving-qwen3.8-27B
@@ -139,30 +151,32 @@ sources() {
     }
     printf 'Native AR/MTP3: %s\n' "$native_pin"
   fi
-  learner_checkout="$(git -C "$here" rev-parse --show-toplevel)"
-  if ! git -C "$learner_checkout" cat-file -e "$learner_pin:online-speculation/src" 2>/dev/null; then
-    learner_checkout="$state/learner.git"
-    fetch "$learner_checkout" "${LEARNER_URL:-https://github.com/wangzili121/online-speculation.git}" "$learner_pin" || return
+  if [[ -n "$learner_pin" ]]; then
+    learner_checkout="$(git -C "$here" rev-parse --show-toplevel)"
+    if ! git -C "$learner_checkout" cat-file -e "$learner_pin:online-speculation/src" 2>/dev/null; then
+      learner_checkout="$state/learner.git"
+      fetch "$learner_checkout" "${LEARNER_URL:-https://github.com/wangzili121/online-speculation.git}" "$learner_pin" || return
+    fi
   fi
-  printf 'Serving: %s\nLearner: %s\n' "$qwen_pin" "$learner_pin"
+  printf 'Serving: %s\nLearner: %s\n' "$qwen_pin" "${learner_pin:-disabled}"
   if [[ -n "${1:-}" ]]; then
     local ctx="$1"
     mkdir -p "$ctx/learner"
-    archive_into "$qwen_checkout" "$qwen_pin" "$ctx" "$qwen" || return
-    mv "$ctx/$qwen" "$ctx/qwen"
+    copy_git_tree "$qwen_checkout" "$qwen_pin:$qwen" "$ctx/qwen" || return
     mkdir "$ctx/native"
     if [[ -n "$native_pin" ]]; then
-      archive_into "$qwen_checkout" "$native_pin" "$ctx" "$qwen" || return
-      mv "$ctx/$qwen" "$ctx/native/qwen"
+      copy_git_tree "$qwen_checkout" "$native_pin:$qwen" "$ctx/native/qwen" || return
       # The serving release already contains the same short-tail recurrence.
       if [[ "$profile" != serving && "$profile" != k32 ]]; then
-        git -C "$ctx/qwen" apply --no-index "$here/gdn-prefill-tail.patch"
+        git -C "$ctx/qwen" apply --no-index "$here/gdn-prefill-tail.patch" || return
       fi
-      git -C "$ctx/native/qwen" apply --no-index "$here/gdn-prefill-tail.patch"
+      git -C "$ctx/native/qwen" apply --no-index "$here/gdn-prefill-tail.patch" || return
     fi
-    archive_into "$learner_checkout" "$learner_pin:online-speculation" "$ctx/learner" \
-      src scripts/reshard_qwen38_pypto_head.py || return
-    mv "$ctx/learner/scripts/reshard_qwen38_pypto_head.py" "$ctx/learner/"
+    if [[ -n "$learner_pin" ]]; then
+      archive_into "$learner_checkout" "$learner_pin:online-speculation" "$ctx/learner" \
+        src scripts/reshard_qwen38_pypto_head.py || return
+      mv "$ctx/learner/scripts/reshard_qwen38_pypto_head.py" "$ctx/learner/"
+    fi
   fi
 }
 
@@ -203,7 +217,6 @@ model() {
 }
 
 prepare() {
-  sources
   if [[ "${SKIP_RUNTIME_BUILD:-0}" == 1 ]]; then
     docker image inspect "$PYPTO_BASE_IMAGE" >/dev/null
   else

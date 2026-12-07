@@ -172,10 +172,29 @@ def validate_goal_plus_layout(config, base):
                          + "; ".join(differences))
 
 
+def merge_goal_plus_parameter(layer, name, shards):
+    """Reconstruct a full draft tensor from rank-ordered training shards."""
+    tp = len(shards)
+    expected = tensor_schema(layer, tp)[name]
+    permitted = (torch.bfloat16, torch.float32) if name == "A_log" else (torch.bfloat16,)
+    for value in shards:
+        if (tuple(value.shape) != expected or value.dtype not in permitted
+                or value.dtype != shards[0].dtype or not torch.isfinite(value).all()):
+            raise ValueError(f"Invalid Goal Plus parameter {layer}.{name}: expected finite {expected}")
+    if name in {"q_norm.weight", "k_norm.weight", "norm.weight"}:
+        if any(not torch.equal(shards[0], value) for value in shards[1:]):
+            raise ValueError(f"Replicated Goal Plus parameter differs across ranks: {layer}.{name}")
+        return shards[0].contiguous()
+    if name in {"in_proj_qkv.weight", "conv1d.weight"}:
+        # Gather each GDN section across all ranks before joining Q, K and V.
+        sections = [value.split((2048 // tp, 2048 // tp, 6144 // tp)) for value in shards]
+        return torch.cat([torch.cat(parts) for parts in zip(*sections, strict=True)])
+    axis = 1 if name in {"o_proj.weight", "out_proj.weight"} else 0
+    return torch.cat(shards, dim=axis).contiguous()
+
+
 def load_goal_plus(payloads, *, model=None):
     """Validate rank identities and adapt Goal Plus' split Q/gate projections."""
-    from blockspec.pypto_qwen38.head import merge_parameter
-
     first = payloads[0]
     tp = first.get("tp_world_size")
     if type(tp) is not int or tp not in (1, 2, 4):
@@ -241,7 +260,7 @@ def load_goal_plus(payloads, *, model=None):
         if name == "q_proj.weight":
             values = [interleave_q_gate(q, state[head + "gate.weight"], FULL_HEAD_DIM)
                       for q, state in zip(values, states, strict=True)]
-        return merge_parameter(layer, name, values)
+        return merge_goal_plus_parameter(layer, name, values)
 
     supplied = dict(base_config_sha256=source["config_sha256"],
                     base_index_sha256=EXPECTED_DIGESTS["model.safetensors.index.json"],

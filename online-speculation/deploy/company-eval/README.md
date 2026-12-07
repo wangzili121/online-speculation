@@ -150,6 +150,8 @@ bash ./run.sh model
 
 `bash run.sh dspark-k32` 在同一对 NPU 上对比原生 AR、MTP3 和固定 head 的 Orthrus K32。默认用 GSM8K、HumanEval 和 MT-Bench 各 64 题，greedy，单请求一轮。上下文 2048，输入上限 1792，输出上限 256，遇 EOS 停止。客户端按 `dspark-serving` 的流式方式计时，调度步预算为 1024。
 
+固定 head 的评测镜像只加入两个锁定版本的 Qwen serving 源码和评测脚本。宿主机用 GitHub HTTPS 拉取缺失的版本，将源码直接写入 Docker 构建目录。四份 Goal Plus 训练分片由镜像内的转换脚本合成 TP2。运行时镜像与基模齐备时，设置 `SKIP_RUNTIME_BUILD=1 SKIP_MODEL_DOWNLOAD=1` 即可复用。短测通过后加 `SKIP_EVAL_BUILD=1` 复用同一评测镜像。
+
 默认每个 K32 块最多提出 31 个候选。若需要测候选上限，可设 `K32_CANDIDATES=7` 或 `15`。验证每次最多处理八行，越过前一个验证块后才会提交下一次验证。`results.csv` 记录平均接受数、起草和验证耗时，以及每个起草轮次的验证调用数。
 
 ## 数据和对照组
