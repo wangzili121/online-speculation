@@ -1,0 +1,90 @@
+diff --git a/pypto-serving-qwen3.8-27B/docs/orthrus.md b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+index 0b0da44..c1b6440 100644
+--- a/pypto-serving-qwen3.8-27B/docs/orthrus.md
++++ b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+@@ -151,7 +151,8 @@ grow to sixteen rows. Set `--orthrus-verify-rows 8` to force the narrower path.
+ In the fixed-head single-request K8, K16, and K32 profiles at context 2048, the streaming
+ draft attention stores the already rounded BF16 QK scores before adding the
+ FP32 visibility bias. The second pass reuses these scores and preserves the
+-normalization and accumulation order.
++normalization and accumulation order. Draft attention writes into the buffer
++consumed by the output projection, avoiding a device copy per layer.
+ The draft block size controls proposal generation.
+ 
+ For fixed heads at draft block size eight, GDN convolution reads the target
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+index 78d91a7..87b35aa 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -14,7 +14,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                        row_parallel_tp=True, capture_layer=None, skip_padding_reduce=False,
+                        fuse_paired_attention=False, stream_ffn_weights=False, fuse_draft_top1=False,
+                        fuse_wide_draft_top1=False, fuse_draft_m32_top1=False,
+-                       reuse_streaming_scores=False):
++                       reuse_streaming_scores=False, direct_attention_output=False):
+     if context not in CONTEXTS:
+         raise ValueError(f"draft context must be one of {CONTEXTS}")
+     from .row_layout import row_geometry, make_pack, make_expand, make_capture
+@@ -258,6 +258,8 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+ 
+     attention_rows = max(16, physical_block_rows)
+     copy_rows = min(physical_block_rows, 16)
++    if direct_attention_output and (batch_size != 1 or rows_per_dispatch != attention_rows):
++        raise ValueError("Direct attention output requires one full physical output block")
+     shape = AttentionShape(block_size=attention_rows, q_heads=12, kv_heads=2, page_size=128,
+                            query_tile=16 if context > 512 else attention_rows, context=context)
+     attention, _ = make_paged_attention(
+@@ -422,15 +424,19 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                     local_k = pl.slice(k, [attention_rows, 512], [first, 0])
+                     local_v = pl.slice(v, [attention_rows, 512], [first, 0])
+                     local_gate = pl.slice(gate, [attention_rows, 3072], [first, 0])
+-                local_output = pl.create_tensor([attention_rows, 3072], dtype=pl.BF16)
+-                attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
+-                          local_table, local_bias, local_output, local_past, local_width, layer)
+-                with pl.spmd(physical_block_rows // copy_rows * 24, name_hint="orthrus_store_attention_block"):
+-                    tile = pl.tile.get_block_idx()
+-                    row = tile // 24 * copy_rows
+-                    col = tile % 24 * 128
+-                    attended[first + row:first + row + copy_rows, col:col + 128] = pl.slice(
+-                        local_output, [copy_rows, 128], [row, col])
++                if direct_attention_output:
++                    attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
++                              local_table, local_bias, attended, local_past, local_width, layer)
++                else:
++                    local_output = pl.create_tensor([attention_rows, 3072], dtype=pl.BF16)
++                    attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
++                              local_table, local_bias, local_output, local_past, local_width, layer)
++                    with pl.spmd(physical_block_rows // copy_rows * 24, name_hint="orthrus_store_attention_block"):
++                        tile = pl.tile.get_block_idx()
++                        row = tile // 24 * copy_rows
++                        col = tile % 24 * 128
++                        attended[first + row:first + row + copy_rows, col:col + 128] = pl.slice(
++                            local_output, [copy_rows, 128], [row, col])
+             if rows_per_dispatch == 16:
+                 if fuse_conv_qk >= 2:
+                     orthrus_m16_row_projection(attended, ow, partial, 6)
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index c5de95c..51b77ee 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -236,8 +236,8 @@ class OrthrusRunner(TensorParallelRunner):
+             rows = size * BLOCK
+             width = self.settings.draft_width
+             fixed_k16 = width == 16 and self.settings.fixed_k16_solo
+-            reuse_scores = (self.learner is None and self.settings.max_num_seqs == 1
+-                            and self.settings.max_model_len == 2048 and width in (8, 16, 32))
++            fixed_2k_solo = (self.learner is None and self.settings.max_num_seqs == 1
++                             and self.settings.max_model_len == 2048 and width in (8, 16, 32))
+             entry = make_draft_program(pool_pages=self.pool_blocks, batch_size=size, gdn_valid_rows=True,
+                                        physical_block_rows=physical_rows, context=self.settings.max_model_len,
+                                        capture_layer=self.learner.layers[0] if self.learner else None,
+@@ -249,7 +249,8 @@ class OrthrusRunner(TensorParallelRunner):
+                                        fuse_draft_top1=self.learner is None and (width == 8 or fixed_k16) and size < 4,
+                                        fuse_wide_draft_top1=self._supports_wide_draft_greedy(size),
+                                        fuse_draft_m32_top1=width == 32 and self.settings.fixed_wide_verification and size == 1,
+-                                       reuse_streaming_scores=reuse_scores)
++                                       reuse_streaming_scores=fixed_2k_solo,
++                                       direct_attention_output=fixed_2k_solo)
+             ids, row_ids, cos, sin, table, bias, valid, decisions, plan = [
+                 torch.empty_like(value, device="meta") for value in self._draft_inputs(size)]
+             program = entry.compile(ids, row_ids, *banks, *suffix, *state, cos, sin, table, bias,
