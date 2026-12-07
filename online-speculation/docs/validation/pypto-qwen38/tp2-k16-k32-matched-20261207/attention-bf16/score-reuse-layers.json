@@ -1,0 +1,55 @@
+{
+  "card": "5",
+  "logical_width": 16,
+  "physical_rows": 16,
+  "context": 2048,
+  "layers_per_dispatch": 16,
+  "rounds_per_case": 10,
+  "results": [
+    {
+      "history": 1021,
+      "exact": true,
+      "max_abs": 0.0,
+      "wall_median_us": {
+        "reference": 1205.3020000000001,
+        "reuse": 1043.437
+      }
+    },
+    {
+      "history": 1280,
+      "exact": true,
+      "max_abs": 0.0,
+      "wall_median_us": {
+        "reference": 1286.2775000000001,
+        "reuse": 1080.662
+      }
+    },
+    {
+      "history": 1533,
+      "exact": true,
+      "max_abs": 0.0,
+      "wall_median_us": {
+        "reference": 1380.8375,
+        "reuse": 1128.8719999999998
+      }
+    },
+    {
+      "history": 1919,
+      "exact": true,
+      "max_abs": 0.0,
+      "wall_median_us": {
+        "reference": 1505.403,
+        "reuse": 1176.837
+      }
+    },
+    {
+      "history": 2032,
+      "exact": true,
+      "max_abs": 0.0,
+      "wall_median_us": {
+        "reference": 1492.4724999999999,
+        "reuse": 1172.577
+      }
+    }
+  ]
+}
