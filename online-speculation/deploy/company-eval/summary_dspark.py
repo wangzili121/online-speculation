@@ -11,18 +11,23 @@ from benchmark import metrics
 from prepare_data import DEEPSPEC_COUNTS, DEEPSPEC_HASHES, DEEPSPEC_REV, DEEPSPEC_SEED
 
 
-ARMS = {"ar": "AR", "mtp": "MTP3", "fixed": "Orthrus K8"}
+def arm_labels(config):
+    width, candidates = config["width"], config["candidates"]
+    suffix = f"/{candidates}" if candidates != width - 1 else ""
+    return {"ar": "AR", "mtp": "MTP3", "fixed": f"Orthrus K{width}{suffix}"}
 
 
 def load_run(root):
     report = json.loads((root / "report.json").read_text())
     config = report["config"]
     concurrency = config["concurrency"]
+    k8 = (config["width"], config["candidates"]) == (8, 7)
+    k32 = config["width"] == 32 and config["candidates"] in (7, 15, 31) and concurrency == 1
     if (not report["complete"] or report.get("deepspec_revision") != DEEPSPEC_REV
             or not config["mtp"] or config["layers"] or config["temperature"]
-            or concurrency not in (1, 2, 4) or (config["width"], config["candidates"]) != (8, 7)
+            or concurrency not in (1, 2, 4) or not (k8 or k32)
             or report["arm_settings"]["fixed"]["verify_rows"] != 8):
-        raise ValueError("Expected a complete, paired DeepSpec K8 inference report")
+        raise ValueError("Expected a complete paired DeepSpec inference report")
     workload = json.loads((root / "workload.json").read_text())
     sampling = workload.get("sampling")
     official_sample = config["stream"] == "official"
@@ -67,7 +72,7 @@ def load_run(root):
     measured = []
     for repeat in repeats:
         arms = {}
-        for arm in ARMS:
+        for arm in arm_labels(config):
             phase = repeat["phases"][f"{arm}_stream"]
             actual = [[req["id"] for req in wave["requests"]] for wave in phase["batches"]]
             if config.get("serving_stream"):
@@ -85,7 +90,9 @@ def load_run(root):
 
 
 def dataset_rows(report, measured, name, repeat):
-    batches = {arm: [wave for run in measured for wave in run[arm][name]] for arm in ARMS}
+    config = report["config"]
+    labels = arm_labels(config)
+    batches = {arm: [wave for run in measured for wave in run[arm][name]] for arm in labels}
     totals = {arm: metrics(waves) for arm, waves in batches.items()}
     requests = {arm: [req for wave in waves for req in wave["requests"]] for arm, waves in batches.items()}
     reference = requests["ar"]
@@ -98,7 +105,7 @@ def dataset_rows(report, measured, name, repeat):
     pins = report["source_pins"]
     native_pin = pins.get("native", pins["qwen"])
     rows = []
-    for arm, label in ARMS.items():
+    for arm, label in labels.items():
         m = totals[arm]
         c = m["counters"]
         rounds = c["decode_rounds"]
@@ -116,6 +123,9 @@ def dataset_rows(report, measured, name, repeat):
             tpot_mean_ms=fmean(tpot) if tpot else None, tpot_p50_ms=median(tpot) if tpot else None,
             concurrency=conc, repeat=repeat, dataset=name, arm=label,
             serving_sha=pins["qwen"] if arm == "fixed" else native_pin,
+            draft_width=config["width"] if arm == "fixed" else None,
+            max_candidates=report["arm_settings"][arm]["candidates"],
+            verifier_rows=report["arm_settings"]["fixed"]["verify_rows"] if arm == "fixed" else None,
             requests=m["requests"], output_tokens=m["output_tokens"], wall_seconds=m["seconds"],
             output_tokens_p50=median(lengths),
             output_cap_hits=sum(request["finish_reason"] == "length" for request in requests[arm]),
@@ -154,6 +164,8 @@ def render(report, measured):
         f"· TP{report['tp']} · cards {report['physical_devices']}.",
         f"Context {config['context']} · input cap {input_cap} · output cap {config['max_tokens']} "
         f"· {len(measured)} repeat(s) · greedy.",
+        f"Orthrus block {config['width']} · max candidates {config['candidates']} · "
+        f"{report['arm_settings']['fixed']['verify_rows']} verifier rows per call.",
         ("Streaming SSE over local HTTP, with a new request sent when a slot frees. "
          "Throughput includes prefill. TTFT and TPOT are measured by the client."
          if config.get("serving_stream") else
@@ -168,7 +180,7 @@ def render(report, measured):
     ]
     if config.get("serving_stream"):
         schedule = ", ".join(f"{label} {'async' if report['arm_settings'][arm]['async_scheduling'] else 'sync'}"
-                             for arm, label in ARMS.items())
+                             for arm, label in arm_labels(config).items())
         lines.insert(5, f"Engine scheduling · {schedule}.")
     if scheduler := report.get("scheduler"):
         chunk = scheduler["long_prefill_token_threshold"]
@@ -218,7 +230,7 @@ def summarize(root, concurrency_levels=()):
                 actual = {k: v for k, v in actual.items() if k != "max_num_seqs"}
             if actual != expected:
                 raise ValueError(f"Matrix has different {key}")
-        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats", "official_limit", "deepspec_datasets", "serving_stream"):
+        for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats", "official_limit", "deepspec_datasets", "serving_stream", "width", "candidates"):
             if reference["config"].get(key) != report["config"].get(key):
                 raise ValueError(f"Matrix has different {key}")
         if workload != prompts:

@@ -145,6 +145,13 @@ bash ./run.sh model
 
 基模需保留 `.cache/huggingface/download/config.json.metadata`，供模型代码验证 HF revision。公开数据保留固定版本及哈希。
 
+
+### 单请求 K32 对照
+
+`bash run.sh dspark-k32` 在同一对 NPU 上对比原生 AR、MTP3 和固定 head 的 Orthrus K32。默认用 GSM8K、HumanEval 和 MT-Bench 各 64 题，greedy，单请求一轮。上下文 2048，输入上限 1792，输出上限 256，遇 EOS 停止。客户端按 `dspark-serving` 的流式方式计时，调度步预算为 1024。
+
+默认每个 K32 块最多提出 31 个候选。若需要测候选上限，可设 `K32_CANDIDATES=7` 或 `15`。验证每次最多处理八行，越过前一个验证块后才会提交下一次验证。`results.csv` 记录平均接受数、起草和验证耗时，以及每个起草轮次的验证调用数。
+
 ## 数据和对照组
 
 | 数据 | 请求流 | 独立留出 |

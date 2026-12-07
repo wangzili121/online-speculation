@@ -93,11 +93,12 @@ def arguments():
         parser.error("--batch-token-budget must fit one verification block per request")
     if args.layers and not args.holdout:
         parser.error("Online updates require a holdout")
-    if args.domain == "dspark" and (
-        args.holdout or args.layers or args.temperature or (not official and args.stream % args.concurrency)
-        or not args.mtp or (args.width, args.candidates) != (8, 7) or args.baseline_report
-    ):
-        parser.error("DeepSpec requires freshly paired greedy AR, MTP3 and fixed K8/7; numeric samples use complete waves")
+    if args.domain == "dspark":
+        k8 = (args.width, args.candidates) == (8, 7)
+        k32 = args.width == 32 and args.candidates in (7, 15, 31) and args.concurrency == 1
+        if (args.holdout or args.layers or args.temperature or (not official and args.stream % args.concurrency)
+                or not args.mtp or not (k8 or k32) or args.baseline_report):
+            parser.error("DeepSpec requires paired greedy AR, MTP3 and fixed Orthrus (K8/7 or single-request K32)")
     if args.serving_stream and (
         args.domain != "dspark" or not os.environ.get("ORTHRUS_EVAL_NATIVE_PIN")
     ):
