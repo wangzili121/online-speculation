@@ -1,0 +1,35 @@
+diff --git a/pypto-serving-qwen3.8-27B/docs/orthrus.md b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+index 6196dce..0b0da44 100644
+--- a/pypto-serving-qwen3.8-27B/docs/orthrus.md
++++ b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+@@ -148,7 +148,7 @@ convolution and Q/K normalization, residual reduction and RMSNorm, and
+ greedy vocabulary projection. The default verifier for this profile can
+ grow to sixteen rows. Set `--orthrus-verify-rows 8` to force the narrower path.
+ 
+-In the fixed-head single-request K16 profile at context 2048, the streaming
++In the fixed-head single-request K8, K16, and K32 profiles at context 2048, the streaming
+ draft attention stores the already rounded BF16 QK scores before adding the
+ FP32 visibility bias. The second pass reuses these scores and preserves the
+ normalization and accumulation order.
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index 1c4c0ce..c5de95c 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -236,6 +236,8 @@ class OrthrusRunner(TensorParallelRunner):
+             rows = size * BLOCK
+             width = self.settings.draft_width
+             fixed_k16 = width == 16 and self.settings.fixed_k16_solo
++            reuse_scores = (self.learner is None and self.settings.max_num_seqs == 1
++                            and self.settings.max_model_len == 2048 and width in (8, 16, 32))
+             entry = make_draft_program(pool_pages=self.pool_blocks, batch_size=size, gdn_valid_rows=True,
+                                        physical_block_rows=physical_rows, context=self.settings.max_model_len,
+                                        capture_layer=self.learner.layers[0] if self.learner else None,
+@@ -247,7 +249,7 @@ class OrthrusRunner(TensorParallelRunner):
+                                        fuse_draft_top1=self.learner is None and (width == 8 or fixed_k16) and size < 4,
+                                        fuse_wide_draft_top1=self._supports_wide_draft_greedy(size),
+                                        fuse_draft_m32_top1=width == 32 and self.settings.fixed_wide_verification and size == 1,
+-                                       reuse_streaming_scores=fixed_k16 and self.settings.max_model_len == 2048)
++                                       reuse_streaming_scores=reuse_scores)
+             ids, row_ids, cos, sin, table, bias, valid, decisions, plan = [
+                 torch.empty_like(value, device="meta") for value in self._draft_inputs(size)]
+             program = entry.compile(ids, row_ids, *banks, *suffix, *state, cos, sin, table, bias,
