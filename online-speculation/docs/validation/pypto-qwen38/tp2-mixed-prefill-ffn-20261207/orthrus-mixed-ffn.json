@@ -1,0 +1,515 @@
+{
+  "source": "51a285347c2d0553ffb376b0b327cd6a4e4d7774",
+  "samples": [
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 12.752858033,
+      "tok_s": 120.4435896663604,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1482.1917680000001,
+      "tpot_p50_ms": 42.3297251031746,
+      "tpot_p95_ms": 55.43096815873016,
+      "stats": {
+        "proposed": 1616,
+        "accepted": 1164,
+        "rejected_rounds": 224,
+        "draft_ns": 2109353583,
+        "verify_ns": 10423655423,
+        "rounds": 242,
+        "verify_calls": 31,
+        "restore_ns": 0
+      },
+      "arm": "near",
+      "paired": false,
+      "first_difference": null,
+      "routes": [
+        {
+          "phase": "mixed",
+          "rows": 144,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 239010488
+        },
+        {
+          "phase": "mixed",
+          "rows": 272,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 346394849
+        },
+        {
+          "phase": "mixed",
+          "rows": 400,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 233523586
+        },
+        {
+          "phase": "mixed",
+          "rows": 528,
+          "projection": 9,
+          "calls": 3,
+          "worker_ns": 776981934
+        },
+        {
+          "phase": "mixed",
+          "rows": 656,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 310852622
+        },
+        {
+          "phase": "mixed",
+          "rows": 784,
+          "projection": 9,
+          "calls": 14,
+          "worker_ns": 4982466457
+        },
+        {
+          "phase": "mixed",
+          "rows": 912,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 797684130
+        },
+        {
+          "phase": "prefill",
+          "rows": 512,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 207896482
+        },
+        {
+          "phase": "prefill",
+          "rows": 1024,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 369747277
+        },
+        {
+          "phase": "verify",
+          "rows": 16,
+          "projection": 2,
+          "calls": 1,
+          "worker_ns": 42802280
+        },
+        {
+          "phase": "verify",
+          "rows": 48,
+          "projection": 6,
+          "calls": 3,
+          "worker_ns": 181683422
+        },
+        {
+          "phase": "verify",
+          "rows": 64,
+          "projection": 6,
+          "calls": 27,
+          "worker_ns": 1813463330
+        }
+      ],
+      "accepted_per_round": 4.809917355371901
+    },
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 12.228088690000002,
+      "tok_s": 125.61243534781721,
+      "rng_hashes": null,
+      "ttft_p50_ms": 1469.4933575,
+      "tpot_p50_ms": 41.19947500000001,
+      "tpot_p95_ms": 53.41228850793651,
+      "stats": {
+        "proposed": 1619,
+        "accepted": 1167,
+        "rejected_rounds": 224,
+        "draft_ns": 2092879994,
+        "verify_ns": 9927746882,
+        "rounds": 242,
+        "verify_calls": 31,
+        "restore_ns": 0
+      },
+      "arm": "near",
+      "paired": true,
+      "first_difference": null,
+      "routes": [
+        {
+          "phase": "mixed",
+          "rows": 144,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 237962877
+        },
+        {
+          "phase": "mixed",
+          "rows": 272,
+          "projection": 14,
+          "calls": 3,
+          "worker_ns": 490521700
+        },
+        {
+          "phase": "mixed",
+          "rows": 528,
+          "projection": 14,
+          "calls": 1,
+          "worker_ns": 245273480
+        },
+        {
+          "phase": "mixed",
+          "rows": 656,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 628728874
+        },
+        {
+          "phase": "mixed",
+          "rows": 784,
+          "projection": 14,
+          "calls": 14,
+          "worker_ns": 4654649084
+        },
+        {
+          "phase": "mixed",
+          "rows": 912,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 797918382
+        },
+        {
+          "phase": "prefill",
+          "rows": 1024,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 735832371
+        },
+        {
+          "phase": "verify",
+          "rows": 16,
+          "projection": 2,
+          "calls": 1,
+          "worker_ns": 42459456
+        },
+        {
+          "phase": "verify",
+          "rows": 48,
+          "projection": 6,
+          "calls": 3,
+          "worker_ns": 181666602
+        },
+        {
+          "phase": "verify",
+          "rows": 64,
+          "projection": 6,
+          "calls": 27,
+          "worker_ns": 1806955213
+        }
+      ],
+      "accepted_per_round": 4.822314049586777
+    },
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 16.13443063,
+      "tok_s": 95.20013660376685,
+      "rng_hashes": null,
+      "ttft_p50_ms": 733.8737935,
+      "tpot_p50_ms": 69.02250840476191,
+      "tpot_p95_ms": 87.28763157142856,
+      "stats": {
+        "proposed": 2404,
+        "accepted": 885,
+        "rejected_rounds": 338,
+        "draft_ns": 3237834894,
+        "verify_ns": 12632721629,
+        "rounds": 356,
+        "verify_calls": 49,
+        "restore_ns": 0
+      },
+      "arm": "real",
+      "paired": true,
+      "first_difference": null,
+      "routes": [
+        {
+          "phase": "decode",
+          "rows": 16,
+          "projection": 0,
+          "calls": 1,
+          "worker_ns": 43123544
+        },
+        {
+          "phase": "mixed",
+          "rows": 144,
+          "projection": 9,
+          "calls": 3,
+          "worker_ns": 358689379
+        },
+        {
+          "phase": "mixed",
+          "rows": 272,
+          "projection": 14,
+          "calls": 22,
+          "worker_ns": 3594496425
+        },
+        {
+          "phase": "mixed",
+          "rows": 400,
+          "projection": 9,
+          "calls": 4,
+          "worker_ns": 933462428
+        },
+        {
+          "phase": "mixed",
+          "rows": 528,
+          "projection": 14,
+          "calls": 8,
+          "worker_ns": 1932280070
+        },
+        {
+          "phase": "mixed",
+          "rows": 784,
+          "projection": 14,
+          "calls": 4,
+          "worker_ns": 1331135802
+        },
+        {
+          "phase": "mixed",
+          "rows": 912,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 398783189
+        },
+        {
+          "phase": "prefill",
+          "rows": 768,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 290138694
+        },
+        {
+          "phase": "prefill",
+          "rows": 1024,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 369406252
+        },
+        {
+          "phase": "verify",
+          "rows": 16,
+          "projection": 2,
+          "calls": 2,
+          "worker_ns": 84459448
+        },
+        {
+          "phase": "verify",
+          "rows": 32,
+          "projection": 6,
+          "calls": 2,
+          "worker_ns": 103285223
+        },
+        {
+          "phase": "verify",
+          "rows": 48,
+          "projection": 6,
+          "calls": 5,
+          "worker_ns": 306435681
+        },
+        {
+          "phase": "verify",
+          "rows": 64,
+          "projection": 6,
+          "calls": 40,
+          "worker_ns": 2671408130
+        }
+      ],
+      "accepted_per_round": 2.485955056179775
+    },
+    {
+      "concurrency": 8,
+      "rolling": true,
+      "mixed": false,
+      "seconds": 16.809153480000003,
+      "tok_s": 91.37878369827341,
+      "rng_hashes": null,
+      "ttft_p50_ms": 754.150311,
+      "tpot_p50_ms": 69.91704142857142,
+      "tpot_p95_ms": 96.19319822222222,
+      "stats": {
+        "proposed": 2348,
+        "accepted": 856,
+        "rejected_rounds": 329,
+        "draft_ns": 3192225508,
+        "verify_ns": 13369848991,
+        "rounds": 344,
+        "verify_calls": 49,
+        "restore_ns": 0
+      },
+      "arm": "real",
+      "paired": false,
+      "first_difference": null,
+      "routes": [
+        {
+          "phase": "decode",
+          "rows": 16,
+          "projection": 0,
+          "calls": 1,
+          "worker_ns": 42624509
+        },
+        {
+          "phase": "mixed",
+          "rows": 144,
+          "projection": 9,
+          "calls": 3,
+          "worker_ns": 356591295
+        },
+        {
+          "phase": "mixed",
+          "rows": 272,
+          "projection": 9,
+          "calls": 32,
+          "worker_ns": 5527343892
+        },
+        {
+          "phase": "mixed",
+          "rows": 400,
+          "projection": 9,
+          "calls": 3,
+          "worker_ns": 700816619
+        },
+        {
+          "phase": "mixed",
+          "rows": 528,
+          "projection": 9,
+          "calls": 5,
+          "worker_ns": 1284853342
+        },
+        {
+          "phase": "mixed",
+          "rows": 656,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 317642459
+        },
+        {
+          "phase": "mixed",
+          "rows": 784,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 710620792
+        },
+        {
+          "phase": "mixed",
+          "rows": 912,
+          "projection": 9,
+          "calls": 1,
+          "worker_ns": 398427615
+        },
+        {
+          "phase": "prefill",
+          "rows": 1024,
+          "projection": 9,
+          "calls": 2,
+          "worker_ns": 735457967
+        },
+        {
+          "phase": "verify",
+          "rows": 16,
+          "projection": 2,
+          "calls": 4,
+          "worker_ns": 162130698
+        },
+        {
+          "phase": "verify",
+          "rows": 32,
+          "projection": 6,
+          "calls": 1,
+          "worker_ns": 51006365
+        },
+        {
+          "phase": "verify",
+          "rows": 48,
+          "projection": 6,
+          "calls": 4,
+          "worker_ns": 238103917
+        },
+        {
+          "phase": "verify",
+          "rows": 64,
+          "projection": 6,
+          "calls": 40,
+          "worker_ns": 2677123773
+        }
+      ],
+      "accepted_per_round": 2.488372093023256
+    }
+  ],
+  "complete": true,
+  "identity": {
+    "host": "liteserver-cf0e-2.novalocal",
+    "cards": "4,5",
+    "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+    "weights_index": "77042094076611b69791a610065f28b7013b8c621795fa86ddccc8bac7d1b9df",
+    "workload": "437c635f79a7ff1f44493d82cc258df9fc507f224d48508bb207c5175f9e300e",
+    "context": 1024,
+    "budget": 1024,
+    "prefill_cap": 256,
+    "capacity": 8
+  },
+  "input_lengths": [
+    511,
+    768,
+    895,
+    512,
+    896,
+    767,
+    511,
+    768,
+    895,
+    512,
+    896,
+    767,
+    511,
+    768,
+    895,
+    512,
+    896,
+    767,
+    511,
+    768,
+    895,
+    512,
+    896,
+    767
+  ],
+  "output_lengths": [
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64
+  ],
+  "head_manifest": "ad8140846a79c33d337b6bfe2f895a492b928e60648443351fff99bd234545da",
+  "mixed_sampling_and_rng_exact": true
+}
