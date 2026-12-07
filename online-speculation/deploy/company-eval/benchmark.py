@@ -95,10 +95,12 @@ def arguments():
         parser.error("Online updates require a holdout")
     if args.domain == "dspark":
         k8 = (args.width, args.candidates) == (8, 7)
+        k16 = (args.width, args.candidates, args.concurrency) == (16, 15, 1)
         k32 = args.width == 32 and args.candidates in (7, 15, 31) and args.concurrency == 1
+        reusable = args.serving_stream and args.repeats == 1 and args.concurrency == 1
         if (args.holdout or args.layers or args.temperature or (not official and args.stream % args.concurrency)
-                or not args.mtp or not (k8 or k32) or args.baseline_report):
-            parser.error("DeepSpec requires paired greedy AR, MTP3 and fixed Orthrus (K8/7 or single-request K32)")
+                or not args.mtp or not (k8 or k16 or k32) or (args.baseline_report and not reusable)):
+            parser.error("DeepSpec requires paired greedy AR, MTP3 and fixed Orthrus (K8/7 or single-request K16/K32)")
     if args.serving_stream and (
         args.domain != "dspark" or not os.environ.get("ORTHRUS_EVAL_NATIVE_PIN")
     ):
@@ -175,6 +177,10 @@ def reuse_baselines(path, report, workload, names):
     for key in ("domain", "context", "max_tokens", "concurrency", "temperature", "top_k"):
         if source["config"][key] != report["config"][key]:
             raise ValueError(f"Baseline generation setting differs: {key}")
+    if report["config"]["domain"] == "dspark":
+        for key in ("serving_stream", "repeats", "prefill_chunk", "batch_token_budget"):
+            if source["config"][key] != report["config"][key]:
+                raise ValueError(f"Baseline serving setting differs: {key}")
     if json.loads(path.with_name("workload.json").read_text()) != workload:
         raise ValueError("Baseline tokenized requests or order differ")
     phases = {}
@@ -687,7 +693,8 @@ def main():
         report["scheduler"] = {key: common[key] for key in (
             "max_model_len", "max_num_batched_tokens", "max_num_seqs", "prefix_cache",
             "long_prefill_token_threshold", "async_scheduling")}
-    verifier = {"orthrus_verify_rows": 8} if wide else {}
+    verify_rows = 16 if args.domain == "dspark" and args.width == 16 else 8 if wide else 4
+    verifier = {"orthrus_verify_rows": verify_rows} if wide else {}
     arms.append(("fixed", ServingConfig(
         **common, **verifier, speculative_method="orthrus", speculative_tokens=args.candidates,
         orthrus_head=args.head, orthrus_block_size=args.width, orthrus_online_layers=args.layers,
@@ -696,7 +703,7 @@ def main():
     report["arm_settings"] = {name: dict(method=config.speculative_method,
                                         candidates=config.speculative_tokens)
                               for name, config in arms}
-    report["arm_settings"]["fixed"]["verify_rows"] = 8 if wide else 4
+    report["arm_settings"]["fixed"]["verify_rows"] = verify_rows
     if args.serving_stream:
         report["scheduler"].pop("async_scheduling")
         for name, settings in report["arm_settings"].items():

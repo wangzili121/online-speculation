@@ -17,6 +17,7 @@ case "${1:-}" in
   inference|dspark|dspark-matrix|dspark-compact|replay-native) profile=fixed;;
   dspark-serving) profile=serving;;
   dspark-k32) profile=k32;;
+  dspark-widths) profile=widths;;
 esac
 native_pin=
 gdn_prefill_patch=
@@ -31,7 +32,7 @@ case "$profile" in
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
     default_image=orthrus-qwen38-company:0ae5958-forward
     verifier_rows=8;;
-  fixed|serving|k32)
+  fixed|serving|k32|widths)
     qwen_pin=e1a0f70776b90a8db2eb79a00a214b4ecfa92834
     native_pin=3e5d21ce475a24d41d6ba933e0376cc6f5cee38a
     learner_pin=d06690bf7fde3d9ac6cae8293fd80ea9e977fa8b
@@ -41,10 +42,14 @@ case "$profile" in
     elif [[ "$profile" == k32 ]]; then
       qwen_pin=45c05b48bd76feb1bde70a8b0b90a0cc045700d8
       learner_pin=
+    elif [[ "$profile" == widths ]]; then
+      qwen_pin=7b8b32afd1988b43e67b1b97ce600bc737996c36
+      learner_pin=
     fi
     default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-gdn-tail-fixed"
+    if [[ "$profile" == widths ]]; then default_image="${default_image%-fixed}-dspark-widths"; fi
     verifier_rows=8;;
-  *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward, fixed, serving or k32' >&2; exit 2;;
+  *) echo 'ORTHRUS_EVAL_PROFILE must be baseline, forward, fixed, serving, k32 or widths' >&2; exit 2;;
 esac
 image="${EVAL_IMAGE:-$default_image}"
 case "${1:-}" in
@@ -56,12 +61,13 @@ esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
 dspark-serving  Run the same subset once per concurrency with a 2048-token output cap and streaming refill
 dspark-k32     Compare AR, MTP3 and fixed Orthrus K32/31 on the three DeepSpec subsets at concurrency 1
+dspark-widths  Run AR, MTP3 and K8/7, K16/15, K32/31 once on the same three datasets at concurrency 1
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -167,7 +173,7 @@ sources() {
     if [[ -n "$native_pin" ]]; then
       copy_git_tree "$qwen_checkout" "$native_pin:$qwen" "$ctx/native/qwen" || return
       # The serving release already contains the same short-tail recurrence.
-      if [[ "$profile" != serving && "$profile" != k32 ]]; then
+      if [[ "$profile" != serving && "$profile" != k32 && "$profile" != widths ]]; then
         git -C "$ctx/qwen" apply --no-index "$here/gdn-prefill-tail.patch" || return
       fi
       git -C "$ctx/native/qwen" apply --no-index "$here/gdn-prefill-tail.patch" || return
@@ -460,6 +466,18 @@ dspark_run() {
                     --temperature 0 --layers 0 --holdout 0 --mtp)
   RUN_DIR="$RUN_DIR/preflight" run "${options[@]}" --preflight
   cat "$RUN_DIR/preflight/run.log"
+  if [[ "$profile" == widths ]]; then
+    local inventory card
+    local -a cards
+    inventory="$(npu-smi info)"
+    IFS=, read -r -a cards <<< "$NPU_DEVICES"
+    for card in "${cards[@]}"; do
+      if ! grep -Eq "No running processes found in NPU ${card}([[:space:]|]|$)" <<< "$inventory"; then
+        printf 'NPU %s is not confirmed idle\n' "$card" >&2
+        return 1
+      fi
+    done
+  fi
   run "${options[@]}" --device-probe
   python3 "$here/summary_dspark.py" "$RUN_DIR"
 }
@@ -511,6 +529,24 @@ dspark() {
     dspark_run --stream 24 --context 1024 --max-tokens 192 "$@"
   fi
   cat "$RUN_DIR/summary.md"
+}
+
+dspark_widths() {
+  if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then run --help; return; fi
+  export DATASETS=dspark EVAL_LOG_TO_CONSOLE=0 BASELINE_REPORT=
+  local root="${RUN_DIR:-$state/results/dspark-widths-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  local draft_width draft_candidates
+  prepare
+  ensure_head
+  for draft_width in 8 16 32; do
+    draft_candidates=$((draft_width - 1))
+    RUN_DIR="$root/k$draft_width" dspark_run --stream official --official-limit 64 --context 2048 \
+      --max-input-tokens 1792 --prefill-chunk 0 --batch-token-budget 1024 --serving-stream \
+      --deepspec-datasets gsm8k humaneval mt-bench --max-tokens 256 "$@" --concurrency 1 --repeats 1
+    export BASELINE_REPORT="$root/k8/report.json"
+  done
+  python3 "$here/summary_dspark.py" "$root" --widths
+  printf 'Results: %s\n' "$root"
 }
 
 overnight() {
@@ -586,6 +622,7 @@ PY
 
 case "${1:-}" in
   dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32) mode="$1"; shift; dspark "$mode" "$@";;
+  dspark-widths) shift; dspark_widths "$@";;
   replay-native) shift; run --replay-native "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;

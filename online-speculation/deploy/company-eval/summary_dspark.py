@@ -22,11 +22,12 @@ def load_run(root):
     config = report["config"]
     concurrency = config["concurrency"]
     k8 = (config["width"], config["candidates"]) == (8, 7)
+    k16 = (config["width"], config["candidates"], concurrency) == (16, 15, 1)
     k32 = config["width"] == 32 and config["candidates"] in (7, 15, 31) and concurrency == 1
     if (not report["complete"] or report.get("deepspec_revision") != DEEPSPEC_REV
             or not config["mtp"] or config["layers"] or config["temperature"]
-            or concurrency not in (1, 2, 4) or not (k8 or k32)
-            or report["arm_settings"]["fixed"]["verify_rows"] != 8):
+            or concurrency not in (1, 2, 4) or not (k8 or k16 or k32)
+            or report["arm_settings"]["fixed"]["verify_rows"] != (16 if k16 else 8)):
         raise ValueError("Expected a complete paired DeepSpec inference report")
     workload = json.loads((root / "workload.json").read_text())
     sampling = workload.get("sampling")
@@ -214,13 +215,20 @@ def render(report, measured):
     return rows, lines
 
 
-def summarize(root, concurrency_levels=()):
-    runs = [load_run(root / f"c{size}") for size in concurrency_levels] if concurrency_levels else [load_run(root)]
+def summarize(root, concurrency_levels=(), widths=()):
+    if widths:
+        runs = [load_run(root / f"k{width}") for width in widths]
+    elif concurrency_levels:
+        runs = [load_run(root / f"c{size}") for size in concurrency_levels]
+    else:
+        runs = [load_run(root)]
     reference, prompts, _ = runs[0]
     rows, lines = [], ["# Qwen3.8-27B · DeepSpec prompts", ""]
     for index, (report, workload, measured) in enumerate(runs):
         if concurrency_levels and report["config"]["concurrency"] != concurrency_levels[index]:
             raise ValueError("Report concurrency differs from its matrix directory")
+        if widths and report["config"]["width"] != widths[index]:
+            raise ValueError("Report draft width differs from its directory")
         for key in ("model_hashes", "head_hashes", "tp", "source_pins", "packages", "host", "physical_devices",
                     "image_id", "scheduler", "sampling", "gdn_prefill_patch", "arm_settings"):
             expected = reference.get(key)
@@ -228,14 +236,23 @@ def summarize(root, concurrency_levels=()):
             if key == "scheduler" and expected and actual:
                 expected = {k: v for k, v in expected.items() if k != "max_num_seqs"}
                 actual = {k: v for k, v in actual.items() if k != "max_num_seqs"}
+            if widths and key == "arm_settings":
+                expected = {k: v for k, v in expected.items() if k != "fixed"}
+                actual = {k: v for k, v in actual.items() if k != "fixed"}
             if actual != expected:
                 raise ValueError(f"Matrix has different {key}")
         for key in ("context", "max_tokens", "max_input_tokens", "stream", "seed", "repeats", "official_limit", "deepspec_datasets", "serving_stream", "width", "candidates"):
+            if widths and key in ("width", "candidates"):
+                continue
             if reference["config"].get(key) != report["config"].get(key):
                 raise ValueError(f"Matrix has different {key}")
         if workload != prompts:
             raise ValueError("Matrix has different input tokens or per-dataset order")
         current_rows, current_lines = render(report, measured)
+        if widths:
+            current_lines[0] = f"## K{widths[index]}"
+            if index:
+                current_rows = [row for row in current_rows if row["draft_width"] is not None]
         rows.extend(current_rows)
         lines.extend([*current_lines, ""])
     with (root / "results.csv").open("w", encoding="utf-8", newline="") as stream:
@@ -250,5 +267,8 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("--matrix", nargs="*", type=int, choices=(1, 2, 4),
                         help="Concurrency directories to combine (default for --matrix: 1 2 4)")
+    parser.add_argument("--widths", action="store_true", help="Combine the K8, K16 and K32 results")
     args = parser.parse_args()
-    summarize(args.root, () if args.matrix is None else args.matrix or (1, 2, 4))
+    if args.widths and args.matrix is not None:
+        parser.error("Choose either --widths or --matrix")
+    summarize(args.root, () if args.matrix is None else args.matrix or (1, 2, 4), (8, 16, 32) if args.widths else ())
