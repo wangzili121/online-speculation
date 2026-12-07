@@ -1,0 +1,29 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index a9859fa..686ea67 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -625,6 +625,7 @@ def linear_bf16_m128_wide(x: pl.Tensor, w: pl.Tensor, out: pl.Tensor, first_row:
+ @pl.jit.inline
+ def linear_projection_pair_m128(
+     x: pl.Tensor, w: pl.Tensor, out: pl.Tensor, use_row_bands: pl.constexpr = False,
++    panel_k: pl.constexpr = 256,
+ ):
+     rows = pl.tensor.dim(x, 0)
+     width = pl.tensor.dim(w, 0)
+@@ -651,12 +652,12 @@ def linear_projection_pair_m128(
+                 col = task % panels * 128
+             acc = pl.tile.create([128, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Acc)
+             acc_next = pl.tile.create([128, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Acc)
+-            for k in pl.pipeline(0, inner // 256, stage=2):
+-                wmat = pl.load(w, [col, k * 256], [128, 256], target_memory=pl.MemorySpace.Mat)
++            for k in pl.pipeline(0, inner // panel_k, stage=2):
++                wmat = pl.load(w, [col, k * panel_k], [128, panel_k], target_memory=pl.MemorySpace.Mat)
+                 wt = pl.tile.transpose_view(wmat)
+-                xmat = pl.load(x, [row, k * 256], [128, 256], target_memory=pl.MemorySpace.Mat)
++                xmat = pl.load(x, [row, k * panel_k], [128, panel_k], target_memory=pl.MemorySpace.Mat)
+                 acc = pl.tile.matmul_acc(acc, xmat, wt, init_cond=k == 0)
+-                xnext = pl.load(x, [row + 128, k * 256], [128, 256], target_memory=pl.MemorySpace.Mat)
++                xnext = pl.load(x, [row + 128, k * panel_k], [128, panel_k], target_memory=pl.MemorySpace.Mat)
+                 acc_next = pl.tile.matmul_acc(acc_next, xnext, wt, init_cond=k == 0)
+             pl.store(acc_next, [row + 128, col], out)
+             pl.store(acc, [row, col], out)

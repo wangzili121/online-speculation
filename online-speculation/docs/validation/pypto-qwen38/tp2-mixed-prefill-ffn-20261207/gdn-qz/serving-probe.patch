@@ -1,0 +1,39 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index a9859fa..d8f3533 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -6695,7 +6695,8 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+             active_rows = pl.cast(pl.read(row_offsets, [last]) + pl.read(counts, [last]), pl.INDEX)
+         else:
+             active_rows = rows
+-        pair_mixed_ffn = pl.cast(qkv_mode == 14, pl.INT32)
++        pair_mixed_qz = pl.cast(qkv_mode == 15, pl.INT32)
++        pair_mixed_ffn = pl.cast(qkv_mode == 14, pl.INT32) + pair_mixed_qz
+         native_prefill = pl.cast(qkv_mode == 9, pl.INT32) + pair_mixed_ffn
+         forward_mode = verify_mode + (2 - verify_mode) * native_prefill
+         paired_target = pl.cast(qkv_mode == 13, pl.INT32)
+@@ -6887,6 +6888,11 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                     ow = pl.slice(delta_out, [5120, 3072], [linear * 5120, 0])
+                     if use_large_mixed == 1:
+                         linear_gdn_qz_synced(normalized, qw, zw, projected, z)
++                    elif pair_mixed_qz == 1:
++                        linear_projection_pair_m128(normalized, qw, projected, use_row_bands=True)
++                        linear_bf16_m16_tail(normalized, qw, projected)
++                        linear_projection_pair_m128(normalized, zw, z, use_row_bands=True)
++                        linear_bf16_m16_tail(normalized, zw, z)
+                     elif use_small_mixed_bands == 1:
+                         linear_bf16_bands(normalized, qw, projected)
+                         linear_bf16_bands(normalized, zw, z)
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 1ace26e..7d409fd 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -850,6 +850,8 @@ class TensorParallelRunner:
+                 qkv_mode = 13
+             if qkv_mode == 9 and 256 < rows < 1024 and rows % 256 == 16:
+                 qkv_mode = 14
++                if rows >= 528 and getattr(self, "_orthrus_pair_mixed_qz", False):
++                    qkv_mode = 15
+             fuse_target_top1 = 0
+             if inline_restore and getattr(self, "_orthrus_fuse_target_top1", True):
+                 logit_extent = logit_stride * len(slots)

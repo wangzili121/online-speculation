@@ -1,0 +1,853 @@
+{
+  "source": "902d3073860aef541ca1301f4669a412c1dfa966",
+  "card": "4",
+  "complete": true,
+  "checks": [
+    {
+      "layer": 0,
+      "rank": 0,
+      "rows": 272,
+      "median_us": {
+        "reference": 1122.0725,
+        "paired256": 1094.583
+      },
+      "samples_us": {
+        "reference": [
+          1124.383,
+          1123.302,
+          1120.843,
+          1125.483,
+          1134.103,
+          1119.843,
+          1105.492,
+          1109.753
+        ],
+        "paired256": [
+          1099.892,
+          1080.173,
+          1093.233,
+          1103.682,
+          1102.072,
+          1083.713,
+          1095.933,
+          1079.432
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 0,
+      "rank": 0,
+      "rows": 528,
+      "median_us": {
+        "reference": 1289.24,
+        "paired256": 1227.604
+      },
+      "samples_us": {
+        "reference": [
+          1314.675,
+          1282.914,
+          1294.655,
+          1328.785,
+          1282.384,
+          1311.735,
+          1279.894,
+          1283.825
+        ],
+        "paired256": [
+          1237.314,
+          1214.024,
+          1215.234,
+          1209.914,
+          1241.155,
+          1234.674,
+          1232.674,
+          1222.534
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 0,
+      "rank": 0,
+      "rows": 784,
+      "median_us": {
+        "reference": 1391.816,
+        "paired256": 1290.5900000000001
+      },
+      "samples_us": {
+        "reference": [
+          1438.206,
+          1407.986,
+          1386.986,
+          1419.336,
+          1345.935,
+          1379.765,
+          1361.016,
+          1396.646
+        ],
+        "paired256": [
+          1348.716,
+          1281.054,
+          1302.615,
+          1298.905,
+          1293.545,
+          1283.625,
+          1287.635,
+          1275.474
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 0,
+      "rank": 1,
+      "rows": 272,
+      "median_us": {
+        "reference": 1180.568,
+        "paired256": 1142.163
+      },
+      "samples_us": {
+        "reference": [
+          1196.184,
+          1191.183,
+          1166.374,
+          1194.123,
+          1164.823,
+          1169.953,
+          1164.733,
+          1203.604
+        ],
+        "paired256": [
+          1150.763,
+          1138.813,
+          1126.663,
+          1138.053,
+          1145.513,
+          1147.204,
+          1148.233,
+          1131.063
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 0,
+      "rank": 1,
+      "rows": 528,
+      "median_us": {
+        "reference": 1216.819,
+        "paired256": 1137.033
+      },
+      "samples_us": {
+        "reference": [
+          1273.074,
+          1216.054,
+          1225.644,
+          1217.584,
+          1196.133,
+          1221.194,
+          1202.954,
+          1205.044
+        ],
+        "paired256": [
+          1182.144,
+          1159.283,
+          1198.084,
+          1135.573,
+          1135.763,
+          1137.243,
+          1136.823,
+          1124.582
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 0,
+      "rank": 1,
+      "rows": 784,
+      "median_us": {
+        "reference": 1315.08,
+        "paired256": 1223.6835
+      },
+      "samples_us": {
+        "reference": [
+          1324.355,
+          1350.686,
+          1318.725,
+          1323.365,
+          1294.045,
+          1311.435,
+          1311.385,
+          1297.365
+        ],
+        "paired256": [
+          1243.324,
+          1226.034,
+          1235.864,
+          1245.974,
+          1220.014,
+          1217.324,
+          1221.333,
+          1218.044
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 32,
+      "rank": 0,
+      "rows": 272,
+      "median_us": {
+        "reference": 1097.912,
+        "paired256": 1072.5025
+      },
+      "samples_us": {
+        "reference": [
+          1101.282,
+          1099.152,
+          1090.943,
+          1105.093,
+          1109.862,
+          1096.672,
+          1075.742,
+          1071.322
+        ],
+        "paired256": [
+          1069.792,
+          1082.653,
+          1103.702,
+          1048.602,
+          1079.983,
+          1055.692,
+          1075.213,
+          1048.632
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 32,
+      "rank": 0,
+      "rows": 528,
+      "median_us": {
+        "reference": 1231.469,
+        "paired256": 1151.9430000000002
+      },
+      "samples_us": {
+        "reference": [
+          1265.235,
+          1200.804,
+          1251.614,
+          1208.494,
+          1191.053,
+          1236.404,
+          1226.534,
+          1243.445
+        ],
+        "paired256": [
+          1162.853,
+          1137.723,
+          1160.573,
+          1143.313,
+          1134.583,
+          1135.403,
+          1165.084,
+          1218.923
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 32,
+      "rank": 0,
+      "rows": 784,
+      "median_us": {
+        "reference": 1344.08,
+        "paired256": 1259.4195
+      },
+      "samples_us": {
+        "reference": [
+          1335.755,
+          1326.385,
+          1336.605,
+          1355.456,
+          1341.095,
+          1366.025,
+          1381.336,
+          1347.065
+        ],
+        "paired256": [
+          1266.435,
+          1254.894,
+          1297.955,
+          1257.044,
+          1259.714,
+          1259.125,
+          1261.474,
+          1247.885
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 32,
+      "rank": 1,
+      "rows": 272,
+      "median_us": {
+        "reference": 1147.443,
+        "paired256": 1134.6525000000001
+      },
+      "samples_us": {
+        "reference": [
+          1115.553,
+          1221.384,
+          1152.963,
+          1147.003,
+          1147.883,
+          1178.164,
+          1142.423,
+          1131.003
+        ],
+        "paired256": [
+          1178.743,
+          1254.254,
+          1135.353,
+          1124.103,
+          1137.153,
+          1127.753,
+          1133.952,
+          1126.702
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 32,
+      "rank": 1,
+      "rows": 528,
+      "median_us": {
+        "reference": 1222.844,
+        "paired256": 1167.8985
+      },
+      "samples_us": {
+        "reference": [
+          1258.464,
+          1265.334,
+          1232.864,
+          1206.834,
+          1219.864,
+          1225.004,
+          1220.684,
+          1213.314
+        ],
+        "paired256": [
+          1185.434,
+          1164.543,
+          1170.584,
+          1165.213,
+          1181.993,
+          1158.773,
+          1174.444,
+          1145.843
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 32,
+      "rank": 1,
+      "rows": 784,
+      "median_us": {
+        "reference": 1323.54,
+        "paired256": 1243.2044999999998
+      },
+      "samples_us": {
+        "reference": [
+          1301.575,
+          1325.156,
+          1325.005,
+          1322.075,
+          1313.495,
+          1335.906,
+          1306.844,
+          1356.296
+        ],
+        "paired256": [
+          1243.514,
+          1247.844,
+          1251.304,
+          1234.914,
+          1251.054,
+          1234.714,
+          1242.895,
+          1219.763
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 60,
+      "rank": 0,
+      "rows": 272,
+      "median_us": {
+        "reference": 1086.0225,
+        "paired256": 1059.132
+      },
+      "samples_us": {
+        "reference": [
+          1085.542,
+          1081.302,
+          1085.903,
+          1095.342,
+          1084.453,
+          1086.142,
+          1091.643,
+          1098.022
+        ],
+        "paired256": [
+          1088.873,
+          1063.242,
+          1088.522,
+          1046.292,
+          1058.322,
+          1049.372,
+          1059.942,
+          1050.382
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 60,
+      "rank": 0,
+      "rows": 528,
+      "median_us": {
+        "reference": 1227.4389999999999,
+        "paired256": 1160.963
+      },
+      "samples_us": {
+        "reference": [
+          1231.504,
+          1221.694,
+          1208.074,
+          1255.455,
+          1244.014,
+          1223.374,
+          1209.194,
+          1251.785
+        ],
+        "paired256": [
+          1166.053,
+          1146.453,
+          1181.583,
+          1158.163,
+          1169.843,
+          1152.933,
+          1163.763,
+          1148.873
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 60,
+      "rank": 0,
+      "rows": 784,
+      "median_us": {
+        "reference": 1314.115,
+        "paired256": 1234.464
+      },
+      "samples_us": {
+        "reference": [
+          1308.825,
+          1315.985,
+          1306.545,
+          1330.905,
+          1312.995,
+          1314.475,
+          1324.345,
+          1313.755
+        ],
+        "paired256": [
+          1236.714,
+          1245.594,
+          1260.585,
+          1232.564,
+          1233.214,
+          1227.024,
+          1234.544,
+          1234.384
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 60,
+      "rank": 1,
+      "rows": 272,
+      "median_us": {
+        "reference": 1107.763,
+        "paired256": 1072.432
+      },
+      "samples_us": {
+        "reference": [
+          1107.953,
+          1133.743,
+          1099.213,
+          1115.913,
+          1105.253,
+          1121.913,
+          1107.573,
+          1096.292
+        ],
+        "paired256": [
+          1103.482,
+          1068.392,
+          1087.082,
+          1073.912,
+          1061.662,
+          1081.262,
+          1070.952,
+          1065.352
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 60,
+      "rank": 1,
+      "rows": 528,
+      "median_us": {
+        "reference": 1218.549,
+        "paired256": 1150.508
+      },
+      "samples_us": {
+        "reference": [
+          1227.054,
+          1196.114,
+          1209.883,
+          1204.053,
+          1215.724,
+          1284.045,
+          1221.374,
+          1249.605
+        ],
+        "paired256": [
+          1150.673,
+          1137.323,
+          1160.214,
+          1147.123,
+          1153.153,
+          1130.473,
+          1150.343,
+          1172.913
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    },
+    {
+      "layer": 60,
+      "rank": 1,
+      "rows": 784,
+      "median_us": {
+        "reference": 1317.08,
+        "paired256": 1237.174
+      },
+      "samples_us": {
+        "reference": [
+          1303.425,
+          1307.215,
+          1318.095,
+          1322.885,
+          1342.216,
+          1340.325,
+          1310.135,
+          1316.065
+        ],
+        "paired256": [
+          1240.834,
+          1238.804,
+          1255.694,
+          1219.494,
+          1235.544,
+          1222.294,
+          1226.034,
+          1275.504
+        ]
+      },
+      "precision": {
+        "paired256": [
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          },
+          {
+            "different": 0,
+            "tail_different": 0,
+            "reference_finite": true,
+            "paired_finite": true
+          }
+        ]
+      }
+    }
+  ]
+}
