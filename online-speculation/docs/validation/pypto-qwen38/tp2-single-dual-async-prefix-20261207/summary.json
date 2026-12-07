@@ -1,0 +1,84 @@
+{
+  "native_source": "3e5d21ce475a24d41d6ba933e0376cc6f5cee38a",
+  "orthrus_source": "ffa39f9874a0ad7e243696d7443637e274413987",
+  "native_source_adjustment": "Catch asyncio.TimeoutError for Python 3.10 SSE polling",
+  "profile": {
+    "devices": "two A2 on the same host",
+    "physical_adapter_ids": [
+      4,
+      5
+    ],
+    "tp": 2,
+    "context": 1024,
+    "token_budget": 1024,
+    "prefill_cap": 127,
+    "block_width": 8,
+    "candidates": 7,
+    "online_layers": 0,
+    "async_scheduling": true,
+    "prefix_cache": true
+  },
+  "greedy": [
+    {
+      "live": 1,
+      "requests": 12,
+      "output_tokens": 427,
+      "exact_against_serial_ar": true,
+      "proposed": 932,
+      "accepted": 267,
+      "rejected_rounds": 135,
+      "rounds": 145,
+      "verify_calls": 145
+    },
+    {
+      "live": 2,
+      "requests": 12,
+      "output_tokens": 427,
+      "exact_against_serial_ar": true,
+      "proposed": 859,
+      "accepted": 247,
+      "rejected_rounds": 125,
+      "rounds": 132,
+      "verify_calls": 74
+    }
+  ],
+  "temperature_1_top_k_8": [
+    {
+      "live": 1,
+      "requests": 6,
+      "proposed": 292,
+      "accepted": 126,
+      "rejected_rounds": 69,
+      "rounds": 74,
+      "verify_calls": 77
+    },
+    {
+      "live": 2,
+      "requests": 6,
+      "proposed": 287,
+      "accepted": 117,
+      "rejected_rounds": 69,
+      "rounds": 73,
+      "verify_calls": 45
+    }
+  ],
+  "prefix": [
+    {
+      "live": 1,
+      "cache_hits": 2,
+      "exact_against_serial_ar": true
+    },
+    {
+      "live": 2,
+      "cache_hits": 2,
+      "exact_against_serial_ar": true
+    }
+  ],
+  "scheduler_lookahead": 338,
+  "stream_disconnect": {
+    "closed_at": 1,
+    "cancelled": 1
+  },
+  "chat_exact": true,
+  "cpu_tests": 41
+}
