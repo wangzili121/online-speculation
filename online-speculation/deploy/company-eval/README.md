@@ -164,6 +164,8 @@ Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归
 
 `bash run.sh dspark-4k` 使用 4K 优化提交，在单请求下对比 greedy AR、MTP3、K8/7 和 K16/15。九个 DeepSpec 题集各取至多 64 条，每组一轮。输入和新生成 token 上限均为 2048，遇到 EOS 提前结束。汇总表记录 draft 接受数，`results.csv` 同时记录包含主模型补发 token 的每轮产出。原生 MTP3 的 TP2 路径使用 greedy。
 
+已有同一轮的完整 K8 和 K16 报告时，可设置 `RESUME_K8_FROM`、`RESUME_K16_FROM` 指向两个结果子目录，在新的 `RUN_DIR` 执行 `bash run.sh dspark-4k --widths 8,16,32`。脚本复用原评测镜像和基线，只测 K32/31，再生成三档汇总。若先前覆盖了非默认参数，补测时应传入相同的参数。
+
 ## 数据和对照组
 
 | 数据 | 请求流 | 独立留出 |
