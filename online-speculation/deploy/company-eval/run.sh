@@ -69,6 +69,7 @@ dspark-serving  Run the same subset once per concurrency with a 2048-token outpu
 dspark-k32     Compare AR, MTP3 and fixed Orthrus K32/31 on the three DeepSpec subsets at concurrency 1
 dspark-widths  Run AR, MTP3 and K8/7, K16/15, K32/31 once on the same three datasets at concurrency 1
                Pass --widths 8,16 as the first option to run K8 and K16 only
+               Set RESUME_K8_FROM to the completed k8 directory to reuse its results in a fresh RUN_DIR
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -364,6 +365,9 @@ run() {
           --entrypoint /bin/bash)
   else
     opt+=(-v "$(cd "$HEAD_ROOT" && pwd):/head:ro" -v "$(cd "$data" && pwd):/data:ro")
+    if [[ -n "${benchmark_override:-}" ]]; then
+      opt+=(-v "$benchmark_override:/opt/orthrus/benchmark.py:ro")
+    fi
     if [[ -n "${BASELINE_REPORT:-}" ]]; then
       local baseline_file baseline_workload
       baseline_file="$(file_path "$BASELINE_REPORT")"
@@ -545,14 +549,38 @@ dspark_widths() {
   fi
   export DATASETS=dspark EVAL_LOG_TO_CONSOLE=0 BASELINE_REPORT=
   local root="${RUN_DIR:-$state/results/dspark-widths-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
-  local draft_width draft_candidates
+  local draft_width draft_candidates k8_source="${RESUME_K8_FROM:-}" benchmark_override=
+  local SKIP_EVAL_BUILD="${SKIP_EVAL_BUILD:-0}"
+  if [[ -n "$k8_source" ]]; then
+    k8_source="$(cd -- "$k8_source" && pwd -P)"
+    [[ -s "$k8_source/report.json" && -s "$k8_source/workload.json" ]] || {
+      echo 'RESUME_K8_FROM must contain report.json and workload.json' >&2; return 2;
+    }
+    SKIP_EVAL_BUILD=1
+    benchmark_override="$here/benchmark.py"
+  fi
   prepare
   ensure_head
+  if [[ -n "$k8_source" ]]; then
+    python3 - "$k8_source/report.json" "$(docker image inspect --format '{{.Id}}' "$image")" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as stream:
+    report = json.load(stream)
+if not report['complete'] or report['config']['width'] != 8 or report['image_id'] != sys.argv[2]:
+    sys.exit('RESUME_K8_FROM requires a completed K8 result from this evaluation image')
+PY
+    mkdir -p "$root"
+    ln -sT -- "$k8_source" "$root/k8"
+  fi
   for draft_width in "${widths[@]}"; do
     draft_candidates=$((draft_width - 1))
-    RUN_DIR="$root/k$draft_width" dspark_run --stream official --official-limit 64 --context 2048 \
-      --max-input-tokens 1792 --prefill-chunk 0 --batch-token-budget 1024 --serving-stream \
-      --deepspec-datasets gsm8k humaneval mt-bench --max-tokens 256 "$@" --concurrency 1 --repeats 1
+    if [[ "$draft_width" != 8 || -z "$k8_source" ]]; then
+      RUN_DIR="$root/k$draft_width" dspark_run --stream official --official-limit 64 --context 2048 \
+        --max-input-tokens 1792 --prefill-chunk 0 --batch-token-budget 1024 --serving-stream \
+        --deepspec-datasets gsm8k humaneval mt-bench --max-tokens 256 "$@" --concurrency 1 --repeats 1
+    fi
     export BASELINE_REPORT="$root/k8/report.json"
   done
   python3 "$here/summary_dspark.py" "$root" --widths "${widths[@]}"

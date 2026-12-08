@@ -135,7 +135,7 @@ def init_report(args, tokenizer, head_mode, mask):
         offline_training_prompt_exclusion="normalized exact match" if args.exclude else "unverified",
         tp=2, objective="tv" if args.layers else None,
         packages={name: importlib.metadata.version(name) for name in ("pypto", "simpler", "torch", "transformers")},
-        image_id=os.environ.get("ORTHRUS_EVAL_IMAGE_ID"),
+        image_id=os.environ.get("ORTHRUS_EVAL_IMAGE_ID"), benchmark_sha256=digest(Path(__file__)),
         source_pins=dict(
             qwen=os.environ.get("ORTHRUS_EVAL_QWEN_PIN", "de3a3358c6781cfeb79b748cfa03cae7188c673c"),
             learner=os.environ.get("ORTHRUS_EVAL_LEARNER_PIN", "51774d35e4b408c50bc54acaf1bc5b1a9983a3d8")),
@@ -162,6 +162,15 @@ def init_report(args, tokenizer, head_mode, mask):
     return report, workload
 
 
+def request_batches(waves, serving_stream):
+    if not serving_stream:
+        return waves
+    cohorts = defaultdict(list)
+    for wave in waves:
+        cohorts[wave[0]["domain"]].extend(wave)
+    return list(cohorts.values())
+
+
 def reuse_baselines(path, report, workload, names):
     source = json.loads(path.read_text())
     for key in ("tp", "model_hashes", "dataset_hashes", "physical_devices", "packages"):
@@ -183,6 +192,7 @@ def reuse_baselines(path, report, workload, names):
                 raise ValueError(f"Baseline serving setting differs: {key}")
     if json.loads(path.with_name("workload.json").read_text()) != workload:
         raise ValueError("Baseline tokenized requests or order differ")
+    serving_stream = report["config"]["serving_stream"]
     phases = {}
     for name in names:
         if source["arm_settings"].get(name) != report["arm_settings"][name]:
@@ -193,9 +203,11 @@ def reuse_baselines(path, report, workload, names):
             if not workload[split]:
                 continue
             phase = source["phases"][f"{name}_{split}"]
-            ids = [[req["id"] for req in batch["requests"]] for batch in phase["batches"]]
-            expected = [[req["id"] for req in batch] for batch in workload[split]]
-            if ids != expected or phase["total"]["output_tok_s"] <= 0:
+            observed = [(batch["domain"], [req["id"] for req in batch["requests"]])
+                        for batch in phase["batches"]]
+            expected = [(batch[0]["domain"], [req["id"] for req in batch])
+                        for batch in request_batches(workload[split], serving_stream)]
+            if observed != expected or phase["total"]["output_tok_s"] <= 0:
                 raise ValueError(f"Baseline observations do not cover the workload: {name}_{split}")
             phases[f"{name}_{split}"] = phase
     if "mtp" in names and not phases["mtp_stream"]["total"]["counters"]["proposed"]:
@@ -429,12 +441,7 @@ async def run(engine, arm, args, report, workload, save):
             batches = []
             groups = defaultdict(list)
             start_version = learner.published_version if learner else 0
-            waves = workload[split]
-            if args.serving_stream:
-                cohorts = defaultdict(list)
-                for wave in waves:
-                    cohorts[wave[0]["domain"]].extend(wave)
-                waves = list(cohorts.values())
+            waves = request_batches(workload[split], args.serving_stream)
             unit = "datasets" if args.serving_stream else "batches"
             print(f"{name} round {repeat} starting ({len(waves)} {unit})", flush=True)
             for index, items in enumerate(waves, 1):
