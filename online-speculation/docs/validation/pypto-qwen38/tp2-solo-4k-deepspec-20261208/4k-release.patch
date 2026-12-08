@@ -1,0 +1,81 @@
+diff --git a/pypto-serving-qwen3.8-27B/docs/orthrus.md b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+index c1b6440..7c7343b 100644
+--- a/pypto-serving-qwen3.8-27B/docs/orthrus.md
++++ b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+@@ -148,11 +148,13 @@ convolution and Q/K normalization, residual reduction and RMSNorm, and
+ greedy vocabulary projection. The default verifier for this profile can
+ grow to sixteen rows. Set `--orthrus-verify-rows 8` to force the narrower path.
+ 
+-In the fixed-head single-request K8, K16, and K32 profiles at context 2048, the streaming
+-draft attention stores the already rounded BF16 QK scores before adding the
+-FP32 visibility bias. The second pass reuses these scores and preserves the
+-normalization and accumulation order. Draft attention writes into the buffer
+-consumed by the output projection, avoiding a device copy per layer.
++The fixed-head single-request K8, K16, and K32 profiles at context 2048 or
++4096 write draft attention directly into the output projection input. For
++actual lengths from 1025 through 2048, streaming draft attention caches the
++rounded BF16 QK scores before adding the FP32 visibility bias. The second
++pass reuses these scores and preserves the normalization and accumulation
++order. At greater lengths, the partitioned attention path processes the
++history once per partition and writes its merged output to the same buffer.
+ The draft block size controls proposal generation.
+ 
+ For fixed heads at draft block size eight, GDN convolution reads the target
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+index dc7d512..d7f14a0 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+@@ -348,8 +348,8 @@ def make_streaming_paged_attention(shape, *, physical_pages, pool_layers, one_pa
+         raise ValueError("positive physical page and cache-layer counts required")
+     if partition_tokens is not None and (not one_pass or partition_tokens < 128 or partition_tokens % 128):
+         raise ValueError("partitioned attention requires one-pass reduction in multiples of 128 tokens")
+-    if reuse_scores and (shape.context != 2048 or one_pass):
+-        raise ValueError("Score reuse requires two-pass streaming over a 2048-token context")
++    if reuse_scores and (shape.context not in (2048, 4096) or one_pass):
++        raise ValueError("Score reuse requires two-pass streaming with a 2048- or 4096-token context")
+     return _make_fixed_attention(shape, physical_pages=physical_pages, pool_layers=pool_layers,
+                                  capacity=None, skip_full_history_zero=True, one_pass=one_pass,
+                                  partition_tokens=partition_tokens, reuse_scores=reuse_scores)
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index 51b77ee..211498f 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -236,8 +236,8 @@ class OrthrusRunner(TensorParallelRunner):
+             rows = size * BLOCK
+             width = self.settings.draft_width
+             fixed_k16 = width == 16 and self.settings.fixed_k16_solo
+-            fixed_2k_solo = (self.learner is None and self.settings.max_num_seqs == 1
+-                             and self.settings.max_model_len == 2048 and width in (8, 16, 32))
++            fixed_solo = (self.learner is None and self.settings.max_num_seqs == 1
++                          and self.settings.max_model_len in (2048, 4096) and width in (8, 16, 32))
+             entry = make_draft_program(pool_pages=self.pool_blocks, batch_size=size, gdn_valid_rows=True,
+                                        physical_block_rows=physical_rows, context=self.settings.max_model_len,
+                                        capture_layer=self.learner.layers[0] if self.learner else None,
+@@ -249,8 +249,8 @@ class OrthrusRunner(TensorParallelRunner):
+                                        fuse_draft_top1=self.learner is None and (width == 8 or fixed_k16) and size < 4,
+                                        fuse_wide_draft_top1=self._supports_wide_draft_greedy(size),
+                                        fuse_draft_m32_top1=width == 32 and self.settings.fixed_wide_verification and size == 1,
+-                                       reuse_streaming_scores=fixed_2k_solo,
+-                                       direct_attention_output=fixed_2k_solo)
++                                       reuse_streaming_scores=fixed_solo,
++                                       direct_attention_output=fixed_solo)
+             ids, row_ids, cos, sin, table, bias, valid, decisions, plan = [
+                 torch.empty_like(value, device="meta") for value in self._draft_inputs(size)]
+             program = entry.compile(ids, row_ids, *banks, *suffix, *state, cos, sin, table, bias,
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/verification.py b/pypto-serving-qwen3.8-27B/serving/orthrus/verification.py
+index 5a1e5ec..79bc491 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/verification.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/verification.py
+@@ -104,6 +104,12 @@ def proposal_probabilities(logits, params):
+             or params.temperature == 0):
+         return probabilities(logits, params)
+     if k is None:
++        if params.temperature == 1 and params.top_p == 1 and logits.numel():
++            # Match the reference FP32 softmax without a mask or division by one.
++            low, high = torch.aminmax(logits)
++            if not (isfinite(float(low)) and isfinite(float(high))):
++                raise ValueError("Sampling requires finite one-dimensional CPU logits")
++            return logits.float().softmax(dim=0)
+         if params.top_p == 1 or logits.numel() <= MAX_NUCLEUS_SHORTLIST:
+             return probabilities(logits, params)
+     elif k > MAX_LOCAL_TOP_K or k >= logits.numel():
