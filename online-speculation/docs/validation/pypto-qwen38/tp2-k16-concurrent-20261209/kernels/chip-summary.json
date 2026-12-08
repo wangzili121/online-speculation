@@ -1,0 +1,70 @@
+{
+  "history-1533-direct": {
+    "raw_sha256": "adbec603c73b468e7843c072695fa99f674fc33933e4b62b0e4d7f253734c88c",
+    "run_epoch": 14,
+    "device_interval_us": 572.4,
+    "block_events": 1184,
+    "output_copy_block_events": 0,
+    "kernel_block_events": {
+      "orthrus_l1_zero_source_3": 16,
+      "orthrus_direct_paged_attention_3_aic_spmd": 192,
+      "orthrus_direct_paged_attention_3_aiv_spmd": 384,
+      "orthrus_l1_zero_source_8": 16,
+      "orthrus_direct_paged_attention_8_aic_spmd": 192,
+      "orthrus_direct_paged_attention_8_aiv_spmd": 384
+    }
+  },
+  "history-1533-reference": {
+    "raw_sha256": "e6c9ef97c0da5850c10205dbfe6767eb48529d1ebf156a5d321ae66d4a8243fb",
+    "run_epoch": 16,
+    "device_interval_us": 1177.32,
+    "block_events": 1952,
+    "output_copy_block_events": 768,
+    "kernel_block_events": {
+      "orthrus_l1_zero_source_3": 16,
+      "orthrus_direct_paged_attention_3_aic_spmd": 192,
+      "orthrus_direct_paged_attention_3_aiv_spmd": 384,
+      "orthrus_store_attention_block_spmd": 384,
+      "orthrus_l1_zero_source_8": 16,
+      "orthrus_direct_paged_attention_8_aic_spmd": 192,
+      "orthrus_direct_paged_attention_8_aiv_spmd": 384,
+      "orthrus_store_attention_block_0_spmd": 384
+    }
+  },
+  "history-8176-direct": {
+    "raw_sha256": "786de08781c941b4155a119e98ac1ced33bf2726eb438b47937341844a023136",
+    "run_epoch": 30,
+    "device_interval_us": 4544.46,
+    "block_events": 5024,
+    "output_copy_block_events": 0,
+    "kernel_block_events": {
+      "orthrus_split_zero_source": 16,
+      "orthrus_split_history_aic_spmd": 768,
+      "orthrus_split_history_aiv_spmd": 1536,
+      "orthrus_merge_history_spmd": 192,
+      "orthrus_split_zero_source_0": 16,
+      "orthrus_split_history_0_aic_spmd": 768,
+      "orthrus_split_history_0_aiv_spmd": 1536,
+      "orthrus_merge_history_0_spmd": 192
+    }
+  },
+  "history-8176-reference": {
+    "raw_sha256": "3bce1cd81465710a2f241d24d16e075c72410194f172b62fb76fcbc733e88896",
+    "run_epoch": 32,
+    "device_interval_us": 4690.4800000000005,
+    "block_events": 5792,
+    "output_copy_block_events": 768,
+    "kernel_block_events": {
+      "orthrus_split_zero_source": 16,
+      "orthrus_split_history_aic_spmd": 768,
+      "orthrus_split_history_aiv_spmd": 1536,
+      "orthrus_merge_history_spmd": 192,
+      "orthrus_store_attention_block_spmd": 384,
+      "orthrus_split_zero_source_0": 16,
+      "orthrus_split_history_0_aic_spmd": 768,
+      "orthrus_split_history_0_aiv_spmd": 1536,
+      "orthrus_merge_history_0_spmd": 192,
+      "orthrus_store_attention_block_0_spmd": 384
+    }
+  }
+}

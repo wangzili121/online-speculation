@@ -1,0 +1,388 @@
+From 01fa9a8e0ac72f12799e30718d3fff0cd391b30b Mon Sep 17 00:00:00 2001
+From: wangzili <wangzili14@huawei.com>
+Date: Wed, 9 Dec 2026 01:27:58 +0800
+Subject: [PATCH] Batch fixed K16 drafts and optimize TP2 verification and
+ attention
+
+---
+ pypto-serving-qwen3.8-27B/docs/orthrus.md     | 12 +++
+ .../serving/distributed.py                    | 18 ++--
+ .../serving/orthrus/kernels/draft.py          | 28 ++++--
+ .../serving/orthrus/kernels/greedy.py         | 94 +++++++++++++++++++
+ .../orthrus/kernels/paged_attention.py        |  4 +-
+ .../serving/orthrus/kernels/row_layout.py     |  2 +-
+ .../serving/orthrus/runner.py                 | 20 ++--
+ .../tests/test_orthrus.py                     | 10 +-
+ 8 files changed, 163 insertions(+), 25 deletions(-)
+
+diff --git a/pypto-serving-qwen3.8-27B/docs/orthrus.md b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+index 74f7195..5ce5041 100644
+--- a/pypto-serving-qwen3.8-27B/docs/orthrus.md
++++ b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+@@ -59,6 +59,16 @@ in the same service can use Orthrus.
+ --max-num-seqs 8 --orthrus-block-size 8 --num-speculative-tokens 7 --orthrus-verify-rows auto
+ ```
+ 
++A fixed K16 head can batch four draft blocks in one M64 program. At 2K and
++4K, `auto` selects an eight-row verifier for two to four requests with at
++least eight configured candidates. The greedy verifier restores accepted
++prefixes on the device. Sixteen-row verification remains a single-request
++option.
++
++```bash
++--max-num-seqs 4 --max-model-len 2048 --orthrus-block-size 16 --num-speculative-tokens 15 --orthrus-verify-rows auto
++```
++
+ Set the batch token budget to at least the request capacity times the
+ anchor-plus-candidate width. With a positive prefill cap, Orthrus preserves
+ each request's chunk boundaries when the budget can hold one full prefill
+@@ -162,6 +172,8 @@ rounded BF16 QK scores before adding the FP32 visibility bias. The second
+ pass reuses these scores and preserves the normalization and accumulation
+ order. At greater lengths, the partitioned attention path processes the
+ history once per partition and writes its merged output to the same buffer.
++At 8192, fixed K16 can use the same output path for one or two draft
++blocks. Each block writes into its own rows of the shared projection input.
+ The draft block size controls proposal generation.
+ 
+ For fixed heads at draft block size eight, GDN convolution reads the target
+diff --git a/pypto-serving-qwen3.8-27B/serving/distributed.py b/pypto-serving-qwen3.8-27B/serving/distributed.py
+index a4e51b9..a15c6d6 100644
+--- a/pypto-serving-qwen3.8-27B/serving/distributed.py
++++ b/pypto-serving-qwen3.8-27B/serving/distributed.py
+@@ -69,9 +69,9 @@ class ServingConfig:
+                 raise ValueError("Orthrus block size must include the anchor and all candidate positions")
+             if self.max_model_len not in CONTEXTS or self.prefix_cache or self.async_scheduling:
+                 raise ValueError(f"Orthrus requires context in {CONTEXTS} and synchronous scheduling with prefix caching off")
+-            if self.max_num_seqs > 2 and (
+-                    self.orthrus_online_layers or self.draft_width > 8):
+-                raise ValueError("More than two Orthrus requests require a fixed head and a block size up to eight")
++            if self.max_num_seqs > 2 and (self.orthrus_online_layers or (
++                    self.draft_width > 8 and (self.draft_width != 16 or self.max_num_seqs > 4))):
++                raise ValueError("More than two Orthrus requests require a fixed K8 head or up to four with K16")
+             if self.max_num_seqs > ORTHRUS_VERIFY_GROUP and (
+                     self.draft_width != 8 or self.speculative_tokens != 7 or self.orthrus_verify_rows != 8):
+                 raise ValueError("More than eight Orthrus requests require a fixed K8 head and eight-row verification")
+@@ -131,7 +131,8 @@ class ServingConfig:
+     def fixed_wide_verification(self):
+         return (self.speculative_method == "orthrus" and self.orthrus_verify_rows in (8, 16)
+                 and not self.orthrus_online_layers
+-                and (self.draft_width == 32 or (self.draft_width == 16 and self.max_num_seqs == 1)))
++                and (self.draft_width == 32 or (self.draft_width == 16 and (
++                    self.max_num_seqs == 1 or self.max_model_len in (2048, 4096)))))
+ 
+     @property
+     def fixed_k16_solo(self):
+@@ -173,17 +174,18 @@ class ServingConfig:
+         block_size = int(width) if (width := os.environ.get("ORTHRUS_BLOCK_SIZE")) else None
+         online_layers = int(os.environ.get("ORTHRUS_ONLINE_LAYERS", "0"))
+         max_seqs = int(os.environ.get("MAX_NUM_SEQS", "32"))
++        context = int(os.environ.get("MAX_MODEL_LEN", "133120"))
+         verifier_rows = os.environ.get("ORTHRUS_VERIFY_ROWS", "auto")
+         if verifier_rows == "auto":
+             draft_width = candidates + 1 if block_size is None else block_size
+             fixed_k8 = method == "orthrus" and online_layers == 0 and draft_width == 8
+-            fixed_k16_solo = method == "orthrus" and online_layers == 0 and draft_width == 16 and max_seqs == 1
+-            if fixed_k16_solo and 8 <= candidates < 16:
+-                verifier_rows = "16"
++            fixed_k16 = method == "orthrus" and online_layers == 0 and draft_width == 16
++            if fixed_k16 and 8 <= candidates < 16 and (max_seqs == 1 or context in (2048, 4096)):
++                verifier_rows = "16" if max_seqs == 1 else "8"
+             else:
+                 verifier_rows = "8" if fixed_k8 and 4 <= candidates < 8 else "4"
+         return cls(Path(os.environ["MODEL_ROOT"]), tuple(map(int, assignment.split(","))),
+-                   int(os.environ.get("MAX_MODEL_LEN", "133120")),
++                   context,
+                    int(os.environ.get("MAX_NUM_BATCHED_TOKENS", "16384")),
+                    max_seqs,
+                    candidates,
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+index 87b35aa..916fe8d 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -13,7 +13,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                        gdn_valid_rows=False, physical_block_rows=32, context=512,
+                        row_parallel_tp=True, capture_layer=None, skip_padding_reduce=False,
+                        fuse_paired_attention=False, stream_ffn_weights=False, fuse_draft_top1=False,
+-                       fuse_wide_draft_top1=False, fuse_draft_m32_top1=False,
++                       fuse_wide_draft_top1=False, fuse_draft_m32_top1=False, fuse_draft_m64_top1=False,
+                        reuse_streaming_scores=False, direct_attention_output=False):
+     if context not in CONTEXTS:
+         raise ValueError(f"draft context must be one of {CONTEXTS}")
+@@ -49,7 +49,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+ 
+     import pypto.language as pl
+     import pypto.language.distributed as pld
+-    from .greedy import project_draft_greedy_m256, project_greedy_decisions, project_greedy_rows
++    from .greedy import project_draft_greedy_m64, project_draft_greedy_m256, project_greedy_decisions, project_greedy_rows
+     from .projection import orthrus_m16_row_projection
+     from serving.model import (
+         delta_gate, delta_normalize, embed, ffn_gate_up_nz_m16, ffn_gate_up_nz_m16_streaming,
+@@ -143,6 +143,15 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                                     clear_inactive_tail=False)
+             else:
+                 projection(x, weight, logits)
++    elif fuse_draft_m64_top1:
++        @pl.jit.inline(auto_scope=False)
++        def project_vocabulary(x: pl.Tensor, weight: pl.Tensor, logits: pl.Tensor,
++                               valid: pl.Tensor, decisions: pl.Tensor,
++                               rank: pl.Scalar[pl.INT32], select_greedy: pl.Scalar[pl.INT32]):
++            if select_greedy == 3:
++                project_draft_greedy_m64(x, weight, valid, decisions, rank)
++            else:
++                projection(x, weight, logits)
+     elif fuse_wide_draft_top1:
+         @pl.jit.inline(auto_scope=False)
+         def project_vocabulary(x: pl.Tensor, weight: pl.Tensor, logits: pl.Tensor,
+@@ -258,8 +267,8 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+ 
+     attention_rows = max(16, physical_block_rows)
+     copy_rows = min(physical_block_rows, 16)
+-    if direct_attention_output and (batch_size != 1 or rows_per_dispatch != attention_rows):
+-        raise ValueError("Direct attention output requires one full physical output block")
++    if direct_attention_output and physical_block_rows != attention_rows:
++        raise ValueError("Direct attention output requires full physical output blocks")
+     shape = AttentionShape(block_size=attention_rows, q_heads=12, kv_heads=2, page_size=128,
+                            query_tile=16 if context > 512 else attention_rows, context=context)
+     attention, _ = make_paged_attention(
+@@ -425,8 +434,13 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                     local_v = pl.slice(v, [attention_rows, 512], [first, 0])
+                     local_gate = pl.slice(gate, [attention_rows, 3072], [first, 0])
+                 if direct_attention_output:
+-                    attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
+-                              local_table, local_bias, attended, local_past, local_width, layer)
++                    if batch_size == 1:
++                        attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
++                                  local_table, local_bias, attended, local_past, local_width, layer)
++                    else:
++                        block_out = pl.slice(attended, [attention_rows, 3072], [first, 0])
++                        attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
++                                  local_table, local_bias, block_out, local_past, local_width, layer)
+                 else:
+                     local_output = pl.create_tensor([attention_rows, 3072], dtype=pl.BF16)
+                     attention(local_q, local_k, local_v, local_gate, key_pool, value_pool,
+@@ -658,7 +672,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                 slot_third, past_third, width_third, slot_fourth, past_fourth, width_fourth, begin,
+                 fuse_conv_qk, window, signal, rank, device=rank)
+             if not fuse_draft_top1 and begin == 64 - group_layers and select_greedy != 0:
+-                if fuse_wide_draft_top1 or fuse_draft_m32_top1:
++                if fuse_wide_draft_top1 or fuse_draft_m32_top1 or fuse_draft_m64_top1:
+                     if select_greedy == 1:
+                         select_draft(logits[rank], valid[rank], decisions[rank], rank, device=rank)
+                 else:
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+index 885f52f..b40f989 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/greedy.py
+@@ -219,3 +219,97 @@ def project_draft_greedy_m256(x: pl.Tensor, weight: pl.Tensor, valid: pl.Tensor,
+                         pl.write(record, [0, 1], pl.read(best, [token // 128, row]))
+                         pl.write(record, [0, 2], pl.cast(1., pl.FP32))
+             decisions[row:row + 1, :] = record
++
++
++@pl.jit.inline(auto_scope=False)
++def project_draft_greedy_m64(x: pl.Tensor, weight: pl.Tensor, valid: pl.Tensor,
++                      decisions: pl.Tensor, rank: pl.Scalar[pl.INT32]):
++    # Match the M64 and K512 reduction used by the unfused draft projection.
++    best = pl.create_tensor([1024, 64], dtype=pl.FP32)
++    ids = pl.create_tensor([1024, 64], dtype=pl.INT32)
++    flags = pl.create_tensor([1024, 64], dtype=pl.FP32)
++    blocks = pl.system.available_cluster_count()
++    for worker in pl.spmd(blocks, name_hint="orth_draft_vocab_pair",
++                          optimizations=[pl.cross_core_slot(slot_num=1)]):
++        for panel in pl.range(worker, VOCAB // 128, blocks):
++            column = panel * 128
++            acc = pl.tile.create([64, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Acc)
++            for k in pl.pipeline(0, 10, stage=2):
++                coeff = pl.load(weight, [column, k * 512], [128, 512], target_memory=pl.MemorySpace.Mat)
++                lhs = pl.load(x, [0, k * 512], [64, 512], target_memory=pl.MemorySpace.Mat)
++                acc = pl.tile.matmul_acc(acc, lhs, pl.tile.transpose_view(coeff), init_cond=k == 0)
++            for lane in pl.split_aiv(2, mode=pl.SplitMode.UP_DOWN):
++                logits = pl.tile.cast(pl.aiv_shard(acc), pl.BF16, mode="rint")
++                for band in pl.range(2):
++                    first = lane * 32 + band * 16
++                    bits = pl.tile.slice(logits, [16, 128], [band * 16, 0])
++                    dot = pl.tile.cast(bits, pl.FP32)
++                    ramp = pl.tile.col_expand(pl.tile.full([16, 128], dtype=pl.INT32, value=0),
++                                               pl.tile.arange(0, [1, 128], dtype=pl.INT32))
++                    scratch = pl.create_tile([16, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
++                    is_finite = pl.tile.select(pl.tile.cmps(pl.tile.abs(dot), MAX_VALUE, cmp_type=3),
++                                               pl.tile.full([16, 128], dtype=pl.FP32, value=1.0), 0.0)
++                    panel_finite = pl.tile.row_min(is_finite, scratch)
++                    panel_score = pl.tile.row_max(dot, scratch)
++                    target = pl.tile.row_expand_add(pl.tile.full([16, 128], dtype=pl.FP32, value=0.0),
++                                                   panel_score)
++                    tied = pl.tile.cmp(dot, target, cmp_type=0)
++                    candidate_indices = pl.tile.select(tied, pl.tile.cast(ramp, pl.FP32), 248320.0)
++                    panel_token = pl.tile.cast(pl.tile.row_min(candidate_indices, scratch), pl.INT32)
++                    pl.tile.store(pl.tile.reshape(panel_score, [1, 16]), [panel, first], best)
++                    pl.tile.store(pl.tile.reshape(panel_token, [1, 16]), [panel, first], ids)
++                    pl.tile.store(pl.tile.reshape(panel_finite, [1, 16]), [panel, first], flags)
++    for pad in pl.spmd(54, name_hint="orth_vocab_candidates_pad"):
++        i = pad + VOCAB // 128
++        best[i:i + 1, :] = pl.full([1, 64], dtype=pl.FP32, value=MIN_SCORE)
++        ids[i:i + 1, :] = pl.full([1, 64], dtype=pl.INT32, value=MISSING)
++        flags[i:i + 1, :] = pl.full([1, 64], dtype=pl.FP32, value=1.)
++    score_groups = pl.create_tensor([8, 64], dtype=pl.FP32)
++    id_groups = pl.create_tensor([8, 64], dtype=pl.INT32)
++    flag_groups = pl.create_tensor([8, 64], dtype=pl.FP32)
++    # Reduce across panels before packing the rank-local decision records.
++    for task in pl.spmd(16, name_hint="orth_vocab_candidate_groups"):
++        group = task // 2
++        start_row = task % 2 * 32
++        values = pl.load(best, [group * 128, start_row], [128, 32], target_memory=pl.MemorySpace.Vec)
++        tokens = pl.load(ids, [group * 128, start_row], [128, 32], target_memory=pl.MemorySpace.Vec)
++        finite = pl.load(flags, [group * 128, start_row], [128, 32], target_memory=pl.MemorySpace.Vec)
++        scores = pl.tile.col_max(values)
++        group_maxima = pl.tile.col_expand(values, scores)
++        group_matches = pl.tile.cmp(values, group_maxima, cmp_type=0)
++        panel_indices = pl.tile.reshape(pl.tile.arange(0, [1, 128], dtype=pl.INT32), [128, 1])
++        group_tokens = pl.tile.row_expand_add(tokens, pl.tile.mul(panel_indices, 128))
++        winners = pl.tile.col_min(pl.tile.select(group_matches, pl.cast(group_tokens, pl.FP32), 248320.0))
++        pl.tile.store(scores, [group, start_row], score_groups)
++        pl.tile.store(pl.cast(winners, pl.INT32), [group, start_row], id_groups)
++        pl.tile.store(pl.tile.col_min(finite), [group, start_row], flag_groups)
++    for worker in pl.spmd(64, name_hint="orth_vocab_pack_greedy"):
++        for row in pl.range(worker, 64, 64):
++            record = pl.full([1, 16], dtype=pl.FP32, value=0.)
++            pl.write(record, [0, 0], pl.cast(-1., pl.FP32))
++            if pl.read(valid, [row]) != 0:
++                score = pl.cast(MIN_SCORE, pl.FP32)
++                token = pl.cast(MISSING, pl.INT32)
++                bad = pl.cast(0, pl.INT32)
++                for group in pl.range(8):
++                    new_score = pl.read(score_groups, [group, row])
++                    local_token = pl.read(id_groups, [group, row])
++                    new_token = pl.cast(MISSING, pl.INT32)
++                    if local_token < 16384:
++                        new_token = pl.cast(group * 16384, pl.INT32) + local_token
++                    if pl.read(flag_groups, [group, row]) != 1.0:
++                        bad = pl.cast(1, pl.INT32)
++                    if new_score > score:
++                        score = new_score
++                        token = new_token
++                    elif new_score == score:
++                        token = pl.min(token, new_token)
++                pl.write(record, [0, 2], pl.cast(2., pl.FP32))
++                if bad == 0:
++                    if token < MISSING:
++                        global_token = pl.cast(token + rank * VOCAB, pl.INT32)
++                        pl.write(record, [0, 0], pl.cast(global_token, pl.FP32))
++                        # Use the winning panel's score to preserve signed zero.
++                        pl.write(record, [0, 1], pl.read(best, [token // 128, row]))
++                        pl.write(record, [0, 2], pl.cast(1., pl.FP32))
++            decisions[row:row + 1, :] = record
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+index d7f14a0..2b5d602 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+@@ -348,8 +348,8 @@ def make_streaming_paged_attention(shape, *, physical_pages, pool_layers, one_pa
+         raise ValueError("positive physical page and cache-layer counts required")
+     if partition_tokens is not None and (not one_pass or partition_tokens < 128 or partition_tokens % 128):
+         raise ValueError("partitioned attention requires one-pass reduction in multiples of 128 tokens")
+-    if reuse_scores and (shape.context not in (2048, 4096) or one_pass):
+-        raise ValueError("Score reuse requires two-pass streaming with a 2048- or 4096-token context")
++    if reuse_scores and (shape.context not in (2048, 4096, 8192) or one_pass):
++        raise ValueError("Score reuse requires two-pass streaming with a 2048-, 4096- or 8192-token context")
+     return _make_fixed_attention(shape, physical_pages=physical_pages, pool_layers=pool_layers,
+                                  capacity=None, skip_full_history_zero=True, one_pass=one_pass,
+                                  partition_tokens=partition_tokens, reuse_scores=reuse_scores)
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_layout.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_layout.py
+index 6531e3d..6ff8220 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_layout.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/row_layout.py
+@@ -6,7 +6,7 @@ def row_geometry(batch_size, physical_rows):
+         raise ValueError("expected 1, 2, 4, 8 or 16 draft blocks")
+     if (type(physical_rows) is not int or physical_rows not in (8, 16, 32)
+             or batch_size == 1 and physical_rows == 8
+-            or batch_size >= 4 and physical_rows != 8):
++            or batch_size >= 4 and physical_rows != 8 and (batch_size != 4 or physical_rows != 16)):
+         raise ValueError("invalid physical row count for the draft batch size")
+     return 32 * batch_size, physical_rows * batch_size
+ 
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index 9ae63d9..f9d0f40 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -236,21 +236,25 @@ class OrthrusRunner(TensorParallelRunner):
+             rows = size * BLOCK
+             width = self.settings.draft_width
+             fixed_k16 = width == 16 and self.settings.fixed_k16_solo
+-            fixed_solo = (self.learner is None and self.settings.max_num_seqs == 1
+-                          and self.settings.max_model_len in (2048, 4096) and width in (8, 16, 32))
++            context = self.settings.max_model_len
++            fast_attention = self.learner is None and (
++                self.settings.max_num_seqs == 1 and context in (2048, 4096) and width in (8, 16, 32)
++                or context == 8192 and width == 16 and size <= 2)
+             entry = make_draft_program(pool_pages=self.pool_blocks, batch_size=size, gdn_valid_rows=True,
+-                                       physical_block_rows=physical_rows, context=self.settings.max_model_len,
++                                       physical_block_rows=physical_rows, context=context,
+                                        capture_layer=self.learner.layers[0] if self.learner else None,
+                                        skip_padding_reduce=size < 4 and width < physical_rows
+                                        and (self.learner is None or width == 4),
+                                        fuse_paired_attention=self.learner is None
+                                        and width == 8 and physical_rows == 8,
+                                        stream_ffn_weights=self.learner is None and (width == 8 or fixed_k16),
+-                                       fuse_draft_top1=self.learner is None and (width == 8 or fixed_k16) and size < 4,
++                                       fuse_draft_top1=self.learner is None and (
++                                           width == 8 and size < 4 or width == 16 and size == 1),
+                                        fuse_wide_draft_top1=self._supports_wide_draft_greedy(size),
+                                        fuse_draft_m32_top1=width == 32 and self.settings.fixed_wide_verification and size == 1,
+-                                       reuse_streaming_scores=fixed_solo,
+-                                       direct_attention_output=fixed_solo)
++                                       fuse_draft_m64_top1=width == 16 and size == 4 and self.learner is None,
++                                       reuse_streaming_scores=fast_attention,
++                                       direct_attention_output=fast_attention)
+             ids, row_ids, cos, sin, table, bias, valid, decisions, plan = [
+                 torch.empty_like(value, device="meta") for value in self._draft_inputs(size)]
+             program = entry.compile(ids, row_ids, *banks, *suffix, *state, cos, sin, table, bias,
+@@ -423,6 +427,10 @@ class OrthrusRunner(TensorParallelRunner):
+                 and (self.settings.draft_width == 8 or fuse_m32_greedy)
+                 and getattr(self, "_orthrus_draft_decisions_only", fuse_m32_greedy)):
+             select_greedy = 3
++        if (self.settings.draft_width == 16 and size == 4 and self.learner is None
++                and getattr(self, "_orthrus_k16_m64_top1", True)
++                and all(slot.request.sampling.temperature == 0 for slot, _ in requests)):
++            select_greedy = 3
+         hidden, logit_buffers = self.draft_output[size]
+         logits = logit_buffers[logit_buffer]
+         fixed_k16 = self.settings.draft_width == 16 and self.settings.fixed_k16_solo
+diff --git a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+index ca956be..1bdbb3d 100644
+--- a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
++++ b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+@@ -16,6 +16,7 @@ import torch
+ 
+ from serving.distributed import SamplingParams, ServingConfig, draw, draw_cdf, probabilities
+ from serving.orthrus.checkpoint import FORMAT, POLICY, load_manifest, tensor_schema
++from serving.orthrus.kernels.row_layout import row_geometry
+ from serving.orthrus.runner import OrthrusRunner, TP_VOCAB, VERIFY_ROWS
+ from serving.orthrus.verification import (
+     SampledProposal, _batched_topk_probabilities, check_chunk, check_sampled_bonus, check_sampled_chunk,
+@@ -181,9 +182,14 @@ class ServingContractTest(unittest.TestCase):
+             grouped = replace(orth, max_num_seqs=4)
+             self.assertEqual(grouped.orthrus_verify_rows, 4)
+             self.assertEqual(replace(grouped, orthrus_verify_rows=8).orthrus_verify_rows, 8)
+-            for invalid in ({"orthrus_online_layers": 1}, {"orthrus_block_size": 16}):
++            k16 = replace(grouped, orthrus_block_size=16, speculative_tokens=15, orthrus_verify_rows=8)
++            self.assertEqual(k16.draft_width, 16)
++            self.assertEqual(row_geometry(4, 16), (128, 64))
++            for invalid in ({"orthrus_online_layers": 1}, {"orthrus_block_size": 32}):
+                 with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                     replace(grouped, **invalid)
++            with self.assertRaises(ValueError):
++                replace(k16, max_num_seqs=8)
+             for invalid in (
+                 {"orthrus_head": None}, {"speculative_tokens": 0}, {"speculative_tokens": 32},
+                 {"prefix_cache": True}, {"async_scheduling": True}, {"max_num_seqs": 33},
+@@ -288,6 +294,8 @@ class ServingContractTest(unittest.TestCase):
+                 ({**fixed, "ORTHRUS_BLOCK_SIZE": "8", "NUM_SPECULATIVE_TOKENS": "3"}, 4),
+                 ({**fixed, "ORTHRUS_BLOCK_SIZE": "16"}, 4),
+                 ({**fixed, "MAX_NUM_SEQS": "1", "ORTHRUS_BLOCK_SIZE": "16", "NUM_SPECULATIVE_TOKENS": "15"}, 16),
++                ({**fixed, "MAX_MODEL_LEN": "2048", "MAX_NUM_SEQS": "4",
++                  "ORTHRUS_BLOCK_SIZE": "16", "NUM_SPECULATIVE_TOKENS": "15"}, 8),
+                 ({**fixed, "MAX_NUM_SEQS": "1", "ORTHRUS_BLOCK_SIZE": "16", "NUM_SPECULATIVE_TOKENS": "15",
+                   "ORTHRUS_VERIFY_ROWS": "8"}, 8),
+                 ({**fixed, "ORTHRUS_ONLINE_LAYERS": "1"}, 4),
+-- 
+2.39.2 (Apple Git-143)
+
