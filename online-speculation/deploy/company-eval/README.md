@@ -162,6 +162,8 @@ Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归
 
 已有同镜像的完整 K8 结果时，可设置 `RESUME_K8_FROM=/path/to/previous-run/k8`，并使用新的 `RUN_DIR` 跳过 K8。保留原来的题集、生成配置和物理卡，后续档直接复用旧报告的 AR 和 MTP3 数据。
 
+`bash run.sh dspark-4k` 使用 4K 优化提交，在单请求下对比 greedy AR、MTP3、K8/7 和 K16/15。九个 DeepSpec 题集各取至多 64 条，每组一轮。输入和新生成 token 上限均为 2048，遇到 EOS 提前结束。汇总表记录 draft 接受数，`results.csv` 同时记录包含主模型补发 token 的每轮产出。原生 MTP3 的 TP2 路径使用 greedy。
+
 ## 数据和对照组
 
 | 数据 | 请求流 | 独立留出 |
