@@ -265,10 +265,12 @@ def summarize(root, concurrency_levels=(), widths=()):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--matrix", nargs="*", type=int, choices=(1, 2, 4),
-                        help="Concurrency directories to combine (default for --matrix: 1 2 4)")
-    parser.add_argument("--widths", action="store_true", help="Combine the K8, K16 and K32 results")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--matrix", nargs="*", type=int, choices=(1, 2, 4),
+                      help="Concurrency directories to combine (default for --matrix: 1 2 4)")
+    mode.add_argument("--widths", nargs="*", type=int, choices=(8, 16, 32),
+                      help="Draft-width directories to combine (default for --widths: 8 16 32)")
     args = parser.parse_args()
-    if args.widths and args.matrix is not None:
-        parser.error("Choose either --widths or --matrix")
-    summarize(args.root, () if args.matrix is None else args.matrix or (1, 2, 4), (8, 16, 32) if args.widths else ())
+    concurrency_levels = () if args.matrix is None else args.matrix or (1, 2, 4)
+    widths = () if args.widths is None else args.widths or (8, 16, 32)
+    summarize(args.root, concurrency_levels, widths)

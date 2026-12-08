@@ -43,7 +43,7 @@ case "$profile" in
       qwen_pin=45c05b48bd76feb1bde70a8b0b90a0cc045700d8
       learner_pin=
     elif [[ "$profile" == widths ]]; then
-      qwen_pin=7b8b32afd1988b43e67b1b97ce600bc737996c36
+      qwen_pin=348ee8f93cc4a3058deabbc3dbb275e10a943be8
       learner_pin=
     fi
     default_image="orthrus-qwen38-company:${qwen_pin:0:7}-${native_pin:0:7}-gdn-tail-fixed"
@@ -68,6 +68,7 @@ dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with t
 dspark-serving  Run the same subset once per concurrency with a 2048-token output cap and streaming refill
 dspark-k32     Compare AR, MTP3 and fixed Orthrus K32/31 on the three DeepSpec subsets at concurrency 1
 dspark-widths  Run AR, MTP3 and K8/7, K16/15, K32/31 once on the same three datasets at concurrency 1
+               Pass --widths 8,16 as the first option to run K8 and K16 only
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -533,19 +534,28 @@ dspark() {
 
 dspark_widths() {
   if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then run --help; return; fi
+  local -a widths=(8 16 32)
+  if [[ "${1:-}" == --widths ]]; then
+    case "${2:-}" in
+      8,16) widths=(8 16);;
+      8,16,32) ;;
+      *) echo 'dspark-widths: --widths must be 8,16 or 8,16,32' >&2; return 2;;
+    esac
+    shift 2
+  fi
   export DATASETS=dspark EVAL_LOG_TO_CONSOLE=0 BASELINE_REPORT=
   local root="${RUN_DIR:-$state/results/dspark-widths-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   local draft_width draft_candidates
   prepare
   ensure_head
-  for draft_width in 8 16 32; do
+  for draft_width in "${widths[@]}"; do
     draft_candidates=$((draft_width - 1))
     RUN_DIR="$root/k$draft_width" dspark_run --stream official --official-limit 64 --context 2048 \
       --max-input-tokens 1792 --prefill-chunk 0 --batch-token-budget 1024 --serving-stream \
       --deepspec-datasets gsm8k humaneval mt-bench --max-tokens 256 "$@" --concurrency 1 --repeats 1
     export BASELINE_REPORT="$root/k8/report.json"
   done
-  python3 "$here/summary_dspark.py" "$root" --widths
+  python3 "$here/summary_dspark.py" "$root" --widths "${widths[@]}"
   printf 'Results: %s\n' "$root"
 }
 
