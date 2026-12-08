@@ -1,0 +1,198 @@
+From cf702309e9826679bf89e4c6a8bb3354e10c9182 Mon Sep 17 00:00:00 2001
+From: wangzili <wangzili14@huawei.com>
+Date: Tue, 8 Dec 2026 11:28:10 +0800
+Subject: [PATCH] Offer inverse-CDF sampling for single-request evaluation
+
+---
+ pypto-serving-qwen3.8-27B/docs/orthrus.md     |  7 ++++++
+ .../serving/distributed.py                    | 24 ++++++++++++++++++-
+ .../serving/orthrus/runner.py                 | 11 ++++++---
+ pypto-serving-qwen3.8-27B/serving/runtime.py  |  6 +++--
+ .../tests/test_orthrus.py                     | 20 +++++++++++++++-
+ 5 files changed, 61 insertions(+), 7 deletions(-)
+
+diff --git a/pypto-serving-qwen3.8-27B/docs/orthrus.md b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+index 7c7343b..74f7195 100644
+--- a/pypto-serving-qwen3.8-27B/docs/orthrus.md
++++ b/pypto-serving-qwen3.8-27B/docs/orthrus.md
+@@ -18,6 +18,13 @@ reads proposal logits in chunks as needed and uses request-local rejection
+ sampling. When several draft rows use the same small Top-K at temperature 1,
+ the CPU filters them together and preserves the same per-row normalization.
+ 
++For single-request evaluation with a fixed head, set
++`PYPTO_FULL_VOCAB_SAMPLER=cdf` on both the AR and Orthrus servers to use
++inverse-CDF categorical sampling for temperature 1, top-p 1 and no top-k.
++Sampling uses the same probabilities and rejection rule with a different
++random draw, so a seed reproduces its sequence within the same sampler.
++The default `torch` preserves the existing seeded behavior.
++
+ Fixed-head deployments accept 512, 1024, 2048, 4096 or 8192 as the
+ maximum prompt-plus-completion length. Above 1024 tokens the drafter streams
+ history pages, then splits the longest requests across groups of pages.
+diff --git a/pypto-serving-qwen3.8-27B/serving/distributed.py b/pypto-serving-qwen3.8-27B/serving/distributed.py
+index 96a9e3f..a4e51b9 100644
+--- a/pypto-serving-qwen3.8-27B/serving/distributed.py
++++ b/pypto-serving-qwen3.8-27B/serving/distributed.py
+@@ -37,6 +37,7 @@ class ServingConfig:
+     orthrus_peer_publication: bool = False
+     orthrus_device_feedback: bool = False
+     orthrus_compact_verify_capacity: int = 0
++    full_vocab_sampler: str = "torch"
+ 
+     def __post_init__(self):
+         if type(self.long_prefill_token_threshold) is not int or not 0 <= self.long_prefill_token_threshold <= self.max_model_len:
+@@ -47,6 +48,10 @@ class ServingConfig:
+             raise ValueError("Model directory does not exist")
+         if not 1 <= self.max_num_seqs <= 32:
+             raise ValueError("max_num_seqs must be in [1, 32]")
++        if self.full_vocab_sampler not in ("torch", "cdf"):
++            raise ValueError("PYPTO_FULL_VOCAB_SAMPLER must be torch or cdf")
++        if self.full_vocab_sampler == "cdf" and (self.max_num_seqs != 1 or self.orthrus_online_layers):
++            raise ValueError("CDF sampling requires single-request serving without online updates")
+         if not 1 <= self.max_model_len <= 262144:
+             raise ValueError("max_model_len exceeds the checkpoint position range")
+         if self.max_num_batched_tokens < self.max_num_seqs * (self.speculative_tokens + 1):
+@@ -133,6 +138,12 @@ class ServingConfig:
+         return (self.speculative_method == "orthrus" and self.draft_width == 16
+                 and self.max_num_seqs == 1 and not self.orthrus_online_layers)
+ 
++    def sampling_draw(self, params: SamplingParams):
++        if (self.full_vocab_sampler == "cdf" and params.temperature == 1
++                and params.top_p == 1 and params.top_k is None):
++            return draw_cdf
++        return draw
++
+     @classmethod
+     def from_env(cls):
+         if int(os.environ.get("TP", "2")) != 2 or int(os.environ.get("DP", "1")) != 1:
+@@ -189,7 +200,8 @@ class ServingConfig:
+                    orthrus_verify_rows=int(verifier_rows),
+                    orthrus_peer_publication=peer_publication == "1",
+                    orthrus_device_feedback=device_feedback == "1",
+-                   orthrus_compact_verify_capacity=int(os.environ.get("ORTHRUS_COMPACT_VERIFY_CAPACITY", "0")))
++                   orthrus_compact_verify_capacity=int(os.environ.get("ORTHRUS_COMPACT_VERIFY_CAPACITY", "0")),
++                   full_vocab_sampler=os.environ.get("PYPTO_FULL_VOCAB_SAMPLER", "torch"))
+ 
+ 
+ @dataclass(frozen=True)
+@@ -239,6 +251,16 @@ def draw(probs: torch.Tensor, generator: torch.Generator) -> int:
+     return int(torch.multinomial(probs, 1, generator=generator))
+ 
+ 
++def draw_cdf(probs: torch.Tensor, generator: torch.Generator) -> int:
++    """Sample the same categorical law using one uniform draw."""
++    cdf = probs.cumsum(dim=0, dtype=torch.float64)
++    total = cdf[-1]
++    value = torch.rand((), dtype=torch.float64, generator=generator) * total
++    # Rounding the product to total would make searchsorted return len(probs).
++    value = torch.minimum(value, torch.nextafter(total, total.new_zeros(())))
++    return int(torch.searchsorted(cdf, value, right=True))
++
++
+ def verify_drafts(target: list[torch.Tensor], proposals: list[torch.Tensor],
+                   draft_ids: list[int], params: SamplingParams,
+                   generator: torch.Generator) -> tuple[list[int], int]:
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index 211498f..9ae63d9 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -9,7 +9,7 @@ import numpy as np
+ import torch
+ from torch.nn.functional import pad
+ 
+-from ..distributed import ORTHRUS_VERIFY_GROUP, draw
++from ..distributed import ORTHRUS_VERIFY_GROUP
+ from ..kv_cache import KVCache
+ from ..runtime import BLOCK_SIZE, HIDDEN, SLOTS, TP_VOCAB, TensorParallelRunner, shared
+ from ..schedule import BatchSlot, RequestState
+@@ -457,7 +457,10 @@ class OrthrusRunner(TensorParallelRunner):
+                 return self._read_sampling_logits(logits, first + start, size)
+ 
+             top_k = request.sampling.top_k
+-            sample = self._sparse_draw if top_k is not None and top_k <= MAX_LOCAL_TOP_K else draw
++            if top_k is not None and top_k <= MAX_LOCAL_TOP_K:
++                sample = self._sparse_draw
++            else:
++                sample = self.settings.sampling_draw(request.sampling)
+             proposals.append(([], SampledProposal(count, read, request, sample)))
+         self.spec_stats["draft_ns"] += time.monotonic_ns() - started
+         self.spec_stats["proposed"] += len(greedy_rows)
+@@ -642,10 +645,12 @@ class OrthrusRunner(TensorParallelRunner):
+                         proposal_laws[index], slot.request, slot.generated_count)
+                 elif slot.request.sampling.temperature:
+                     proposal = proposal_laws[index]
++                    sample = (proposal.sample if proposal is not None
++                              else self.settings.sampling_draw(slot.request.sampling))
+                     emitted, count, accepted, done = check_sampled_chunk(
+                         sequences[index], offsets[index], len(chunk), target,
+                         proposal.distributions if proposal is not None else (),
+-                        slot.request.generator, sample=proposal.sample if proposal is not None else draw)
++                        slot.request.generator, sample=sample)
+                 else:
+                     emitted, count, accepted, done = check_chunk(
+                         sequences[index], offsets[index], [target(r) for r in range(len(chunk))])
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index be6cdac..4b555c6 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -21,7 +21,7 @@ from transformers import AutoConfig
+ from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5TextRotaryEmbedding
+ 
+ from .decode_dispatch import DecodeTaskArgsCache
+-from .distributed import ORTHRUS_VERIFY_GROUP, ServingConfig, probabilities, draw, verify_drafts
++from .distributed import ORTHRUS_VERIFY_GROUP, ServingConfig, probabilities, verify_drafts
+ from .kv_cache import KVCache
+ from .schedule import BatchSlot, RequestCapacityError, RequestState
+ from .weight import TextWeights, TP_BANK_SPECS
+@@ -980,7 +980,9 @@ class TensorParallelRunner:
+             if request.sampling.temperature != 0:
+                 raise TypeError('Compact greedy decision cannot serve stochastic sampling')
+             return probs
+-        return int(probs.argmax()) if request.sampling.temperature == 0 else draw(probs, request.generator)
++        if request.sampling.temperature == 0:
++            return int(probs.argmax())
++        return self.settings.sampling_draw(request.sampling)(probs, request.generator)
+ 
+     @staticmethod
+     def _merge_packed_decisions(host, valid_rows, rows):
+diff --git a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+index 4f8a394..ca956be 100644
+--- a/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
++++ b/pypto-serving-qwen3.8-27B/tests/test_orthrus.py
+@@ -14,7 +14,7 @@ from unittest.mock import Mock, call, patch
+ 
+ import torch
+ 
+-from serving.distributed import SamplingParams, ServingConfig, probabilities
++from serving.distributed import SamplingParams, ServingConfig, draw, draw_cdf, probabilities
+ from serving.orthrus.checkpoint import FORMAT, POLICY, load_manifest, tensor_schema
+ from serving.orthrus.runner import OrthrusRunner, TP_VOCAB, VERIFY_ROWS
+ from serving.orthrus.verification import (
+@@ -25,6 +25,24 @@ from serving.schedule import BatchSlot, RequestState
+ 
+ 
+ class ServingContractTest(unittest.TestCase):
++    def test_full_vocab_cdf_is_opt_in_and_respects_request_filters(self):
++        with TemporaryDirectory() as directory:
++            settings = ServingConfig(Path(directory), (0, 1), max_num_seqs=1)
++            full_vocab = SamplingParams(temperature=1)
++            self.assertIs(settings.sampling_draw(full_vocab), draw)
++            settings = replace(settings, full_vocab_sampler="cdf")
++            self.assertIs(settings.sampling_draw(full_vocab), draw_cdf)
++            for params in (SamplingParams(temperature=0), SamplingParams(temperature=.5),
++                           SamplingParams(temperature=1, top_p=.95), SamplingParams(temperature=1, top_k=1)):
++                self.assertIs(settings.sampling_draw(params), draw)
++            with self.assertRaisesRegex(ValueError, "single-request"):
++                replace(settings, max_num_seqs=2)
++        probs = torch.tensor([0., .2, 0., .8, 0.])
++        generators = [torch.Generator().manual_seed(14) for _ in range(2)]
++        samples = [[draw_cdf(probs, generator) for _ in range(100)] for generator in generators]
++        self.assertEqual(samples[0], samples[1])
++        self.assertEqual(set(samples[0]), {1, 3})
++
+     def test_packed_decision_fast_path_matches_the_reference(self):
+         from serving.runtime import TensorParallelRunner
+ 
+-- 
+2.39.2 (Apple Git-143)
+

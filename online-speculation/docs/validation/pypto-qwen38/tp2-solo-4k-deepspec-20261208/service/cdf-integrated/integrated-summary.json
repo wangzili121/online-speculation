@@ -1,0 +1,284 @@
+{
+  "eos": {
+    "all": {
+      "cdf": {
+        "ar": {
+          "requests": 3,
+          "output_tokens": 1815,
+          "elapsed_s": 100.597436445,
+          "tok_s": 18.0422092663596,
+          "output_lengths": [
+            237,
+            178,
+            1400
+          ],
+          "finish_reasons": [
+            "stop",
+            "stop",
+            "stop"
+          ]
+        },
+        "orthrus": {
+          "requests": 3,
+          "output_tokens": 1622,
+          "elapsed_s": 83.46163724,
+          "tok_s": 19.434078381853702,
+          "output_lengths": [
+            244,
+            178,
+            1200
+          ],
+          "finish_reasons": [
+            "stop",
+            "stop",
+            "stop"
+          ],
+          "rounds": 709,
+          "accepted_candidates_per_round": 1.2863187588152327,
+          "committed_tokens_per_round": 2.2834978843441465,
+          "draft_ms_per_round": 61.92971942313117,
+          "verify_ms_per_round": 38.848701486600845
+        },
+        "orthrus_vs_ar_pct": 7.714515971662617
+      },
+      "torch": {
+        "ar": {
+          "requests": 3,
+          "output_tokens": 1520,
+          "elapsed_s": 98.627561867,
+          "tok_s": 15.411513487981496,
+          "output_lengths": [
+            248,
+            187,
+            1085
+          ],
+          "finish_reasons": [
+            "stop",
+            "stop",
+            "stop"
+          ]
+        },
+        "orthrus": {
+          "requests": 3,
+          "output_tokens": 1470,
+          "elapsed_s": 113.766672419,
+          "tok_s": 12.921183056018588,
+          "output_lengths": [
+            216,
+            178,
+            1076
+          ],
+          "finish_reasons": [
+            "stop",
+            "stop",
+            "stop"
+          ],
+          "rounds": 630,
+          "accepted_candidates_per_round": 1.3317460317460317,
+          "committed_tokens_per_round": 2.3285714285714287,
+          "draft_ms_per_round": 110.58052084603175,
+          "verify_ms_per_round": 39.64440493174603
+        },
+        "orthrus_vs_ar_pct": -16.15889597024306
+      }
+    },
+    "gsm8k": {
+      "cdf": {
+        "ar": {
+          "requests": 1,
+          "output_tokens": 237,
+          "elapsed_s": 12.605819097,
+          "tok_s": 18.80084095895066,
+          "output_lengths": [
+            237
+          ],
+          "finish_reasons": [
+            "stop"
+          ]
+        },
+        "orthrus": {
+          "requests": 1,
+          "output_tokens": 244,
+          "elapsed_s": 11.171296179,
+          "tok_s": 21.84169107060965,
+          "output_lengths": [
+            244
+          ],
+          "finish_reasons": [
+            "stop"
+          ],
+          "rounds": 86,
+          "accepted_candidates_per_round": 1.8255813953488371,
+          "committed_tokens_per_round": 2.8255813953488373,
+          "draft_ms_per_round": 66.1729086627907,
+          "verify_ms_per_round": 41.18121560465116
+        },
+        "orthrus_vs_ar_pct": 16.174011142896827
+      },
+      "torch": {
+        "ar": {
+          "requests": 1,
+          "output_tokens": 248,
+          "elapsed_s": 16.29114571,
+          "tok_s": 15.222993177684863,
+          "output_lengths": [
+            248
+          ],
+          "finish_reasons": [
+            "stop"
+          ]
+        },
+        "orthrus": {
+          "requests": 1,
+          "output_tokens": 216,
+          "elapsed_s": 14.356094442,
+          "tok_s": 15.045874828468198,
+          "output_lengths": [
+            216
+          ],
+          "finish_reasons": [
+            "stop"
+          ],
+          "rounds": 79,
+          "accepted_candidates_per_round": 1.7215189873417722,
+          "committed_tokens_per_round": 2.721518987341772,
+          "draft_ms_per_round": 109.44187941772152,
+          "verify_ms_per_round": 40.50955455696203
+        },
+        "orthrus_vs_ar_pct": -1.1634922721787677
+      }
+    },
+    "humaneval": {
+      "cdf": {
+        "ar": {
+          "requests": 1,
+          "output_tokens": 178,
+          "elapsed_s": 9.521182557,
+          "tok_s": 18.69515671339942,
+          "output_lengths": [
+            178
+          ],
+          "finish_reasons": [
+            "stop"
+          ]
+        },
+        "orthrus": {
+          "requests": 1,
+          "output_tokens": 178,
+          "elapsed_s": 8.274221826,
+          "tok_s": 21.51259704455499,
+          "output_lengths": [
+            178
+          ],
+          "finish_reasons": [
+            "stop"
+          ],
+          "rounds": 70,
+          "accepted_candidates_per_round": 1.542857142857143,
+          "committed_tokens_per_round": 2.5285714285714285,
+          "draft_ms_per_round": 60.5228437,
+          "verify_ms_per_round": 40.100590842857144
+        },
+        "orthrus_vs_ar_pct": 15.070429065385804
+      },
+      "torch": {
+        "ar": {
+          "requests": 1,
+          "output_tokens": 187,
+          "elapsed_s": 12.117534407,
+          "tok_s": 15.432182300384039,
+          "output_lengths": [
+            187
+          ],
+          "finish_reasons": [
+            "stop"
+          ]
+        },
+        "orthrus": {
+          "requests": 1,
+          "output_tokens": 178,
+          "elapsed_s": 11.58714666,
+          "tok_s": 15.361849230274608,
+          "output_lengths": [
+            178
+          ],
+          "finish_reasons": [
+            "stop"
+          ],
+          "rounds": 65,
+          "accepted_candidates_per_round": 1.7384615384615385,
+          "committed_tokens_per_round": 2.723076923076923,
+          "draft_ms_per_round": 107.37859973846155,
+          "verify_ms_per_round": 40.98184324615384
+        },
+        "orthrus_vs_ar_pct": -0.45575582727325203
+      }
+    },
+    "mt-bench": {
+      "cdf": {
+        "ar": {
+          "requests": 1,
+          "output_tokens": 1400,
+          "elapsed_s": 78.470434791,
+          "tok_s": 17.841114347445544,
+          "output_lengths": [
+            1400
+          ],
+          "finish_reasons": [
+            "stop"
+          ]
+        },
+        "orthrus": {
+          "requests": 1,
+          "output_tokens": 1200,
+          "elapsed_s": 64.016119235,
+          "tok_s": 18.745278756977743,
+          "output_lengths": [
+            1200
+          ],
+          "finish_reasons": [
+            "stop"
+          ],
+          "rounds": 553,
+          "accepted_candidates_per_round": 1.1699819168173597,
+          "committed_tokens_per_round": 2.1681735985533455,
+          "draft_ms_per_round": 61.44792381012658,
+          "verify_ms_per_round": 38.32749268173598
+        },
+        "orthrus_vs_ar_pct": 5.067869595609964
+      },
+      "torch": {
+        "ar": {
+          "requests": 1,
+          "output_tokens": 1085,
+          "elapsed_s": 70.21888175,
+          "tok_s": 15.451684403960193,
+          "output_lengths": [
+            1085
+          ],
+          "finish_reasons": [
+            "stop"
+          ]
+        },
+        "orthrus": {
+          "requests": 1,
+          "output_tokens": 1076,
+          "elapsed_s": 87.823431317,
+          "tok_s": 12.251855613750296,
+          "output_lengths": [
+            1076
+          ],
+          "finish_reasons": [
+            "stop"
+          ],
+          "rounds": 486,
+          "accepted_candidates_per_round": 1.213991769547325,
+          "committed_tokens_per_round": 2.211934156378601,
+          "draft_ms_per_round": 111.19384912757201,
+          "verify_ms_per_round": 39.32489811934157
+        },
+        "orthrus_vs_ar_pct": -20.70860824331745
+      }
+    }
+  }
+}

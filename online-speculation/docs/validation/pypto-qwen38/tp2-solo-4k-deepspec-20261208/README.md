@@ -2,7 +2,7 @@
 
 ## 测量条件
 
-双 A2、TP2、单请求、固定 head、统一 P/D、同步、关闭前缀缓存，最大总上下文 4096。用同一服务进程和驻留权重切换起草程序。greedy 用固定 64 输出和跨页、跨 2048 边界的合成输入检查 AR 一致性。DeepSpec 的 GSM8K、HumanEval 和 MT-Bench 各取一条真实 prompt，用 2048 输出上限、temperature=1、top-p=1、全词表、EOS 自然停止。记录 SSE 端到端延迟、实际输入和输出 token、每轮提交数、起草与验证耗时。配对优化前后使用同一随机种子。
+双 A2、TP2、单请求、固定 head、统一 P/D、同步、关闭前缀缓存，最大总上下文 4096。用同一服务进程和驻留权重切换起草程序。greedy 用固定 64 输出和跨页、跨 2048 边界的合成输入检查 AR 一致性。DeepSpec 的 GSM8K、HumanEval 和 MT-Bench 各取首条符合上下文预算的真实 prompt（MT-Bench 用首轮），用 2048 输出上限、temperature=1、top-p=1、全词表、EOS 自然停止。记录 SSE 端到端延迟、实际输入和输出 token、每轮提交数、起草与验证耗时。配对优化前后使用同一随机种子。
 
 DeepSpec 实验报告的接受长度含主模型额外生成的 token。本测量同时保留实际接受候选数和投机轮实际提交输出数。PyPTO 原生 TP2 MTP3 的融合路径仅接收 greedy。同采样条件下的服务 baseline 是 PyPTO target-only AR。
 
@@ -54,3 +54,54 @@ MT-Bench 的 K8 输出 1614 token，K16 输出 1525 token，AR 输出 1119 token
 同一 Torch 环境下，手写与 Torch 一致的指数竞争过程在 136 组测试中保持 token 和 RNG 一致，单次抽样 11.05 → 11.40 ms。只把抽样批量化、保留逐行概率时，2/3/4 行通过概率、固定种子 token 和 RNG 逐项检查，省约 1.7%–5.8% CPU 时间；概率和抽样一起批处理会改变部分概率末位。保留这些结果作为独立候选比较。
 
 [指数竞争](sampling/draw-race.json) · [仅批量抽样](sampling/batch-exact-draw.json) · [批量概率与抽样](sampling/batch-full-vocab.json)
+
+### 逆 CDF 全词表抽样
+
+全词表分布的 FP32 softmax 和 Orthrus 的拒绝规则沿用原实现。抽样器用
+FP64 累积概率加一个均匀随机数选择 token。这个选择方式改变了同 seed 的随机轨迹，单独设为
+`PYPTO_FULL_VOCAB_SAMPLER=cdf`。同一抽样器和 seed 的重复测试比较输出，跨抽样器比较分布和服务速度。
+
+词表 248320、CPU 四线程上，Torch multinomial 与逆 CDF 单次抽样中位数为
+11.611 和 1.587 ms。五类分布各抽 120000 次，涵盖稀疏分布，分桶频率均落在预设容差内。
+1／2／4／8 线程的配对实验中，Torch 版逆 CDF 都快于 NumPy 组合，概率输出逐位一致。
+服务沿用四线程测量配置。
+
+| 真实题自然 EOS | AR（Torch） | K8（Torch） | AR（CDF） | K8（CDF） |
+| --- | ---: | ---: | ---: | ---: |
+| GSM8K | 15.74 | 15.83 | 19.09 | 24.61 |
+| HumanEval | 15.64 | 15.70 | 18.96 | 22.22 |
+| 合计 tok/s | 15.70 | 15.77 | 19.04 | 23.54 |
+
+以上为卡 6、7 上的候选试验，每题最多 2048 token。吞吐合计用总输出数除以总请求时间。
+AR 和 K8 均走相同的抽样器，保留各自自然输出长度。CDF 下 K8 对 AR 的合计增益为 23.7%。
+GSM8K 每轮起草 105.42 → 59.11 ms，验证 39.50 → 39.33 ms。HumanEval 每轮起草
+105.88 → 58.93 ms，验证 40.68 → 39.90 ms。每轮起草包含全词表回传、概率计算与抽样。
+
+[抽样分布和计时](sampling/inverse-cdf.json) · [线程及 NumPy 对照](sampling/thread-sweep.json) · [双卡抽样试验](sampling/111-cdf-pair67.json)
+
+### 正式配置复测
+
+同一对 A2 上使用 `cf70230` 的服务入口加载固定 head，先按
+`PYPTO_FULL_VOCAB_SAMPLER=cdf` 启动，再在独立请求之间切换抽样器和是否投机。
+同一组内 AR 与 K8 使用相同的抽样器、TP2、4K 上下文、固定 128-token prefill 分块和
+temperature=1。输出上限 2048，三个数据集各一条请求，MT-Bench 只取首轮。12 条计时请求
+全部自然结束，四组重复的 12-token 预热均可复现，42 项 CPU 测试通过。GSM8K 和
+HumanEval 共八组完整输出与此前同一抽样器的候选试验逐 token 一致。
+
+| 数据集 | AR（Torch）tok/s | K8（Torch）tok/s | AR（CDF）tok/s | K8（CDF）tok/s | 同为 CDF 时 K8 增益 | K8 实际提交 token/轮（CDF） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GSM8K | 15.22 | 15.05 | 18.80 | 21.84 | 16.17% | 2.83 |
+| HumanEval | 15.43 | 15.36 | 18.70 | 21.51 | 15.07% | 2.53 |
+| MT-Bench | 15.45 | 12.25 | 17.84 | 18.75 | 5.07% | 2.17 |
+| 合计 | 15.41 | 12.92 | 18.04 | 19.43 | 7.71% | 2.28 |
+
+合计为总输出 token 除以总请求耗时，包含 prefill 和 SSE。EOS 结束位置随解码器和抽样器而变，
+CDF 时 AR/K8 的输出长度分别为 237/244、178/178、1400/1200。四层后缀 head 的
+K8 平均每轮起草 110.58 → 61.93 ms，验证 39.64 → 38.85 ms。起草仍回传全词表 logits，
+并在主机计算分布。主机开销和 verifier 的实际计算时间都还有优化空间。
+
+这些结果用于比较同卡的 AR 和 Orthrus，覆盖 DeepSpec 的采样温度、输出上限和接受长度口径。
+正式全题集、多轮对话和同卡 greedy MTP3 对比仍待测。上游 `e03d0f1` 原生 MTP3 仅支持
+greedy，无法加入这一组 temperature=1 对照。
+
+[正式配置原始数据](service/cdf-integrated/111-integrated.json) · [汇总](service/cdf-integrated/integrated-summary.json) · [配置实现](https://github.com/wangzili121/Qwen3.8-27B/commit/cf702309e9826679bf89e4c6a8bb3354e10c9182) · [DSpark 评测设置](https://arxiv.org/html/2607.05147v1#S4.SS1) · [DeepSpec 官方入口](https://github.com/deepseek-ai/DeepSpec/blob/005e03b81cec38b7da6399833d609ee89a2587f2/eval.py#L27-L43)
