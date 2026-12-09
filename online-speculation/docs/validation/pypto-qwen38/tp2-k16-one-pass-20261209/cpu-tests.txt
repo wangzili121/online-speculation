@@ -1,0 +1,7 @@
+.../data/disk1/wangzili/qwen38-k16-one-pass-20261209/pypto-serving-qwen3.8-27B/serving/runtime.py:125: DeprecationWarning: RunConfig(platform=...) is deprecated; use backend_type and execution_mode instead.
+  self.runconfig = RunConfig(platform='a2a3', distributed_config=DistributedConfig(
+........................................
+----------------------------------------------------------------------
+Ran 43 tests in 1.045s
+
+OK
