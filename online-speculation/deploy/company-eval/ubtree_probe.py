@@ -7,11 +7,18 @@ import random
 from benchmark import atomic_json, benchmark_client, request_batches, stream_request
 
 
-DATASETS = ("mbpp", "humaneval", "livecodebench", "mt-bench")
+CODE_DATASETS = ("mbpp", "humaneval")
+DATASETS = (*CODE_DATASETS, "livecodebench", "mt-bench")
+MAX_LOGIT_GAP = 0.5
 
 
 def first_rejection(guesses, emitted):
     return next((i for i, (guess, token) in enumerate(zip(guesses, emitted)) if guess != token), None)
+
+
+def prefix_hits(proposed, truth):
+    miss = first_rejection(proposed, truth)
+    return min(len(proposed), len(truth)) if miss is None else miss
 
 
 def token_rank(scores, winner, target):

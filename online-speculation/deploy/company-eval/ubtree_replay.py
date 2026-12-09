@@ -9,18 +9,11 @@ import asyncio
 from collections import Counter
 
 from benchmark import atomic_json, benchmark_client, stream_request
-from ubtree_probe import first_rejection, saved_cases
+from ubtree_probe import CODE_DATASETS, MAX_LOGIT_GAP, prefix_hits, saved_cases
 
 
-DATASETS = ("mbpp", "humaneval")
 POLICIES = {"linear": (), "early": (0, 1), "middle": (2, 3, 4, 5)}
 SIDE_NODES = 3
-MAX_GAP = 0.5
-
-
-def prefix_hits(proposed, truth):
-    miss = first_rejection(proposed, truth)
-    return min(len(proposed), len(truth)) if miss is None else miss
 
 
 def budgeted_paths(guesses, depths, candidate):
@@ -31,7 +24,7 @@ def budgeted_paths(guesses, depths, candidate):
     if not eligible:
         return guesses, None, None
     gap, depth, token = min(eligible)
-    if gap > MAX_GAP:
+    if gap > MAX_LOGIT_GAP:
         return guesses, None, None
     primary = guesses[:trunk]
     alternate = [*guesses[:depth], token, *guesses[depth + 1:depth + SIDE_NODES]]
@@ -91,7 +84,7 @@ async def measure(engine, config, args, report, workload, result, output):
     app.state.engine = engine
     replay = TreeReplay(engine.runner)
     async with benchmark_client(app, 1, True) as client:
-        for domain, cases in saved_cases(args, report, workload, DATASETS):
+        for domain, cases in saved_cases(args, report, workload, CODE_DATASETS):
             paired = {policy: Counter() for policy in POLICIES}
             records = dict(requests=0, matched_requests=0, matched_output_tokens=0,
                            mismatches=dict.fromkeys(POLICIES, 0), policies={})
@@ -128,7 +121,7 @@ def run_replay(config, args, report, workload):
 
     output = args.output / "ubtree_replay.json"
     result = dict(complete=False, comparison="fixed candidate budget, oracle path replay",
-                  max_candidates=15, side_nodes=SIDE_NODES, max_logit_gap=MAX_GAP, context=args.context,
+                  max_candidates=15, side_nodes=SIDE_NODES, max_logit_gap=MAX_LOGIT_GAP, context=args.context,
                   max_tokens=args.max_tokens, source_pins=report["source_pins"], head_hashes=report["head_hashes"],
                   baseline=report["reused_baseline"], datasets={})
     atomic_json(output, result)
