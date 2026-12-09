@@ -84,27 +84,28 @@ def tree_delta(
 
 @pl.jit.inline
 def materialize_tree_tails(
-    k: pl.Tensor, qkv: pl.Tensor, ancestors: pl.Tensor, positions: pl.Tensor, tables: pl.Tensor,
-    key_pool: pl.Tensor, value_pool: pl.Tensor, count: pl.Scalar[pl.INT32], anchor: pl.Scalar[pl.INT32],
-    source_page: pl.Scalar[pl.INT32], layer: pl.Scalar[pl.INT32],
+    k: pl.Tensor, qkv: pl.Tensor, ancestors: pl.Tensor, jobs: pl.Tensor,
+    key_pool: pl.Tensor, value_pool: pl.Tensor, tail_count: pl.Scalar[pl.INT32],
+    anchor: pl.Scalar[pl.INT32], source_page: pl.Scalar[pl.INT32], layer: pl.Scalar[pl.INT32],
 ):
-    # Earlier pages are shared. Only the partial history page and new tree suffix
-    # are materialized for the existing paged attention reader.
+    # Each job owns one physical page. Nodes on a path use their own causal
+    # length when they read that page, even if it contains deeper candidates.
     pool = pl.tensor.dim(key_pool, 2)
     rows = 34 * pool * 128
     keys = pl.reshape(key_pool, [rows, 256])
     values = pl.reshape(value_pool, [rows, 256])
     with pl.spmd(64, name_hint="tree_attention_tails"):
-        task = pl.tile.get_block_idx()
-        node = task // 2
-        head = task % 2
-        if node < count:
+        for task in pl.range(pl.tile.get_block_idx(), tail_count * 2, 64):
+            job = task // 2
+            head = task % 2
             base = (layer * 2 + head) * pool
-            current_position = pl.read(positions, [node])
-            first = anchor // 128
-            partial = anchor % 128
-            dest = (base + pl.read(tables, [node, first])) * 128
-            if partial > 0:
+            page = pl.read(jobs, [job, 0])
+            node = pl.read(jobs, [job, 1])
+            logical = pl.read(jobs, [job, 2])
+            end = pl.read(jobs, [job, 3])
+            dest = (base + page) * 128
+            if logical == anchor // 128:
+                partial = anchor % 128
                 source = (base + source_page) * 128
                 for offset in pl.range(0, partial, 16):
                     valid = pl.min(partial - offset, 16)
@@ -114,17 +115,14 @@ def materialize_tree_tails(
                                            valid_shape=[valid, 256], target_memory=pl.MemorySpace.Vec)
                     pl.store(cached_key, [dest + offset, 0], keys)
                     pl.store(cached_value, [dest + offset, 0], values)
-            for depth in pl.range(current_position - anchor + 1):
-                row = pl.read(ancestors, [node, depth])
-                pos = anchor + depth
-                page = pl.read(tables, [node, pos // 128])
-                dst = (base + page) * 128 + pos % 128
+            for pos in pl.range(pl.max(anchor, logical * 128), end):
+                row = pl.read(ancestors, [node, pos - anchor])
+                dst = dest + pos % 128
                 key = pl.load(k, [row, head * 256], [1, 256], target_memory=pl.MemorySpace.Vec)
                 value = pl.load(qkv, [row, 6656 + head * 256], [1, 256], target_memory=pl.MemorySpace.Vec)
                 pl.store(key, [dst, 0], keys)
                 pl.store(value, [dst, 0], values)
     return key_pool, value_pool
-
 
 @pl.jit(auto_scope=False)
 def tree_model(
@@ -153,7 +151,7 @@ def tree_model(
     positions: pl.Tensor[[32], pl.INT32], slots: pl.Tensor[[32], pl.INT32],
     parents: pl.Tensor[[32], pl.INT32], ancestors: pl.Tensor[[32, 16], pl.INT32],
     cos: pl.Tensor[[32, 64], pl.BF16], sin: pl.Tensor[[32, 64], pl.BF16],
-    tables: pl.Tensor[[32, TABLE], pl.INT32],
+    tail_jobs: pl.Tensor[[64, 8], pl.INT32], tables: pl.Tensor[[32, TABLE], pl.INT32],
     conv: pl.InOut[pl.Tensor[[32, 48, 4, 5120], pl.BF16]],
     recurrent: pl.InOut[pl.Tensor[[32, 48, 24, 128, 128], pl.FP32]],
     keys: pl.InOut[pl.Tensor[[17, 2, POOL, 128, 256], pl.BF16]],
@@ -163,7 +161,7 @@ def tree_model(
     window: pld.DistributedTensor[[16384, 5120], pl.FP32],
     signals: pld.DistributedTensor[[2, 1], pl.INT32],
     rank: pl.Scalar[pl.INT32], count: pl.Scalar[pl.INT32],
-    anchor: pl.Scalar[pl.INT32], source_page: pl.Scalar[pl.INT32],
+    anchor: pl.Scalar[pl.INT32], source_page: pl.Scalar[pl.INT32], tail_count: pl.Scalar[pl.INT32],
 ):
     with pl.scope():
         hidden = pl.create_tensor([32, 5120], dtype=pl.BF16)
@@ -222,8 +220,8 @@ def tree_model(
                     ow = pl.slice(full_out, [5120, 3072], [full * 5120, 0])
                     linear_qkv_decode_band(norm, weight, qkv, 32)
                     prepare_heads(qkv, qkv, q_gamma, k_gamma, cos, sin, q, k, gate, 6144)
-                    materialize_tree_tails(k, qkv, ancestors, positions, tables, keys, values,
-                                           count, anchor, source_page, full)
+                    materialize_tree_tails(k, qkv, ancestors, tail_jobs, keys, values,
+                                           tail_count, anchor, source_page, full)
                     gqa_decode_pack(q, gate, counts, rows, positions, slots, tables, keys, values,
                                     qpacked, gpacked, ktail, vtail, full)
                     gqa_paged_workers(q, gate, ktail, vtail, counts, rows, positions, slots, tables,
@@ -262,7 +260,7 @@ def tree_model_host(
     positions: pl.Tensor[[2, 32], pl.INT32], slots: pl.Tensor[[2, 32], pl.INT32],
     parents: pl.Tensor[[2, 32], pl.INT32], ancestors: pl.Tensor[[2, 32, 16], pl.INT32],
     cos: pl.Tensor[[2, 32, 64], pl.BF16], sin: pl.Tensor[[2, 32, 64], pl.BF16],
-    tables: pl.Tensor[[2, 32, TABLE], pl.INT32],
+    tail_jobs: pl.Tensor[[2, 64, 8], pl.INT32], tables: pl.Tensor[[2, 32, TABLE], pl.INT32],
     conv: pl.InOut[pl.Tensor[[2, 32, 48, 4, 5120], pl.BF16]],
     recurrent: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]],
     keys: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]],
@@ -270,6 +268,7 @@ def tree_model_host(
     logits: pl.Out[pl.Tensor[[2, 32, 124160], pl.BF16]],
     decisions: pl.Out[pl.Tensor[[2, 32, 16], pl.FP32]],
     count: pl.Scalar[pl.INT32], anchor: pl.Scalar[pl.INT32], source_page: pl.Scalar[pl.INT32],
+    tail_count: pl.Scalar[pl.INT32],
 ):
     window_buffer = pld.alloc_window_buffer([16384, 5120], dtype=pl.FP32)
     signal_buffer = pld.alloc_window_buffer([2, 1], dtype=pl.INT32)
@@ -281,6 +280,6 @@ def tree_model_host(
                    delta_out[rank], delta_a[rank], delta_b[rank], delta_conv[rank], delta_a_log[rank],
                    delta_dt[rank], delta_norm[rank], full_qkv[rank], full_q_gamma[rank], full_k_gamma[rank],
                    full_out[rank], counts[rank], rows[rank], positions[rank], slots[rank], parents[rank],
-                   ancestors[rank], cos[rank], sin[rank], tables[rank], conv[rank], recurrent[rank],
+                   ancestors[rank], cos[rank], sin[rank], tail_jobs[rank], tables[rank], conv[rank], recurrent[rank],
                    keys[rank], values[rank], logits[rank], decisions[rank], window, signals,
-                   rank, count, anchor, source_page, device=rank)
+                   rank, count, anchor, source_page, tail_count, device=rank)

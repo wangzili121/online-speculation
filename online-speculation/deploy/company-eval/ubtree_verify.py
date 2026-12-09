@@ -2,6 +2,7 @@
 
 from time import monotonic_ns
 
+import numpy as np
 import torch
 from serving.kv_cache import KVCache
 from serving.orthrus.runner import candidate_count
@@ -12,8 +13,7 @@ from ubtree_parallel import ParallelTreeRunner
 from ubtree_search import ddtree_prefixes
 from ubtree_verify_kernel import tree_model_host
 from ubtree_vocab import (
-    PANEL, PANELS, PANEL_CHOICES, ROWS, VOCAB, gather_panels_host, normalized_shortlist,
-    panel_moments_host, select_panels,
+    CANDIDATES, ROWS, SEGMENTS, VOCAB, merge_segment_candidates, segment_candidates_host,
 )
 
 NODES = 32
@@ -53,6 +53,33 @@ def walk_tree(decisions, edges):
         node = child
 
 
+def tail_layout(position, parents, paths, block, allocate):
+    """Choose one compatible leaf page chain for each node's causal read."""
+    first = position // block
+    inner = set(parents[1:])
+    tables = [None] * len(paths)
+    materialized = {}
+    jobs = []
+    for leaf, path in enumerate(paths):
+        if leaf in inner:
+            continue
+        leaf_pages = []
+        for logical in range(first, (position + len(path) - 1) // block + 1):
+            end = min(position + len(path), (logical + 1) * block)
+            last_node = path[end - position - 1]
+            key = logical, last_node
+            if key not in materialized:
+                page = allocate()
+                materialized[key] = page
+                jobs.append((page, last_node, logical, end))
+            leaf_pages.append(materialized[key])
+        for depth, node in enumerate(path):
+            if tables[node] is None:
+                pages = (position + depth) // block - first + 1
+                tables[node] = leaf_pages[:pages]
+    return tables, jobs
+
+
 class SharedTreeRunner(ParallelTreeRunner):
     """Store node states in the target's existing 32 resident slots."""
 
@@ -73,14 +100,14 @@ class SharedTreeRunner(ParallelTreeRunner):
             shared((NODES, TREE_DEPTH), torch.int32),
             shared((NODES, 64), torch.bfloat16),
             shared((NODES, 64), torch.bfloat16),
+            shared((2 * NODES, 8), torch.int32),
             shared((NODES, self.table_blocks), torch.int32),
         ]
         self.tree_decisions = shared((NODES, 16), torch.float32)
-        self.vocab_stats = shared((PANELS, 2 * ROWS), torch.float32)
-        self.vocab_panels = shared((ROWS, PANEL_CHOICES), torch.int32)
-        self.vocab_candidates = shared((ROWS, PANEL_CHOICES * PANEL), torch.bfloat16)
-        for field, tensor in enumerate([*self.tree_inputs, self.tree_decisions, self.vocab_stats,
-                                        self.vocab_panels, self.vocab_candidates]):
+        self.vocab_candidates = shared((ROWS, SEGMENTS, CANDIDATES), torch.int32)
+        self.vocab_moments = shared((ROWS, SEGMENTS, 16), torch.float32)
+        for field, tensor in enumerate([*self.tree_inputs, self.tree_decisions,
+                                        self.vocab_candidates, self.vocab_moments]):
             self._host_slabs[f"ddtree_{field}"] = tensor
 
     def compile_programs(self):
@@ -96,14 +123,12 @@ class SharedTreeRunner(ParallelTreeRunner):
             torch.empty_like(ids, device="meta"), *banks,
             *(torch.empty_like(arg, device="meta") for arg in layout), *resident,
             meta((NODES, 124160), torch.bfloat16), torch.empty_like(self.tree_decisions, device="meta"),
-            NODES, 0, 0, config=self.runconfig)
+            NODES, 0, 0, 0, config=self.runconfig)
         vocab_logits = meta((ROWS, VOCAB), torch.bfloat16)
-        self.vocab_reduce = panel_moments_host.compile(
-            vocab_logits, torch.empty_like(self.vocab_stats, device="meta"), config=self.runconfig)
-        self.vocab_gather = gather_panels_host.compile(
-            vocab_logits, torch.empty_like(self.vocab_panels, device="meta"), ROWS,
-            torch.empty_like(self.vocab_candidates, device="meta"), config=self.runconfig)
-        return [*programs, self.shared_tree_program, self.vocab_reduce, self.vocab_gather]
+        self.vocab_shortlist = segment_candidates_host.compile(
+            vocab_logits, ROWS, torch.empty_like(self.vocab_candidates, device="meta"),
+            torch.empty_like(self.vocab_moments, device="meta"), config=self.runconfig)
+        return [*programs, self.shared_tree_program, self.vocab_shortlist]
 
     def start(self):
         super().start()
@@ -115,34 +140,39 @@ class SharedTreeRunner(ParallelTreeRunner):
 
     def _pack_tree(self, position, parents, ids, paths, original, allocated):
         count = len(ids)
-        input_ids, valid, rows, positions, slots, parent_ids, ancestors, cos, sin, tables = self.tree_inputs
-        positions.fill_(0)
+        input_ids, valid, rows, positions, slots, parent_ids, ancestors, cos, sin, jobs, tables = self.tree_inputs
+        positions.zero_()
         rows.fill_(count)
         for tensor in (input_ids, valid, slots, parent_ids, ancestors, tables, sin):
             tensor.zero_()
         cos.fill_(1)
-        input_ids[:, :count] = torch.tensor(ids, dtype=torch.int32)
+        input_ids.numpy()[:, :count] = ids
         valid[:, :count] = 1
-        node_ids = torch.arange(count, dtype=torch.int32)
-        rows[:, :count] = node_ids
-        slots[:, :count] = node_ids
-        parent_ids[:, :count] = torch.tensor(parents, dtype=torch.int32)
+        node_ids = np.arange(count, dtype=np.int32)
+        rows.numpy()[:, :count] = node_ids
+        slots.numpy()[:, :count] = node_ids
+        parent_ids.numpy()[:, :count] = parents
         rope_pos = [position + len(path) - 1 for path in paths]
-        positions[:, :count] = torch.tensor(rope_pos, dtype=torch.int32)
+        positions.numpy()[:, :count] = rope_pos
         cos[:, :count] = self.cos[rope_pos]
         sin[:, :count] = self.sin[rope_pos]
 
+        def allocate():
+            page = self.cache._allocate()
+            allocated.add(page)
+            return page
+
         block = self.cache.block_size
         first = position // block
-        history = original.pages[:first]
-        for node, (path, end) in enumerate(zip(paths, rope_pos, strict=True)):
-            ancestors[:, node, :len(path)] = torch.tensor(path, dtype=torch.int32)
-            tail = []
-            for _ in range(first, end // block + 1):
-                page = self.cache._allocate()
-                allocated.add(page)
-                tail.append(page)
-            tables[:, node, :first + len(tail)] = torch.tensor(history + tail, dtype=torch.int32)
+        tail_tables, tail_jobs = tail_layout(position, parents, paths, block, allocate)
+        ancestor_array = ancestors.numpy()
+        table_array = tables.numpy()
+        table_array[:, :count, :first] = original.pages[:first]
+        for node, (path, tail) in enumerate(zip(paths, tail_tables, strict=True)):
+            ancestor_array[:, node, :len(path)] = path
+            table_array[:, node, first:first + len(tail)] = tail
+        jobs.numpy()[:, :len(tail_jobs), :4] = tail_jobs
+        return len(tail_jobs)
 
     def _verify_tree(self, slot, parents, ids, paths, edges):
         record = self.requests[slot.request.request_id]
@@ -155,15 +185,19 @@ class SharedTreeRunner(ParallelTreeRunner):
         allocated = set()
         try:
             started = monotonic_ns()
-            self._pack_tree(position, parents, ids, paths, original, allocated)
+            tail_count = self._pack_tree(position, parents, ids, paths, original, allocated)
+            self.tree_stats["tree_tail_pages"] += tail_count
             self.tree_stats["tree_setup_ns"] += monotonic_ns() - started
 
             started = monotonic_ns()
             inputs, *layout = self.tree_inputs
             self._worker_call("run", self.shared_tree_program, inputs, *self.banks[:TARGET_BANKS],
                               *layout, *self.resident[:4], self.tree_logits, self.tree_decisions,
-                              len(ids), position, source, config=self.runconfig)
-            self.tree_stats["tree_device_call_ns"] += monotonic_ns() - started
+                              len(ids), position, source, tail_count, config=self.runconfig)
+            elapsed = monotonic_ns() - started
+            self.tree_stats["tree_device_call_ns"] += elapsed
+            self.tree_stats[f"target_calls_rows_{len(ids)}"] += 1
+            self.tree_stats[f"target_ns_rows_{len(ids)}"] += elapsed
             self.spec_stats["verify_calls"] += 1
             self.tree_stats["tree_nodes"] += len(ids)
             decisions = self._merge_packed_decisions(self.tree_decisions, list(range(len(ids))), NODES)
@@ -197,12 +231,14 @@ class SharedTreeRunner(ParallelTreeRunner):
 
     def _tree_shortlist(self, count):
         logits = self.draft_output[1][1][0]
-        self._worker_call("run", self.vocab_reduce, logits, self.vocab_stats, config=self.runconfig)
-        panels, normalizer = select_panels(self.vocab_stats.numpy(), count)
-        self.vocab_panels[:, :count].numpy()[:] = panels
-        self._worker_call("run", self.vocab_gather, logits, self.vocab_panels, count,
-                          self.vocab_candidates, config=self.runconfig)
-        return normalized_shortlist(panels, self.vocab_candidates[:, :count].float().numpy(), normalizer)
+        started = monotonic_ns()
+        self._worker_call("run", self.vocab_shortlist, logits, count, self.vocab_candidates,
+                          self.vocab_moments, config=self.runconfig)
+        self.tree_stats["tree_vocab_device_ns"] += monotonic_ns() - started
+        started = monotonic_ns()
+        tokens, scores = merge_segment_candidates(self.vocab_candidates.numpy(), self.vocab_moments.numpy(), count)
+        self.tree_stats["tree_vocab_merge_ns"] += monotonic_ns() - started
+        return tokens, scores
 
     def _trial_batch(self, slots, publish_outputs=None, *, prepared=None):
         if not self.use_shared_tree or len(slots) != 1 or slots[0].phase != "decode":

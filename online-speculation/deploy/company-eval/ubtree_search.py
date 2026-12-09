@@ -46,15 +46,25 @@ def ddtree_prefixes(tokens, log_probs, budget):
     """Select prefixes in decreasing joint probability, counting the anchor once."""
     if budget < 1:
         raise ValueError("The tree budget must include its anchor")
-    heap = [(0.0, ())]
-    chosen = []
+    rows = [sorted(zip(ids, weights, strict=True), key=lambda pair: (-pair[1], pair[0]))
+            for ids, weights in zip(tokens, log_probs, strict=True)]
+    chosen = [()]
+    if budget == 1 or not rows or not rows[0]:
+        return chosen
+
+    def entry(prefix_cost, prefix, rank):
+        token, logp = rows[len(prefix)][rank]
+        return prefix_cost - logp, (*prefix, token), prefix_cost, rank
+
+    heap = [entry(0.0, (), 0)]
     while heap and len(chosen) < budget:
-        cost, path = heapq.heappop(heap)
+        cost, path, parent_cost, rank = heapq.heappop(heap)
         chosen.append(path)
         depth = len(path)
-        if depth < len(tokens):
-            for token, logp in zip(tokens[depth], log_probs[depth], strict=True):
-                heapq.heappush(heap, (cost - logp, (*path, token)))
+        if rank + 1 < len(rows[depth - 1]):
+            heapq.heappush(heap, entry(parent_cost, path[:-1], rank + 1))
+        if depth < len(rows) and rows[depth]:
+            heapq.heappush(heap, entry(cost, path, 0))
     return chosen
 
 

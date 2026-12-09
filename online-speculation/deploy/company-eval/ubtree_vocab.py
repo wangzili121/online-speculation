@@ -1,77 +1,101 @@
-"""Reduce the full vocabulary on device before transferring candidate panels."""
+"""One-pass DDTree shortlist with full-vocabulary normalization."""
 
 import numpy as np
 import pypto.language as pl
 
-from ubtree_topk import PANEL, PANELS, ROWS, VOCAB
+from ubtree_topk import ROWS, VOCAB
 
-SHORTLIST = 31
-# Keep the metadata row stride aligned to an AIV transfer boundary.
-PANEL_CHOICES = 32
-
-
-@pl.jit
-def panel_moments(logits: pl.Tensor[[ROWS, VOCAB], pl.BF16],
-                  stats: pl.Out[pl.Tensor[[PANELS, 2 * ROWS], pl.FP32]]):
-    with pl.spmd(64, name_hint="ddtree_panel_moments"):
-        for panel in pl.range(pl.tile.get_block_idx(), PANELS, 64):
-            x = pl.cast(pl.load(logits, [0, panel * PANEL], [ROWS, PANEL]), pl.FP32)
-            scratch = pl.tile.create([ROWS, PANEL], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
-            peak = pl.tile.row_max(x, scratch)
-            centered = pl.tile.row_expand_sub(x, peak)
-            mass = pl.tile.row_sum(pl.exp(centered), scratch)
-            pl.store(pl.tile.reshape(peak, [1, ROWS]), [panel, 0], stats)
-            pl.store(pl.tile.reshape(mass, [1, ROWS]), [panel, ROWS], stats)
+SEGMENT = 2048
+SEGMENTS = (VOCAB + SEGMENT - 1) // SEGMENT
+CANDIDATES = 32
+SHORTLIST = CANDIDATES - 1
+ORDER_BIAS = 32768
+KEY_BASE = 0x3F800000
 
 
 @pl.jit
-def gather_panels(logits: pl.Tensor[[ROWS, VOCAB], pl.BF16],
-                  panels: pl.Tensor[[ROWS, PANEL_CHOICES], pl.INT32], active: pl.Scalar[pl.INT32],
-                  selected: pl.Out[pl.Tensor[[ROWS, PANEL_CHOICES * PANEL], pl.BF16]]):
-    with pl.spmd(64, name_hint="ddtree_gather_candidate_panels"):
-        for task in pl.range(pl.tile.get_block_idx(), active * PANEL_CHOICES, 64):
-            row, index = task // PANEL_CHOICES, task % PANEL_CHOICES
-            panel = pl.read(panels, [row, index])
-            values = pl.load(logits, [row, panel * PANEL], [1, PANEL], target_memory=pl.MemorySpace.Vec)
-            pl.store(values, [row, index * PANEL], selected)
+def segment_candidates(
+    logits: pl.Tensor[[ROWS, VOCAB], pl.BF16], active: pl.Scalar[pl.INT32],
+    candidates: pl.Out[pl.Tensor[[ROWS, SEGMENTS, CANDIDATES], pl.INT32]],
+    moments: pl.Out[pl.Tensor[[ROWS, SEGMENTS, 16], pl.FP32]],
+):
+    pairs = pl.reshape(candidates, [ROWS * SEGMENTS, CANDIDATES])
+    stats = pl.reshape(moments, [ROWS * SEGMENTS, 16])
+    with pl.spmd(64, name_hint="ddtree_segment_top32_and_lse"):
+        for task in pl.range(pl.tile.get_block_idx(), active * SEGMENTS, 64):
+            row = task // SEGMENTS
+            first = (task % SEGMENTS) * SEGMENT
+            valid = pl.min(SEGMENT, VOCAB - first)
+            tile = pl.load(logits, [row, first], [1, SEGMENT],
+                           valid_shape=[1, valid], target_memory=pl.MemorySpace.Vec)
+            x = pl.cast(pl.tile.fillpad_expand(tile, [1, SEGMENT], pad_value=pl.PadValue.min), pl.FP32)
+            parts = pl.tile.reshape(x, [8, SEGMENT // 8])
+            scratch = pl.tile.create([8, SEGMENT // 8], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
+            peaks = pl.tile.row_max(parts, scratch)
+            offset = pl.tile.arange(0, [1, SEGMENT], dtype=pl.INT32)
+            in_range = pl.tile.cmps(pl.cast(offset, pl.FP32), pl.cast(pl.cast(valid, pl.INT32), pl.FP32), cmp_type=2)
+            delta = pl.tile.row_expand_sub(parts, peaks)
+            mask = pl.tile.cmps(pl.tile.reshape(pl.cast(offset, pl.FP32), [8, SEGMENT // 8]),
+                                pl.cast(pl.cast(valid, pl.INT32), pl.FP32), cmp_type=2)
+            masses = pl.tile.row_sum(pl.tile.select(mask, pl.exp(delta), 0.0), scratch)
+            pl.store(pl.tile.reshape(peaks, [1, 8]), [task, 0], stats)
+            pl.store(pl.tile.reshape(masses, [1, 8]), [task, 8], stats)
+
+            # Every BF16 logit has zeroes in the low 16 bits of its FP32
+            # representation. Turn those bits into a monotone integer code,
+            # then pack the reverse token offset for a deterministic tie break.
+            raw = pl.tile.reinterpret_view(x, pl.INT32)
+            bf16_bits = pl.mul(pl.cast(raw, pl.FP32), 1.0 / 65536)
+            ordered = pl.tile.select(pl.tile.cmps(bf16_bits, 0.0, cmp_type=5),
+                                     bf16_bits, pl.sub(pl.neg(bf16_bits), ORDER_BIAS))
+            score = pl.add(pl.cast(ordered, pl.INT32), ORDER_BIAS)
+            key = pl.add(pl.mul(score, SEGMENT), pl.add(pl.neg(offset), SEGMENT - 1))
+            key = pl.tile.select(in_range, pl.add(key, KEY_BASE), KEY_BASE)
+            sortable = pl.tile.reinterpret_view(key, pl.FP32)
+            index = pl.tile.reinterpret_view(pl.mul(offset, 2), pl.UINT32)
+            sorted_runs = pl.tile.sort32(sortable, index)
+            by_128 = pl.tile.mrgsort(sorted_runs, block_len=64)
+            by_512 = pl.tile.mrgsort(by_128, block_len=256)
+            by_2048 = pl.tile.mrgsort(by_512, block_len=1024)
+            top_pairs = pl.tile.slice(by_2048, [1, 2 * CANDIDATES], [0, 0])
+            top_keys = pl.tile.gather_mask(top_pairs, mask_pattern=pl.tile.MaskPattern.P0101,
+                                           output_dtype=pl.INT32)
+            pl.store(top_keys, [task, 0], pairs)
 
 
 @pl.jit.host
-def panel_moments_host(logits: pl.Tensor[[2, ROWS, VOCAB], pl.BF16],
-                       stats: pl.Out[pl.Tensor[[2, PANELS, 2 * ROWS], pl.FP32]]):
+def segment_candidates_host(
+    logits: pl.Tensor[[2, ROWS, VOCAB], pl.BF16], active: pl.Scalar[pl.INT32],
+    candidates: pl.Out[pl.Tensor[[2, ROWS, SEGMENTS, CANDIDATES], pl.INT32]],
+    moments: pl.Out[pl.Tensor[[2, ROWS, SEGMENTS, 16], pl.FP32]],
+):
     for rank in pl.range(2):
-        panel_moments(logits[rank], stats[rank], device=rank)
+        segment_candidates(logits[rank], active, candidates[rank], moments[rank], device=rank)
 
 
-@pl.jit.host
-def gather_panels_host(logits: pl.Tensor[[2, ROWS, VOCAB], pl.BF16],
-                       panels: pl.Tensor[[2, ROWS, PANEL_CHOICES], pl.INT32],
-                       active: pl.Scalar[pl.INT32],
-                       selected: pl.Out[pl.Tensor[[2, ROWS, PANEL_CHOICES * PANEL], pl.BF16]]):
-    for rank in pl.range(2):
-        gather_panels(logits[rank], panels[rank], active, selected[rank], device=rank)
-
-
-def select_panels(stats, count):
-    peaks = stats[:, :, :count].transpose(0, 2, 1)
-    masses = stats[:, :, ROWS:ROWS + count].transpose(0, 2, 1)
-    # Each omitted panel has at least 32 candidates ranked at or above its
-    # maximum. Stable ordering also keeps the lowest IDs when scores tie.
-    panels = np.argsort(-peaks, axis=-1, kind="stable")[:, :, :PANEL_CHOICES].astype(np.int32)
-    peak = peaks.max(axis=(0, 2))
+def merge_segment_candidates(keys, moments, count):
+    stats = moments[:, :count]
+    peaks, masses = stats[..., :8], stats[..., 8:]
+    peak = peaks.max(axis=(0, 2, 3))
     with np.errstate(invalid="ignore"):
-        total = (np.exp(peaks - peak[None, :, None]) * masses).sum(axis=(0, 2))
-    if not np.all(np.isfinite(total)) or np.any(total <= 0):
-        raise RuntimeError("Draft vocabulary contains invalid panel probabilities")
-    return panels, peak + np.log(total)
+        mass = (np.exp(peaks - peak[None, :, None, None]) * masses).sum(axis=(0, 2, 3))
+    if not np.all(np.isfinite(mass)) or np.any(mass <= 0):
+        raise RuntimeError("Draft vocabulary contains invalid segment probabilities")
+    normalizer = peak + np.log(mass)
 
-
-def normalized_shortlist(panels, logits, normalizer):
-    count = logits.shape[1]
-    logits = logits.transpose(1, 0, 2).reshape(count, -1)
-    base = panels.transpose(1, 0, 2) * PANEL + np.arange(2, dtype=np.int32)[None, :, None] * VOCAB
-    ids = (base[:, :, :, None] + np.arange(PANEL, dtype=np.int32)).reshape(count, -1)
-    # Tie break by token ID, matching the greedy model's packed decision.
-    order = np.lexsort((ids, -logits), axis=-1)[:, :SHORTLIST]
-    return (np.take_along_axis(ids, order, axis=1).tolist(),
-            (np.take_along_axis(logits, order, axis=1) - normalizer[:, None]).tolist())
+    raw = keys[:, :count].transpose(1, 0, 2, 3) - KEY_BASE
+    score = raw // SEGMENT
+    segment_offsets = np.arange(SEGMENTS, dtype=np.int32)[None, None, :, None] * SEGMENT
+    rank_offsets = np.arange(2, dtype=np.int32)[None, :, None, None] * VOCAB
+    ids = (segment_offsets + rank_offsets + (SEGMENT - 1 - raw % SEGMENT)).reshape(count, -1)
+    score = score.reshape(count, -1)
+    # Global keys are unique. Use partial selection, then order just the winners.
+    key = score.astype(np.int64) * (2 * VOCAB) - ids
+    selected = np.argpartition(key, -SHORTLIST, axis=1)[:, -SHORTLIST:]
+    order = np.argsort(-np.take_along_axis(key, selected, axis=1), axis=1)
+    top = np.take_along_axis(selected, order, axis=1)
+    top_ids = np.take_along_axis(ids, top, axis=1)
+    ordered = np.take_along_axis(score, top, axis=1) - ORDER_BIAS
+    bfloat = np.where(ordered >= 0, ordered, ORDER_BIAS - ordered).astype(np.uint32)
+    values = (bfloat << 16).view(np.float32)
+    return top_ids.tolist(), (values - normalizer[:, None]).tolist()
