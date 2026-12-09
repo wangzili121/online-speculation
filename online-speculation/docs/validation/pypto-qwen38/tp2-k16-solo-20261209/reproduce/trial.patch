@@ -1,0 +1,227 @@
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+index 916fe8d..dcc8d9f 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/draft.py
+@@ -14,7 +14,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                        row_parallel_tp=True, capture_layer=None, skip_padding_reduce=False,
+                        fuse_paired_attention=False, stream_ffn_weights=False, fuse_draft_top1=False,
+                        fuse_wide_draft_top1=False, fuse_draft_m32_top1=False, fuse_draft_m64_top1=False,
+-                       reuse_streaming_scores=False, direct_attention_output=False):
++                       reuse_streaming_scores=False, direct_attention_output=False, pair_history_heads=False):
+     if context not in CONTEXTS:
+         raise ValueError(f"draft context must be one of {CONTEXTS}")
+     from .row_layout import row_geometry, make_pack, make_expand, make_capture
+@@ -273,6 +273,7 @@ def make_draft_program(*, pool_pages, group_layers=GROUP_LAYERS,
+                            query_tile=16 if context > 512 else attention_rows, context=context)
+     attention, _ = make_paged_attention(
+         shape, physical_pages=pool_pages, pool_layers=17, reuse_streaming_scores=reuse_streaming_scores,
++        paired_heads=pair_history_heads,
+     )
+ 
+     from .gdn_convolution import make_convolution, make_convolution_qk
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+index 2b5d602..6bfaabc 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+@@ -13,7 +13,8 @@ def capacity_for(total):
+ 
+ 
+ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_full_history_zero,
+-                          one_pass=False, partition_tokens=None, reuse_scores=False):
++                          one_pass=False, partition_tokens=None, reuse_scores=False, partition_workers=48,
++                          paired_heads=False):
+     import pypto.language as pl
+ 
+     K, HQ, HK, D = shape.block_size, shape.q_heads, shape.kv_heads, shape.head_dim
+@@ -178,7 +179,9 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+ 
+ 
+     group_tokens = partition_tokens or SPAN
+-    query_tiles = HQ * (K // M)
++    heads_per_task = 2 if paired_heads else 1
++    partition_rows = M * heads_per_task
++    query_tiles = (HQ // heads_per_task) * (K // M)
+     max_tasks = query_tiles * ((shape.context + group_tokens - 1) // group_tokens)
+ 
+     @pl.jit.inline
+@@ -192,63 +195,77 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+         key_flat = pl.reshape(key_pool, [ROWS, D])
+         value_flat = pl.reshape(value_pool, [ROWS, D])
+         zero = pl.create_tensor([SPAN, D], dtype=pl.BF16)
+-        peaks = pl.create_tensor([max_tasks, M], dtype=pl.FP32)
+-        masses = pl.create_tensor([max_tasks, M], dtype=pl.FP32)
+-        values = pl.create_tensor([max_tasks * M, D], dtype=pl.FP32)
++        peaks = pl.create_tensor([max_tasks, partition_rows], dtype=pl.FP32)
++        masses = pl.create_tensor([max_tasks, partition_rows], dtype=pl.FP32)
++        values = pl.create_tensor([max_tasks * partition_rows, D], dtype=pl.FP32)
+         with pl.spmd(1, name_hint="orthrus_split_zero_source"):
+             r = pl.tile.get_block_idx() * SPAN
+             zero[r:r + SPAN, 0:D] = pl.full([SPAN, D], dtype=pl.BF16, value=0.)
+         tasks = groups * query_tiles
+-        blocks = pl.min(tasks, 48)
++        blocks = pl.min(tasks, partition_workers)
++        packed_query = pl.create_tensor([HQ * K, D], dtype=pl.BF16)
++        if paired_heads:
++            with pl.spmd(HQ, name_hint="orthrus_pack_head_pairs"):
++                packed_head = pl.tile.get_block_idx()
++                packed_query[packed_head*K:(packed_head+1)*K, :] = pl.slice(
++                    query, [K, D], [0, packed_head * D])
++
+         with pl.spmd(blocks, name_hint="orthrus_split_history", optimizations=[pl.cross_core_slot(slot_num=2)]):
+             for task in pl.range(pl.tile.get_block_idx(), tasks, blocks):
+                 group, query_tile = task // query_tiles, task % query_tiles
+-                head, row = query_tile // (K // M), query_tile % (K // M) * M
++                head, row = query_tile // (K // M) * heads_per_task, query_tile % (K // M) * M
+                 kv = head // (HQ // HK)
+-                q = pl.slice(query, [M, D], [row, head * D])
+-                peak = pl.full([1, M], dtype=pl.FP32, value=-1e30)
+-                mass = pl.full([1, M], dtype=pl.FP32, value=0.)
+-                weighted = pl.full([M, D], dtype=pl.FP32, value=0.)
++                if paired_heads:
++                    q = pl.slice(packed_query, [partition_rows, D], [head * K, 0])
++                else:
++                    q = pl.slice(query, [partition_rows, D], [row, head * D])
++                peak = pl.full([1, partition_rows], dtype=pl.FP32, value=-1e30)
++                mass = pl.full([1, partition_rows], dtype=pl.FP32, value=0.)
++                weighted = pl.full([partition_rows, D], dtype=pl.FP32, value=0.)
+                 first = group * (group_tokens // SPAN)
+                 last = pl.min(first + group_tokens // SPAN, pages)
+                 for p in pl.range(first, last):
+                     start = p * SPAN
+                     score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
+-                    next_peak = pl.maximum(peak, pl.reshape(pl.row_max(score), [1, M]))
++                    next_peak = pl.maximum(peak, pl.reshape(pl.row_max(score), [1, partition_rows]))
+                     correction = pl.exp(pl.sub(peak, next_peak))
+-                    exponent = pl.exp(pl.row_expand_sub(score, pl.reshape(next_peak, [M, 1])))
+-                    mass = pl.add(pl.mul(mass, correction), pl.reshape(pl.row_sum(exponent), [1, M]))
++                    exponent = pl.exp(pl.row_expand_sub(score, pl.reshape(next_peak, [partition_rows, 1])))
++                    mass = pl.add(pl.mul(mass, correction), pl.reshape(pl.row_sum(exponent), [1, partition_rows]))
+                     pbf = pl.cast(exponent, pl.BF16, mode="rint")
+                     page_values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
+                     contribution = pl.matmul(pbf, page_values, out_dtype=pl.FP32)
+-                    weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(correction, [M, 1])), contribution)
++                    weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(correction, [partition_rows, 1])), contribution)
+                     peak = next_peak
+-                peaks[task:task + 1, 0:M] = peak
+-                masses[task:task + 1, 0:M] = mass
+-                values[task * M:task * M + M, 0:D] = weighted
++                peaks[task:task + 1, 0:partition_rows] = peak
++                masses[task:task + 1, 0:partition_rows] = mass
++                values[task * partition_rows:task * partition_rows + partition_rows, 0:D] = weighted
+         with pl.spmd(query_tiles, name_hint="orthrus_merge_history"):
+             query_tile = pl.tile.get_block_idx()
+-            head, row = query_tile // (K // M), query_tile % (K // M) * M
+-            peak = pl.full([1, M], dtype=pl.FP32, value=-1e30)
+-            mass = pl.full([1, M], dtype=pl.FP32, value=0.)
+-            weighted = pl.full([M, D], dtype=pl.FP32, value=0.)
++            head, row = query_tile // (K // M) * heads_per_task, query_tile % (K // M) * M
++            peak = pl.full([1, partition_rows], dtype=pl.FP32, value=-1e30)
++            mass = pl.full([1, partition_rows], dtype=pl.FP32, value=0.)
++            weighted = pl.full([partition_rows, D], dtype=pl.FP32, value=0.)
+             for group in pl.range(groups):
+                 task = group * query_tiles + query_tile
+-                partial_peak = pl.slice(peaks, [1, M], [task, 0])
+-                partial_mass = pl.slice(masses, [1, M], [task, 0])
+-                partial_value = pl.slice(values, [M, D], [task * M, 0])
++                partial_peak = pl.slice(peaks, [1, partition_rows], [task, 0])
++                partial_mass = pl.slice(masses, [1, partition_rows], [task, 0])
++                partial_value = pl.slice(values, [partition_rows, D], [task * partition_rows, 0])
+                 next_peak = pl.maximum(peak, partial_peak)
+                 old_scale = pl.exp(pl.sub(peak, next_peak))
+                 new_scale = pl.exp(pl.sub(partial_peak, next_peak))
+                 mass = pl.add(pl.mul(mass, old_scale), pl.mul(partial_mass, new_scale))
+-                weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(old_scale, [M, 1])),
+-                                  pl.row_expand_mul(partial_value, pl.reshape(new_scale, [M, 1])))
++                weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(old_scale, [partition_rows, 1])),
++                                  pl.row_expand_mul(partial_value, pl.reshape(new_scale, [partition_rows, 1])))
+                 peak = next_peak
+-            attended = pl.cast(pl.row_expand_div(weighted, pl.reshape(mass, [M, 1])), pl.BF16, mode="rint")
+-            raw_gate = pl.cast(pl.slice(gate, [M, D], [row, head * D]), pl.FP32)
+-            sigmoid = pl.cast(pl.recip(pl.add(pl.exp(pl.neg(raw_gate)), 1.)), pl.BF16, mode="rint")
+-            output[row:row + M, head * D:(head + 1) * D] = pl.cast(
+-                pl.mul(pl.cast(attended, pl.FP32), pl.cast(sigmoid, pl.FP32)), pl.BF16, mode="rint")
++            normalized = pl.row_expand_div(weighted, pl.reshape(mass, [partition_rows, 1]))
++            for lane in pl.unroll(heads_per_task):
++                out_head = head + lane
++                block = pl.slice(normalized, [M, D], [lane * M, 0])
++                attended = pl.cast(block, pl.BF16, mode="rint")
++                raw_gate = pl.cast(pl.slice(gate, [M, D], [row, out_head * D]), pl.FP32)
++                sigmoid = pl.cast(pl.recip(pl.add(pl.exp(pl.neg(raw_gate)), 1.)), pl.BF16, mode="rint")
++                output[row:row + M, out_head * D:(out_head + 1) * D] = pl.cast(
++                    pl.mul(pl.cast(attended, pl.FP32), pl.cast(sigmoid, pl.FP32)), pl.BF16, mode="rint")
+         return output
+ 
+     selected = partitioned if partition_tokens is not None else paged
+@@ -271,7 +288,8 @@ def _make_fixed_attention(shape, *, physical_pages, pool_layers, capacity, skip_
+ 
+ 
+ def make_paged_attention(shape=AttentionShape(), *, physical_pages=256, pool_layers=1, capacity=None,
+-                         skip_full_history_zero=False, reuse_streaming_scores=False):
++                         skip_full_history_zero=False, reuse_streaming_scores=False,
++                         partition_workers=48, paired_heads=False):
+     """按有效历史与块长选择固定形状 kernel；控制流在编排层，不进入混合核。"""
+     if shape.context not in CONTEXTS or shape.page_size not in {16, 128} or shape.query_tile not in {16, 32}:
+         raise ValueError("unsupported Orthrus paged attention layout")
+@@ -300,7 +318,8 @@ def make_paged_attention(shape=AttentionShape(), *, physical_pages=256, pool_lay
+         reuse_scores=reuse_streaming_scores) if shape.context > 1024 else (extended, None)
+     split, _ = make_streaming_paged_attention(
+         shape, physical_pages=physical_pages, pool_layers=pool_layers, one_pass=True,
+-        partition_tokens=1024) if shape.context > 2048 else (streaming, None)
++        partition_tokens=1024, partition_workers=partition_workers, paired_heads=paired_heads
++    ) if shape.context > 2048 else (streaming, None)
+ 
+     @pl.jit.inline
+     def paged(query: pl.Tensor, key: pl.Tensor, value: pl.Tensor, gate: pl.Tensor,
+@@ -340,7 +359,7 @@ def make_paged_attention(shape=AttentionShape(), *, physical_pages=256, pool_lay
+ 
+ 
+ def make_streaming_paged_attention(shape, *, physical_pages, pool_layers, one_pass=False,
+-                                   partition_tokens=None, reuse_scores=False):
++                                   partition_tokens=None, reuse_scores=False, partition_workers=48, paired_heads=False):
+     """Stream long histories with bounded score tiles."""
+     if shape.query_tile != 16 or shape.page_size != 128:
+         raise ValueError("streaming attention requires 16-row queries and 128-token pages")
+@@ -350,6 +369,10 @@ def make_streaming_paged_attention(shape, *, physical_pages, pool_layers, one_pa
+         raise ValueError("partitioned attention requires one-pass reduction in multiples of 128 tokens")
+     if reuse_scores and (shape.context not in (2048, 4096, 8192) or one_pass):
+         raise ValueError("Score reuse requires two-pass streaming with a 2048-, 4096- or 8192-token context")
++    if paired_heads and (partition_tokens is None or shape.block_size != 16
++                         or (shape.q_heads // shape.kv_heads) % 2):
++        raise ValueError("Paired query heads require 16 rows and even groups")
+     return _make_fixed_attention(shape, physical_pages=physical_pages, pool_layers=pool_layers,
+                                  capacity=None, skip_full_history_zero=True, one_pass=one_pass,
+-                                 partition_tokens=partition_tokens, reuse_scores=reuse_scores)
++                                 partition_tokens=partition_tokens, reuse_scores=reuse_scores,
++                                 partition_workers=partition_workers, paired_heads=paired_heads)
+diff --git a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+index f9d0f40..76cb74b 100644
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/runner.py
+@@ -427,6 +427,9 @@ class OrthrusRunner(TensorParallelRunner):
+                 and (self.settings.draft_width == 8 or fuse_m32_greedy)
+                 and getattr(self, "_orthrus_draft_decisions_only", fuse_m32_greedy)):
+             select_greedy = 3
++        if (size == 1 and select_greedy
++                and getattr(self, "_orthrus_k16_solo_compact", False) and self.settings.fixed_k16_solo):
++            select_greedy = 3
+         if (self.settings.draft_width == 16 and size == 4 and self.learner is None
+                 and getattr(self, "_orthrus_k16_m64_top1", True)
+                 and all(slot.request.sampling.temperature == 0 for slot, _ in requests)):
+@@ -604,6 +607,8 @@ class OrthrusRunner(TensorParallelRunner):
+             request_record = self.requests[slots[0].request.request_id]
+             previous_accepted = request_record.get("previous_draft_acceptance", 0)
+             accepted_in_round = 0
++        narrow_first = (solo_wide and getattr(self, "_orthrus_k16_narrow_first", False)
++                        and self.settings.fixed_k16_solo and previous_accepted < 3)
+         while pending:
+             chunks = []
+             for index in pending:
+@@ -619,6 +624,8 @@ class OrthrusRunner(TensorParallelRunner):
+                         width += 1
+                 if solo_wide and self._use_sixteen_rows(previous_accepted, offset):
+                     width = 16
++                elif narrow_first and offset == 0:
++                    width = VERIFY_ROWS
+                 chunks.append(sequences[index][offset:offset + width])
+             positions = [slots[i].position + offsets[i] for i in pending]
+             device_chunks = chunks

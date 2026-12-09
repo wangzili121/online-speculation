@@ -1,0 +1,274 @@
+{
+  "trace-c1-i3800-vbase.json": {
+    "analysis_ready": false,
+    "issues": [
+      "Unverified capture integrity: dropped_events",
+      "Unverified capture integrity: overflow_events",
+      "No correlation field: invocation_id"
+    ],
+    "formal_performance": false,
+    "analysis_scope": "requested_categories",
+    "device_timing_available": false,
+    "device_pure_compute_us": null,
+    "device_effective_us": null,
+    "acceptance_evidence": false,
+    "identity": {
+      "capture": "trace-c1-i3800-vbase.json",
+      "model": "Qwen3.8-27B",
+      "tp": 2,
+      "k": 16
+    },
+    "span_count": 194,
+    "window_us": 2942587.0,
+    "covered_wall_us": 2937905.0,
+    "correlation_unique_counts": {
+      "request_id": 1,
+      "batch_id": 26,
+      "invocation_id": 0,
+      "rank": 0
+    },
+    "categories": {
+      "request": {
+        "count": 1,
+        "sum_span_us": 37.0,
+        "covered_wall_us": 37.0
+      },
+      "runtime": {
+        "count": 46,
+        "sum_span_us": 3757240.0,
+        "covered_wall_us": 2918021.0
+      },
+      "scheduler": {
+        "count": 78,
+        "sum_span_us": 2940749.0,
+        "covered_wall_us": 2937868.0
+      },
+      "worker": {
+        "count": 69,
+        "sum_span_us": 5782505.0,
+        "covered_wall_us": 2921144.0
+      }
+    },
+    "span_names": {
+      "http.completion": {
+        "count": 1,
+        "sum_span_us": 37.0,
+        "p50_us": 37.0,
+        "p95_us": 37.0
+      },
+      "orthrus.draft": {
+        "count": 10,
+        "sum_span_us": 430856.0,
+        "p50_us": 43072.0,
+        "p95_us": 43366.45
+      },
+      "orthrus.verify": {
+        "count": 10,
+        "sum_span_us": 408363.0,
+        "p50_us": 40268.0,
+        "p95_us": 43537.7
+      },
+      "runtime.batch": {
+        "count": 26,
+        "sum_span_us": 2918021.0,
+        "p50_us": 131344.5,
+        "p95_us": 133040.75
+      },
+      "scheduler.admit": {
+        "count": 1,
+        "sum_span_us": 2732.0,
+        "p50_us": 2732.0,
+        "p95_us": 2732.0
+      },
+      "scheduler.batch": {
+        "count": 26,
+        "sum_span_us": 2932513.0,
+        "p50_us": 131804.5,
+        "p95_us": 133535.75
+      },
+      "scheduler.device_retire": {
+        "count": 25,
+        "sum_span_us": 149.0,
+        "p50_us": 6.0,
+        "p95_us": 7.0
+      },
+      "scheduler.schedule": {
+        "count": 26,
+        "sum_span_us": 5355.0,
+        "p50_us": 96.0,
+        "p95_us": 158.25
+      },
+      "worker.call.free_tensor": {
+        "count": 6,
+        "sum_span_us": 1055.0,
+        "p50_us": 172.0,
+        "p95_us": 238.5
+      },
+      "worker.call.run": {
+        "count": 37,
+        "sum_span_us": 2862274.0,
+        "p50_us": 41469.0,
+        "p95_us": 131759.6
+      },
+      "worker.run_batch": {
+        "count": 26,
+        "sum_span_us": 2919176.0,
+        "p50_us": 131388.0,
+        "p95_us": 133098.5
+      }
+    },
+    "limits": [
+      "Coverage is not utilization or an inferred critical path.",
+      "Nested/thread/rank/category spans overlap; do not sum them as E2E latency.",
+      "Unique IDs do not prove complete cross-layer mapping; audit joins and counters."
+    ],
+    "host_runtime_by_phase": {
+      "prefill": {
+        "calls": 15,
+        "median_ms": 132.051,
+        "total_ms": 2024.256
+      },
+      "decode": {
+        "calls": 11,
+        "median_ms": 83.988,
+        "total_ms": 893.765
+      }
+    }
+  },
+  "trace-c1-i3800-vpaired.json": {
+    "analysis_ready": false,
+    "issues": [
+      "Unverified capture integrity: dropped_events",
+      "Unverified capture integrity: overflow_events",
+      "No correlation field: invocation_id"
+    ],
+    "formal_performance": false,
+    "analysis_scope": "requested_categories",
+    "device_timing_available": false,
+    "device_pure_compute_us": null,
+    "device_effective_us": null,
+    "acceptance_evidence": false,
+    "identity": {
+      "capture": "trace-c1-i3800-vpaired.json",
+      "model": "Qwen3.8-27B",
+      "tp": 2,
+      "k": 16
+    },
+    "span_count": 195,
+    "window_us": 2955257.0,
+    "covered_wall_us": 2946399.0,
+    "correlation_unique_counts": {
+      "request_id": 1,
+      "batch_id": 26,
+      "invocation_id": 0,
+      "rank": 0
+    },
+    "categories": {
+      "request": {
+        "count": 1,
+        "sum_span_us": 36.0,
+        "covered_wall_us": 36.0
+      },
+      "runtime": {
+        "count": 46,
+        "sum_span_us": 3760645.0,
+        "covered_wall_us": 2926066.0
+      },
+      "scheduler": {
+        "count": 79,
+        "sum_span_us": 2948792.0,
+        "covered_wall_us": 2946363.0
+      },
+      "worker": {
+        "count": 69,
+        "sum_span_us": 5798904.0,
+        "covered_wall_us": 2929213.0
+      }
+    },
+    "span_names": {
+      "http.completion": {
+        "count": 1,
+        "sum_span_us": 36.0,
+        "p50_us": 36.0,
+        "p95_us": 36.0
+      },
+      "orthrus.draft": {
+        "count": 10,
+        "sum_span_us": 427678.0,
+        "p50_us": 42643.0,
+        "p95_us": 43583.35
+      },
+      "orthrus.verify": {
+        "count": 10,
+        "sum_span_us": 406901.0,
+        "p50_us": 40142.5,
+        "p95_us": 43087.299999999996
+      },
+      "runtime.batch": {
+        "count": 26,
+        "sum_span_us": 2926066.0,
+        "p50_us": 131483.5,
+        "p95_us": 138736.0
+      },
+      "scheduler.admit": {
+        "count": 1,
+        "sum_span_us": 2254.0,
+        "p50_us": 2254.0,
+        "p95_us": 2254.0
+      },
+      "scheduler.batch": {
+        "count": 26,
+        "sum_span_us": 2941261.0,
+        "p50_us": 132024.5,
+        "p95_us": 139317.75
+      },
+      "scheduler.device_retire": {
+        "count": 26,
+        "sum_span_us": 175.0,
+        "p50_us": 7.0,
+        "p95_us": 8.0
+      },
+      "scheduler.schedule": {
+        "count": 26,
+        "sum_span_us": 5102.0,
+        "p50_us": 106.0,
+        "p95_us": 206.5
+      },
+      "worker.call.free_tensor": {
+        "count": 6,
+        "sum_span_us": 1090.0,
+        "p50_us": 164.0,
+        "p95_us": 295.0
+      },
+      "worker.call.run": {
+        "count": 37,
+        "sum_span_us": 2870568.0,
+        "p50_us": 41196.0,
+        "p95_us": 133275.59999999998
+      },
+      "worker.run_batch": {
+        "count": 26,
+        "sum_span_us": 2927246.0,
+        "p50_us": 131525.5,
+        "p95_us": 138780.5
+      }
+    },
+    "limits": [
+      "Coverage is not utilization or an inferred critical path.",
+      "Nested/thread/rank/category spans overlap; do not sum them as E2E latency.",
+      "Unique IDs do not prove complete cross-layer mapping; audit joins and counters."
+    ],
+    "host_runtime_by_phase": {
+      "prefill": {
+        "calls": 15,
+        "median_ms": 132.753,
+        "total_ms": 2037.764
+      },
+      "decode": {
+        "calls": 11,
+        "median_ms": 83.518,
+        "total_ms": 888.302
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "paired_heads": {
+    "raw_sha256": "514e93f0f8ec3405a4bd116cdd1a72da0649d87d2183193ae3edc446fd70d5e4",
+    "run_epoch": 14,
+    "device_interval_us": 1505.54,
+    "block_events": 2608,
+    "output_copy_block_events": 0,
+    "kernel_block_events": {
+      "orthrus_split_zero_source": 16,
+      "orthrus_pack_head_pairs_spmd": 192,
+      "orthrus_split_history_aic_spmd": 768,
+      "orthrus_split_history_aiv_spmd": 1536,
+      "orthrus_merge_history_spmd": 96
+    }
+  },
+  "reference": {
+    "raw_sha256": "b0127c233dba1b0597822a010373aa1327f89b0f8e7b9e535245dfcc22e6f9e0",
+    "run_epoch": 16,
+    "device_interval_us": 2281.94,
+    "block_events": 2512,
+    "output_copy_block_events": 0,
+    "kernel_block_events": {
+      "orthrus_split_zero_source": 16,
+      "orthrus_split_history_aic_spmd": 768,
+      "orthrus_split_history_aiv_spmd": 1536,
+      "orthrus_merge_history_spmd": 192
+    }
+  }
+}

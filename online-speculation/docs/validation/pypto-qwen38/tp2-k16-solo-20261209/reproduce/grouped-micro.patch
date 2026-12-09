@@ -1,0 +1,35 @@
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+@@ -179,7 +179,9 @@
+ 
+ 
+     group_tokens = partition_tokens or SPAN
+-    heads_per_task = 2 if paired_heads else 1
++    heads_per_task = 3 if paired_heads == 3 else 2 if paired_heads else 1
++    pack_adjacent = heads_per_task > 1
++    partition_slots = 1 if heads_per_task == 3 else 2
+     partition_rows = M * heads_per_task
+     query_tiles = (HQ // heads_per_task) * (K // M)
+     max_tasks = query_tiles * ((shape.context + group_tokens - 1) // group_tokens)
+@@ -204,18 +206,18 @@
+         tasks = groups * query_tiles
+         blocks = pl.min(tasks, partition_workers)
+         packed_query = pl.create_tensor([HQ * K, D], dtype=pl.BF16)
+-        if paired_heads:
++        if pack_adjacent:
+             with pl.spmd(HQ, name_hint="orthrus_pack_head_pairs"):
+                 packed_head = pl.tile.get_block_idx()
+                 packed_query[packed_head*K:(packed_head+1)*K, :] = pl.slice(
+                     query, [K, D], [0, packed_head * D])
+ 
+-        with pl.spmd(blocks, name_hint="orthrus_split_history", optimizations=[pl.cross_core_slot(slot_num=2)]):
++        with pl.spmd(blocks, name_hint="orthrus_split_history", optimizations=[pl.cross_core_slot(slot_num=partition_slots)]):
+             for task in pl.range(pl.tile.get_block_idx(), tasks, blocks):
+                 group, query_tile = task // query_tiles, task % query_tiles
+                 head, row = query_tile // (K // M) * heads_per_task, query_tile % (K // M) * M
+                 kv = head // (HQ // HK)
+-                if paired_heads:
++                if pack_adjacent:
+                     q = pl.slice(packed_query, [partition_rows, D], [head * K, 0])
+                 else:
+                     q = pl.slice(query, [partition_rows, D], [row, head * D])

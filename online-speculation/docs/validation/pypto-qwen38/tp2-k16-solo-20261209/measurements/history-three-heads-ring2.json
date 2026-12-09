@@ -1,0 +1,434 @@
+[
+  {
+    "card": "7",
+    "logical_width": 16,
+    "physical_rows": 16,
+    "context": 8192,
+    "layers_per_dispatch": 16,
+    "rounds_per_case": 10,
+    "chip_profile": false,
+    "compile_errors": {
+      "three_heads": "Vec buffer usage (197760 bytes) exceeds platform limit (188416 bytes). The first 98304 bytes of that space are reserved by system.reserve_buffer, so tiles are allocated above them \u2014 this is the cross-core pipe ring. Lower its depth with optimizations=[pl.cross_core_slot(slot_num=N)] on the enclosing pl.at(...), or shrink the tile that crosses the cube/vector boundary\nCheck failed: limit == 0 || used <= limit at /results/pypto-core/src/ir/transforms/allocate_memory_addr_pass.cpp:483"
+    },
+    "results": [
+      {
+        "history": 1024,
+        "visible_block_rows": 16,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 1108.7265,
+          "paired_heads": 1110.847
+        },
+        "wall_samples_us": {
+          "reference": [
+            1132.692,
+            1138.812,
+            1106.921,
+            1110.532,
+            1121.232,
+            1126.802,
+            1105.851,
+            1079.052,
+            1105.662,
+            1070.582
+          ],
+          "paired_heads": [
+            1107.442,
+            1117.802,
+            1105.962,
+            1126.092,
+            1080.242,
+            1114.682,
+            1083.692,
+            1114.252,
+            1062.102,
+            1211.032
+          ]
+        }
+      },
+      {
+        "history": 1533,
+        "visible_block_rows": 16,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 1183.7069999999999,
+          "paired_heads": 1173.292
+        },
+        "wall_samples_us": {
+          "reference": [
+            1183.572,
+            1184.272,
+            1183.842,
+            1185.992,
+            1192.142,
+            1164.002,
+            1180.812,
+            1151.722,
+            1192.682,
+            1157.282
+          ],
+          "paired_heads": [
+            1161.982,
+            1173.812,
+            1172.772,
+            1202.332,
+            1161.552,
+            1203.212,
+            1159.711,
+            1186.522,
+            1171.312,
+            1258.492
+          ]
+        }
+      },
+      {
+        "history": 2032,
+        "visible_block_rows": 16,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 1208.752,
+          "paired_heads": 1208.902
+        },
+        "wall_samples_us": {
+          "reference": [
+            1222.402,
+            1213.232,
+            1247.102,
+            1270.432,
+            1235.572,
+            1194.462,
+            1204.272,
+            1188.632,
+            1202.482,
+            1176.652
+          ],
+          "paired_heads": [
+            1209.322,
+            1229.852,
+            1208.482,
+            1234.672,
+            1193.822,
+            1199.982,
+            1184.672,
+            1235.243,
+            1184.902,
+            1274.572
+          ]
+        }
+      },
+      {
+        "history": 2033,
+        "visible_block_rows": 16,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 1597.608,
+          "paired_heads": 1348.7675
+        },
+        "wall_samples_us": {
+          "reference": [
+            1653.923,
+            1595.493,
+            1612.243,
+            1572.352,
+            1599.723,
+            1579.462,
+            1627.963,
+            1575.592,
+            1624.353,
+            1587.252
+          ],
+          "paired_heads": [
+            1326.042,
+            1351.522,
+            1345.052,
+            1375.653,
+            1347.752,
+            1360.113,
+            1333.252,
+            1349.783,
+            1346.482,
+            1441.952
+          ]
+        }
+      },
+      {
+        "history": 3071,
+        "visible_block_rows": 16,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 1867.0729999999999,
+          "paired_heads": 1504.9475
+        },
+        "wall_samples_us": {
+          "reference": [
+            1896.743,
+            1870.463,
+            1888.213,
+            1837.233,
+            1859.773,
+            1860.014,
+            1874.723,
+            1863.683,
+            1861.793,
+            1876.553
+          ],
+          "paired_heads": [
+            1507.023,
+            1570.522,
+            1482.353,
+            1545.583,
+            1502.872,
+            1515.392,
+            1499.353,
+            1501.952,
+            1500.663,
+            1591.963
+          ]
+        }
+      },
+      {
+        "history": 4095,
+        "visible_block_rows": 1,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 2009.8335,
+          "paired_heads": 1616.9275
+        },
+        "wall_samples_us": {
+          "reference": [
+            2018.694,
+            2000.673,
+            2024.633,
+            2000.973,
+            2038.833,
+            1996.394,
+            2020.593,
+            1998.914,
+            2020.953,
+            1988.724
+          ],
+          "paired_heads": [
+            1637.542,
+            1617.753,
+            1601.733,
+            1639.763,
+            1594.143,
+            1632.552,
+            1597.253,
+            1616.102,
+            1600.923,
+            1715.132
+          ]
+        }
+      },
+      {
+        "history": 4095,
+        "visible_block_rows": 5,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 2045.2885,
+          "paired_heads": 1657.798
+        },
+        "wall_samples_us": {
+          "reference": [
+            2065.573,
+            2037.554,
+            2081.174,
+            2026.023,
+            2053.023,
+            2033.744,
+            2060.294,
+            2029.093,
+            2065.193,
+            2034.924
+          ],
+          "paired_heads": [
+            1655.483,
+            1670.583,
+            1638.552,
+            1684.113,
+            1655.503,
+            1660.093,
+            1636.622,
+            1673.023,
+            1651.173,
+            1772.522
+          ]
+        }
+      },
+      {
+        "history": 6144,
+        "visible_block_rows": 15,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 2621.879,
+          "paired_heads": 2060.724
+        },
+        "wall_samples_us": {
+          "reference": [
+            2600.834,
+            2714.635,
+            2662.855,
+            2603.664,
+            2642.265,
+            2611.544,
+            2638.544,
+            2599.055,
+            2632.214,
+            2596.794
+          ],
+          "paired_heads": [
+            1988.914,
+            2436.604,
+            2276.933,
+            2062.714,
+            2045.243,
+            2058.734,
+            2020.063,
+            2062.873,
+            2036.534,
+            2135.653
+          ]
+        }
+      },
+      {
+        "history": 8176,
+        "visible_block_rows": 16,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 3100.6859999999997,
+          "paired_heads": 2322.5789999999997
+        },
+        "wall_samples_us": {
+          "reference": [
+            3108.725,
+            3081.935,
+            3110.545,
+            3090.175,
+            3110.625,
+            3095.895,
+            3101.845,
+            3101.236,
+            3100.136,
+            3094.415
+          ],
+          "paired_heads": [
+            2318.074,
+            2344.324,
+            2299.704,
+            2329.614,
+            2309.624,
+            2353.504,
+            2302.974,
+            2327.084,
+            2292.073,
+            2423.874
+          ]
+        }
+      },
+      {
+        "history": 8188,
+        "visible_block_rows": 4,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 3106.1855,
+          "paired_heads": 2327.104
+        },
+        "wall_samples_us": {
+          "reference": [
+            3111.605,
+            3104.755,
+            3112.575,
+            3077.896,
+            3153.895,
+            3107.616,
+            3086.956,
+            3077.215,
+            3124.805,
+            3085.095
+          ],
+          "paired_heads": [
+            2299.874,
+            2331.064,
+            2293.324,
+            3549.636,
+            2671.864,
+            2323.144,
+            2291.643,
+            2319.674,
+            2337.284,
+            2386.484
+          ]
+        }
+      },
+      {
+        "history": 8191,
+        "visible_block_rows": 1,
+        "exact": {
+          "reference": true,
+          "paired_heads": true
+        },
+        "wall_median_us": {
+          "reference": 3100.4055,
+          "paired_heads": 2315.1040000000003
+        },
+        "wall_samples_us": {
+          "reference": [
+            3104.245,
+            3097.196,
+            3109.436,
+            3081.465,
+            3103.615,
+            3089.185,
+            3111.255,
+            3087.825,
+            3119.725,
+            3078.235
+          ],
+          "paired_heads": [
+            2296.774,
+            2330.404,
+            2301.683,
+            2323.574,
+            2306.634,
+            2327.574,
+            2306.294,
+            2327.314,
+            2293.254,
+            2417.784
+          ]
+        }
+      }
+    ]
+  }
+]

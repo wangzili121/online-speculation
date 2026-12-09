@@ -1,0 +1,159 @@
+--- a/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
++++ b/pypto-serving-qwen3.8-27B/serving/orthrus/kernels/paged_attention.py
+@@ -98,7 +98,20 @@
+ 
+     score_kernel = scores if streaming else {1: scores, 2: pair, 4: quad, 8: octet}[C // SPAN]
+ 
++    heads_per_task = 2 if paired_heads else 1
++    partition_rows = M * heads_per_task
++    query_tiles = (HQ // heads_per_task) * (K // M)
++
+     @pl.jit.inline
++    def pack_queries(query: pl.Tensor):
++        packed = pl.create_tensor([HQ * K, D], dtype=pl.BF16)
++        if paired_heads:
++            with pl.spmd(HQ, name_hint="orthrus_pack_head_pairs"):
++                head = pl.tile.get_block_idx()
++                packed[head * K:(head + 1) * K, :] = pl.slice(query, [K, D], [0, head * D])
++        return packed
++
++    @pl.jit.inline
+     def paged(query: pl.Tensor, key: pl.Tensor, value: pl.Tensor, gate: pl.Tensor,
+               key_pool: pl.Tensor, value_pool: pl.Tensor, table: pl.Tensor[[TABLE_COLUMNS], pl.INT32], bias: pl.Tensor,
+               output: pl.Tensor, past: pl.Scalar[pl.INT32], width: pl.Scalar[pl.INT32],
+@@ -112,52 +125,56 @@
+         with pl.spmd(1, name_hint="orthrus_l1_zero_source"):
+             zero_row = pl.tile.get_block_idx() * SPAN
+             zero[zero_row:zero_row + SPAN, 0:D] = pl.full([SPAN, D], dtype=pl.BF16, value=0.)
+-        with pl.spmd(HQ * (K // M), name_hint="orthrus_direct_paged_attention",
++        packed_query = pack_queries(query)
++        with pl.spmd(query_tiles, name_hint="orthrus_direct_paged_attention",
+                      optimizations=[pl.cross_core_slot(slot_num=SLOTS)]):
+             task = pl.tile.get_block_idx()
+-            head, row = task // (K // M), task % (K // M) * M
++            head, row = task // (K // M) * heads_per_task, task % (K // M) * M
+             kv = head // (HQ // HK)
+-            q = pl.slice(query, [M, D], [row, head * D])
+-            total = pl.create_tensor([M, D], dtype=pl.FP32)
++            if paired_heads:
++                q = pl.slice(packed_query, [partition_rows, D], [head * K, 0])
++            else:
++                q = pl.slice(query, [partition_rows, D], [row, head * D])
++            total = pl.create_tensor([partition_rows, D], dtype=pl.FP32)
+             if streaming:
+                 parts = (past + width + SPAN - 1) // SPAN
+-                maximum = pl.full([1, M], dtype=pl.FP32, value=-1e30)
+-                normalizer = pl.full([1, M], dtype=pl.FP32, value=0.)
+-                weighted = pl.full([M, D], dtype=pl.FP32, value=0.)
++                maximum = pl.full([1, partition_rows], dtype=pl.FP32, value=-1e30)
++                normalizer = pl.full([1, partition_rows], dtype=pl.FP32, value=0.)
++                weighted = pl.full([partition_rows, D], dtype=pl.FP32, value=0.)
+                 for part in pl.range(parts):
+                     start = part * SPAN
+                     if reuse_scores:
+                         # The scaled scores already have BF16 rounding. Cache
+                         # them before adding the FP32 visibility bias.
+                         raw = scores_bf16(q, key, key_flat, zero, complete_table, layer, kv, past, width, start)
+-                        cached_scores[task * M:task * M + M, start:start + SPAN] = raw
++                        cached_scores[task * partition_rows:(task + 1) * partition_rows, start:start + SPAN] = raw
+                         score = pl.col_expand_add(pl.cast(raw, pl.FP32), pl.slice(bias, [1, SPAN], [0, start]))
+                     else:
+                         score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
+-                    updated_maximum = pl.maximum(maximum, pl.reshape(pl.row_max(score), [1, M]))
++                    updated_maximum = pl.maximum(maximum, pl.reshape(pl.row_max(score), [1, partition_rows]))
+                     previous_scale = pl.exp(pl.sub(maximum, updated_maximum))
+-                    probability_mass = pl.exp(pl.row_expand_sub(score, pl.reshape(updated_maximum, [M, 1])))
+-                    normalizer = pl.add(pl.mul(normalizer, previous_scale), pl.reshape(pl.row_sum(probability_mass), [1, M]))
++                    probability_mass = pl.exp(pl.row_expand_sub(score, pl.reshape(updated_maximum, [partition_rows, 1])))
++                    normalizer = pl.add(pl.mul(normalizer, previous_scale), pl.reshape(pl.row_sum(probability_mass), [1, partition_rows]))
+                     if one_pass:
+                         p = pl.cast(probability_mass, pl.BF16, mode="rint")
+                         values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
+                         contribution = pl.matmul(p, values, out_dtype=pl.FP32)
+-                        weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(previous_scale, [M, 1])), contribution)
++                        weighted = pl.add(pl.row_expand_mul(weighted, pl.reshape(previous_scale, [partition_rows, 1])), contribution)
+                     maximum = updated_maximum
+                 if one_pass:
+-                    total = pl.row_expand_div(weighted, pl.reshape(normalizer, [M, 1]))
++                    total = pl.row_expand_div(weighted, pl.reshape(normalizer, [partition_rows, 1]))
+                 else:
+                     # Keep the short-context kernel's BF16 rounding point: normalize
+                     # against all visible keys before casting the probabilities.
+                     for part in pl.range(parts):
+                         start = part * SPAN
+                         if reuse_scores:
+-                            raw = pl.slice(cached_scores, [M, SPAN], [task * M, start])
++                            raw = pl.slice(cached_scores, [partition_rows, SPAN], [task * partition_rows, start])
+                             score = pl.col_expand_add(pl.cast(raw, pl.FP32), pl.slice(bias, [1, SPAN], [0, start]))
+                         else:
+                             score = scores(q, key, key_flat, zero, complete_table, bias, layer, kv, past, width, start)
+-                        exponential = pl.exp(pl.row_expand_sub(score, pl.reshape(maximum, [M, 1])))
+-                        p = pl.cast(pl.row_expand_div(exponential, pl.reshape(normalizer, [M, 1])), pl.BF16, mode="rint")
++                        exponential = pl.exp(pl.row_expand_sub(score, pl.reshape(maximum, [partition_rows, 1])))
++                        p = pl.cast(pl.row_expand_div(exponential, pl.reshape(normalizer, [partition_rows, 1])), pl.BF16, mode="rint")
+                         values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
+                         total = pl.matmul_acc(total, p, values, init_cond=(part == 0))
+             else:
+@@ -168,20 +185,20 @@
+                 for part in pl.range(C // SPAN):
+                     start = part * SPAN
+                     values = gather(value_flat, value, zero, complete_table, layer, kv, past, width, start)
+-                    p = pl.slice(probability, [M, SPAN], [0, start])
++                    p = pl.slice(probability, [partition_rows, SPAN], [0, start])
+                     total = pl.matmul_acc(total, p, values, init_cond=(part == 0))
+-            attended = pl.cast(total, pl.BF16, mode="rint")
+-            raw_gate = pl.cast(pl.slice(gate, [M, D], [row, head * D]), pl.FP32)
+-            sigmoid = pl.cast(pl.recip(pl.add(pl.exp(pl.neg(raw_gate)), 1.)), pl.BF16, mode="rint")
+-            output[row:row + M, head * D:(head + 1) * D] = pl.cast(
+-                pl.mul(pl.cast(attended, pl.FP32), pl.cast(sigmoid, pl.FP32)), pl.BF16, mode="rint")
++            for lane in pl.unroll(heads_per_task):
++                out_head = head + lane
++                block = pl.slice(total, [M, D], [lane * M, 0])
++                attended = pl.cast(block, pl.BF16, mode="rint")
++                raw_gate = pl.cast(pl.slice(gate, [M, D], [row, out_head * D]), pl.FP32)
++                sigmoid = pl.cast(pl.recip(pl.add(pl.exp(pl.neg(raw_gate)), 1.)), pl.BF16, mode="rint")
++                output[row:row + M, out_head * D:(out_head + 1) * D] = pl.cast(
++                    pl.mul(pl.cast(attended, pl.FP32), pl.cast(sigmoid, pl.FP32)), pl.BF16, mode="rint")
+         return output
+ 
+ 
+     group_tokens = partition_tokens or SPAN
+-    heads_per_task = 2 if paired_heads else 1
+-    partition_rows = M * heads_per_task
+-    query_tiles = (HQ // heads_per_task) * (K // M)
+     max_tasks = query_tiles * ((shape.context + group_tokens - 1) // group_tokens)
+ 
+     @pl.jit.inline
+@@ -203,13 +220,7 @@
+             zero[r:r + SPAN, 0:D] = pl.full([SPAN, D], dtype=pl.BF16, value=0.)
+         tasks = groups * query_tiles
+         blocks = pl.min(tasks, partition_workers)
+-        packed_query = pl.create_tensor([HQ * K, D], dtype=pl.BF16)
+-        if paired_heads:
+-            with pl.spmd(HQ, name_hint="orthrus_pack_head_pairs"):
+-                packed_head = pl.tile.get_block_idx()
+-                packed_query[packed_head*K:(packed_head+1)*K, :] = pl.slice(
+-                    query, [K, D], [0, packed_head * D])
+-
++        packed_query = pack_queries(query)
+         with pl.spmd(blocks, name_hint="orthrus_split_history", optimizations=[pl.cross_core_slot(slot_num=2)]):
+             for task in pl.range(pl.tile.get_block_idx(), tasks, blocks):
+                 group, query_tile = task // query_tiles, task % query_tiles
+@@ -315,7 +326,7 @@
+     extended, _ = fixed(1024) if shape.context >= 1024 else (long, None)
+     streaming, _ = make_streaming_paged_attention(
+         shape, physical_pages=physical_pages, pool_layers=pool_layers,
+-        reuse_scores=reuse_streaming_scores) if shape.context > 1024 else (extended, None)
++        reuse_scores=reuse_streaming_scores, paired_heads=paired_heads) if shape.context > 1024 else (extended, None)
+     split, _ = make_streaming_paged_attention(
+         shape, physical_pages=physical_pages, pool_layers=pool_layers, one_pass=True,
+         partition_tokens=1024, partition_workers=partition_workers, paired_heads=paired_heads
+@@ -369,7 +380,7 @@
+         raise ValueError("partitioned attention requires one-pass reduction in multiples of 128 tokens")
+     if reuse_scores and (shape.context not in (2048, 4096, 8192) or one_pass):
+         raise ValueError("Score reuse requires two-pass streaming with a 2048-, 4096- or 8192-token context")
+-    if paired_heads and (partition_tokens is None or shape.block_size != 16
++    if paired_heads and (shape.block_size != 16
+                          or (shape.q_heads // shape.kv_heads) % 2):
+         raise ValueError("Paired query heads require 16 rows and even groups")
+     return _make_fixed_attention(shape, physical_pages=physical_pages, pool_layers=pool_layers,

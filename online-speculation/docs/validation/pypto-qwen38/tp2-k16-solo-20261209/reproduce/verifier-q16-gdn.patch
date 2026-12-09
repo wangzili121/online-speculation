@@ -1,0 +1,222 @@
+From adf4d998cc668d8ae20001d71e54cb20ab068c1b Mon Sep 17 00:00:00 2001
+From: wangzili <wangzili14@huawei.com>
+Date: Mon, 7 Dec 2026 19:33:25 +0800
+Subject: [PATCH] Prototype fused GDN for sixteen-row Orthrus verification
+
+---
+ .../serving/decode_dispatch.py                |  2 +-
+ pypto-serving-qwen3.8-27B/serving/model.py    | 88 +++++++++++--------
+ pypto-serving-qwen3.8-27B/serving/runtime.py  |  8 +-
+ 3 files changed, 59 insertions(+), 39 deletions(-)
+
+diff --git a/pypto-serving-qwen3.8-27B/serving/decode_dispatch.py b/pypto-serving-qwen3.8-27B/serving/decode_dispatch.py
+index 2c8360c..b87d680 100644
+--- a/pypto-serving-qwen3.8-27B/serving/decode_dispatch.py
++++ b/pypto-serving-qwen3.8-27B/serving/decode_dispatch.py
+@@ -59,7 +59,7 @@ class DecodeTaskArgsCache:
+         mode = tensors.get("fused_mode__ssa_v0")
+         projection = tensors.get("qkv_mode__ssa_v0")
+         if self.orthrus:
+-            eligible = mode == 3 and projection in (2, 4, 15, 16, 17) and tensors.get("fuse_target_top1__ssa_v0") == 1
++            eligible = mode == 3 and projection in (2, 4, 15, 16, 17, 18) and tensors.get("fuse_target_top1__ssa_v0") == 1
+         else:
+             eligible = mode == 1 and projection == 1
+         if (not eligible or config.output_prefix or provider is None or kwargs["world_size"] != 2
+diff --git a/pypto-serving-qwen3.8-27B/serving/model.py b/pypto-serving-qwen3.8-27B/serving/model.py
+index 3fdf409..52e9e1f 100644
+--- a/pypto-serving-qwen3.8-27B/serving/model.py
++++ b/pypto-serving-qwen3.8-27B/serving/model.py
+@@ -4524,8 +4524,8 @@ def delta_serial_prefix_gated(
+     states: pl.Tensor, snapshots: pl.Tensor, out: pl.Tensor,
+     layer: pl.Scalar[pl.INT32], snapshot_mode: pl.Scalar[pl.INT32], resume_counts: pl.Tensor,
+     z: pl.Tensor, norm: pl.Tensor, compress_third: pl.constexpr,
+-    local_snapshots: pl.constexpr = False,
+-    tile_rows: pl.constexpr = 4,
++    local_snapshots: pl.constexpr,
++    tile_rows: pl.constexpr, epilogue_rows: pl.constexpr, packed_rows: pl.constexpr,
+ ):
+     batch = pl.tensor.dim(counts, 0)
+     bank_rows = pl.tensor.dim(snapshots, 1) * 48 * 3072
+@@ -4553,18 +4553,20 @@ def delta_serial_prefix_gated(
+                 token_base = pl.cast(0, pl.INDEX)
+                 q_chunk = pl.load(qn, [source, qk_col], [tile_rows, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
+                 k_chunk = pl.load(kn, [source, qk_col], [tile_rows, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
+-                v_chunk = pl.load(conv, [source, 2048 + head * 128], [tile_rows, 128], valid_shape=[source_count, 128], target_memory=pl.MemorySpace.Vec)
+                 # The token loop only slices rows loaded above. Expose the
+                 # physical shape for tile views without initializing unused rows.
+                 q_tile = pl.tile.set_validshape(q_chunk, tile_rows, 128)
+                 k_tile = pl.tile.set_validshape(k_chunk, tile_rows, 128)
+-                v_tile = pl.tile.set_validshape(v_chunk, tile_rows, 128)
+                 base_state = (slot * 48 + layer) * 3072 + head * 128
+                 reduce_scratch = pl.create_tile([64, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
+-                head_output = pl.tile.full([16, 64], dtype=pl.BF16, value=0.0)
++                head_output = pl.tile.full([packed_rows, 64], dtype=pl.BF16, value=0.0)
+                 for value_half, (partial_output,) in pl.range(2, init_values=(head_output,)):
+                     value_col = value_half * 64
+                     state_row = base_state + value_col
++                    v_chunk = pl.load(conv, [source, 2048 + head * 128 + value_col],
++                                      [tile_rows, 64], valid_shape=[source_count, 64],
++                                      target_memory=pl.MemorySpace.Vec)
++                    v_tile = pl.tile.set_validshape(v_chunk, tile_rows, 64)
+                     snapshot_offset = state_row
+                     if local_snapshots:
+                         snapshot_offset = (sequence * 48 + layer) * 3072 + head * 128 + value_col
+@@ -4579,7 +4581,7 @@ def delta_serial_prefix_gated(
+                         tile_row = token_base + token
+                         query = pl.tile.slice(q_tile, [1, 128], [tile_row, 0])
+                         key = pl.tile.slice(k_tile, [1, 128], [tile_row, 0])
+-                        value = pl.cast(pl.tile.slice(v_tile, [1, 64], [tile_row, value_col]), pl.FP32)
++                        value = pl.cast(pl.tile.slice(v_tile, [1, 64], [tile_row, 0]), pl.FP32)
+                         gate = pl.read(log_decay, [row, head])
+                         beta_value = pl.read(beta, [row, head])
+                         decay = pl.exp(pl.mul(pl.tile.full([1, 128], dtype=pl.FP32, value=1.0), gate))
+@@ -4592,7 +4594,10 @@ def delta_serial_prefix_gated(
+                         rounded = pl.cast(result, pl.BF16, mode="rint")
+                         rounded_row = pl.tile.slice(rounded, [1, 64], [0, 0])
+                         completed = pl.tile.assemble(token_output, rounded_row, [token * 2 + value_half, 0])
+-                        if tile_rows == 8:
++                        if tile_rows == 16:
++                            if token + 1 < count:
++                                pl.store(updated, [token * (bank_rows // 4) + snapshot_offset, 0], snapshot_rows)
++                        elif tile_rows == 8:
+                             if snapshot_mode == 2:
+                                 if token + 1 < count:
+                                     pl.store(updated, [token * (bank_rows // 2) + snapshot_offset, 0], snapshot_rows)
+@@ -4613,27 +4618,32 @@ def delta_serial_prefix_gated(
+                 # Keep the BF16 recurrent output, RMSNorm and weight rounding boundaries.
+                 # A3 needs eight FP32 rows for the column-major RMS divisor;
+                 # extend the epilogue only, after the recurrence has finished.
+-                core_values = pl.cast(pl.tile.reshape(completed_head, [8, 128]), pl.FP32)
+-                gate_input = pl.load(z, [offset, head * 128], [8, 128],
+-                                     valid_shape=[count, 128], target_memory=pl.MemorySpace.Vec)
+-                gate_values = pl.cast(pl.tile.set_validshape(gate_input, 8, 128), pl.FP32)
+-                square_sum = pl.tile.row_sum(
+-                    pl.mul(core_values, core_values),
+-                    pl.create_tile([8, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec))
+-                variance = pl.add(pl.mul(pl.tile.reshape(square_sum, [1, 8]), 1.0 / 128), 1e-06)
+-                inv_scratch = pl.create_tile([1, 8], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
+-                inv = pl.tile.reshape(pl.tile.rsqrt(variance, inv_scratch), [8, 1])
+-                normalized = pl.cast(pl.row_expand_mul(core_values, inv), pl.BF16, mode="rint")
+-                weight = pl.cast(pl.load(norm, [0, 0], [1, 128], target_memory=pl.MemorySpace.Vec), pl.FP32)
+-                weighted = pl.cast(pl.col_expand_mul(pl.cast(normalized, pl.FP32), weight), pl.BF16, mode="rint")
+-                exp_gate = pl.exp(pl.neg(pl.abs(gate_values)))
+-                positive = pl.tile.select(pl.tile.cmps(gate_values, 0.0, cmp_type=5),
+-                                          pl.tile.full([8, 128], dtype=pl.FP32, value=1.0), 0.0)
+-                sigmoid = pl.tile.div(pl.sub(exp_gate, pl.mul(positive, pl.sub(exp_gate, 1.0))),
+-                                      pl.add(exp_gate, 1.0), high_precision=True)
+-                output = pl.cast(pl.mul(pl.cast(weighted, pl.FP32), pl.mul(gate_values, sigmoid)),
+-                                 pl.BF16, mode="rint")
+-                pl.store(pl.tile.set_validshape(output, count, 128), [offset, head * 128], out)
++                head_rows = pl.tile.reshape(completed_head, [epilogue_rows, 128])
++                for band in pl.range(epilogue_rows // 8):
++                    start = band * 8
++                    if count > start:
++                        valid_rows = pl.min(8, count - start)
++                        core_values = pl.cast(pl.tile.slice(head_rows, [8, 128], [start, 0]), pl.FP32)
++                        gate_input = pl.load(z, [offset + start, head * 128], [8, 128],
++                                             valid_shape=[valid_rows, 128], target_memory=pl.MemorySpace.Vec)
++                        gate_values = pl.cast(pl.tile.set_validshape(gate_input, 8, 128), pl.FP32)
++                        square_sum = pl.tile.row_sum(
++                            pl.mul(core_values, core_values),
++                            pl.create_tile([8, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec))
++                        variance = pl.add(pl.mul(pl.tile.reshape(square_sum, [1, 8]), 1.0 / 128), 1e-06)
++                        inv_scratch = pl.create_tile([1, 8], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
++                        inv = pl.tile.reshape(pl.tile.rsqrt(variance, inv_scratch), [8, 1])
++                        normalized = pl.cast(pl.row_expand_mul(core_values, inv), pl.BF16, mode="rint")
++                        weight = pl.cast(pl.load(norm, [0, 0], [1, 128], target_memory=pl.MemorySpace.Vec), pl.FP32)
++                        weighted = pl.cast(pl.col_expand_mul(pl.cast(normalized, pl.FP32), weight), pl.BF16, mode="rint")
++                        exp_gate = pl.exp(pl.neg(pl.abs(gate_values)))
++                        positive = pl.tile.select(pl.tile.cmps(gate_values, 0.0, cmp_type=5),
++                                                  pl.tile.full([8, 128], dtype=pl.FP32, value=1.0), 0.0)
++                        sigmoid = pl.tile.div(pl.sub(exp_gate, pl.mul(positive, pl.sub(exp_gate, 1.0))),
++                                              pl.add(exp_gate, 1.0), high_precision=True)
++                        output = pl.cast(pl.mul(pl.cast(weighted, pl.FP32), pl.mul(gate_values, sigmoid)),
++                                         pl.BF16, mode="rint")
++                        pl.store(pl.tile.set_validshape(output, valid_rows, 128), [offset + start, head * 128], out)
+ 
+ 
+ @pl.jit.inline
+@@ -6123,11 +6133,11 @@ def model_fwd_body(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[[24
+                         if full_decode_qz == 1:
+                             delta_serial_prefix_gated(convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                                                 slot_ids, recurrent_states, recurrent_snapshots, gated,
+-                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=False, tile_rows=4, local_snapshots=False)
++                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=False, tile_rows=4, epilogue_rows=8, packed_rows=16, local_snapshots=False)
+                         else:
+                             delta_serial_prefix_gated(convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                                                 slot_ids, recurrent_states, recurrent_snapshots, gated,
+-                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=True, tile_rows=4, local_snapshots=False)
++                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=True, tile_rows=4, epilogue_rows=8, packed_rows=16, local_snapshots=False)
+                         if short_decode == 0:
+                             delta_zero_padding(gated, counts, row_offsets)
+                     else:
+@@ -6740,7 +6750,8 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+         forward_mode = verify_mode + (2 - verify_mode) * native_prefill
+         paired_target = pl.cast(qkv_mode == 13, pl.INT32)
+         projection_mode = qkv_mode * (1 - native_prefill) * (1 - paired_target)
+-        fuse_verify_next_norm = pl.cast(qkv_mode == 15, pl.INT32) + pl.cast(qkv_mode == 17, pl.INT32)
++        fuse_verify_next_norm = (pl.cast(qkv_mode == 15, pl.INT32) + pl.cast(qkv_mode == 17, pl.INT32)
++                                 + pl.cast(qkv_mode == 18, pl.INT32))
+         fuse_verify_gdn_gate = pl.cast(qkv_mode == 16, pl.INT32) + pl.cast(qkv_mode == 17, pl.INT32)
+         if qkv_mode >= 15:
+             projection_mode = 2
+@@ -7021,18 +7032,25 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                         if full_decode_qz == 1:
+                             delta_serial_prefix_gated(convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                                                 slot_ids, recurrent_states, recurrent_snapshots, gated,
+-                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=False, tile_rows=4, local_snapshots=local_snapshots)
++                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=False, tile_rows=4, epilogue_rows=8, packed_rows=16, local_snapshots=local_snapshots)
+                         else:
+                             delta_serial_prefix_gated(convolved, qn, kn, decay_values, beta_values, counts, row_offsets,
+                                                 slot_ids, recurrent_states, recurrent_snapshots, gated,
+-                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=True, tile_rows=4, local_snapshots=local_snapshots)
++                                                linear, snapshot_mode, accepted_counts, z, nw, compress_third=True, tile_rows=4, epilogue_rows=8, packed_rows=16, local_snapshots=local_snapshots)
+                         if short_decode == 0:
+                             delta_zero_padding(gated, counts, row_offsets)
++                    elif qkv_mode == 18:
++                        delta_serial_prefix_gated(
++                            convolved, qn, kn, decay_values, beta_values, counts, row_offsets, slot_ids,
++                            recurrent_states, recurrent_snapshots, gated, linear, snapshot_mode,
++                            accepted_counts, z, nw, compress_third=False, tile_rows=16, epilogue_rows=16, packed_rows=32, local_snapshots=False,
++                        )
++                        delta_zero_padding(gated, counts, row_offsets)
+                     elif fuse_verify_gdn_gate == 1:
+                         delta_serial_prefix_gated(
+                             convolved, qn, kn, decay_values, beta_values, counts, row_offsets, slot_ids,
+                             recurrent_states, recurrent_snapshots, gated, linear, snapshot_mode,
+-                            accepted_counts, z, nw, compress_third=False, tile_rows=8, local_snapshots=False,
++                            accepted_counts, z, nw, compress_third=False, tile_rows=8, epilogue_rows=8, packed_rows=16, local_snapshots=False,
+                         )
+                         delta_zero_padding(gated, counts, row_offsets)
+                     elif qkv_mode == 4:
+@@ -7040,7 +7058,7 @@ def orthrus_model_fwd(input_ids: pl.Tensor[[R], pl.INT32], embedding: pl.Tensor[
+                         delta_serial_prefix_gated(
+                             convolved, qn, kn, decay_values, beta_values, counts, row_offsets, slot_ids,
+                             recurrent_states, recurrent_snapshots, gated, linear, snapshot_mode,
+-                            accepted_counts, z, nw, compress_third=False, tile_rows=4, local_snapshots=local_snapshots,
++                            accepted_counts, z, nw, compress_third=False, tile_rows=4, epilogue_rows=8, packed_rows=16, local_snapshots=local_snapshots,
+                         )
+                         delta_zero_padding(gated, counts, row_offsets)
+                     else:
+diff --git a/pypto-serving-qwen3.8-27B/serving/runtime.py b/pypto-serving-qwen3.8-27B/serving/runtime.py
+index 4b555c6..633893e 100644
+--- a/pypto-serving-qwen3.8-27B/serving/runtime.py
++++ b/pypto-serving-qwen3.8-27B/serving/runtime.py
+@@ -872,9 +872,11 @@ class TensorParallelRunner:
+                 fuse_gdn_gate = getattr(self, "_orthrus_fuse_verify_gdn_gate", True)
+                 if fuse_next_norm or fuse_gdn_gate:
+                     qkv_mode = 14 + int(fuse_next_norm) + 2 * int(fuse_gdn_gate)
+-            if (qkv_mode == 2 and inline_restore and snapshot_mode == 3
+-                    and getattr(self, "_orthrus_q16_next_norm", False)):
+-                qkv_mode = 15
++            if qkv_mode == 2 and inline_restore and snapshot_mode == 3:
++                if getattr(self, "_orthrus_q16_fuse_gdn_gate", False):
++                    qkv_mode = 18
++                elif getattr(self, "_orthrus_q16_next_norm", False):
++                    qkv_mode = 15
+             # The unused inputs still have the declared row shape.
+             lookahead_rope = rope_buffers[1:] if steps else [rope_buffers[0]] * 3
+             args += [fused_mode, *(tensor for pair in lookahead_rope for tensor in pair),
+-- 
+2.39.2 (Apple Git-143)
+
