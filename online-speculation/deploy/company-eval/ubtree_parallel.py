@@ -296,8 +296,11 @@ async def measure(engine, config, args, report, workload, result, output, select
 
     app.state.engine = engine
     runner = engine.runner
+    shared_tree = getattr(args, "ddtree32", False)
     arms = ("linear", "parallel_unigram")
-    if args.ubtree_suite:
+    if shared_tree:
+        arms = ("linear_16_one_pass", "ddtree32")
+    elif args.ubtree_suite:
         arms = ("linear", "linear_16_one_pass", *LINEAR_CAPS, "parallel_unigram")
     elif args.ubtree_linear_sweep:
         arms = ("linear", *LINEAR_CAPS, "linear_16_one_pass")
@@ -305,6 +308,8 @@ async def measure(engine, config, args, report, workload, result, output, select
         arms += ("parallel_bigram",)
 
     def use_arm(arm):
+        if shared_tree:
+            runner.use_shared_tree = arm == "ddtree32"
         runner.parallel = arm.startswith("parallel_")
         runner.linear_row_cap = LINEAR_CAPS.get(arm)
         runner.linear_verify_full = arm == "linear_16_one_pass"
@@ -376,7 +381,7 @@ async def measure(engine, config, args, report, workload, result, output, select
                         records["ddtree"]["mismatches"] += 1
                     records["ddtree"]["budgets"] = {budget: dict(counts) for budget, counts in coverage.items()}
                 atomic_json(output, result)
-                print(f"Parallel branch {domain}: {records['requests']}/{len(cases)} requests", flush=True)
+                print(f"Branch benchmark {domain}: {records['requests']}/{len(cases)} requests", flush=True)
 
 
 async def capture_training(engine, config, args, report, workload):
@@ -426,14 +431,25 @@ def run_parallel(config, args, report, workload):
         selector = load_selector(args.ubtree_selector, report["head_hashes"])
     output = args.output / "ubtree_parallel.json"
     mode = "teacher_trace" if args.ubtree_training_prompts else "linear_sweep" if args.ubtree_linear_sweep else "greedy_benchmark"
-    if args.ubtree_suite:
+    runner_class = ParallelTreeRunner
+    shared_tree = getattr(args, "ddtree32", False)
+    if shared_tree:
+        from ubtree_verify import SharedTreeRunner
+
+        runner_class = SharedTreeRunner
+        mode = "ddtree32"
+        output = args.output / "ddtree32.json"
+    elif args.ubtree_suite:
         mode = "suite"
     result = dict(complete=False, context=args.context, max_tokens=args.max_tokens, packed_row_budget=ROW_BUDGET, mode=mode,
                   source_pins=report["source_pins"], head_hashes=report["head_hashes"],
                   baseline=report["reused_baseline"], datasets={})
+    if shared_tree:
+        result["tree_node_budget"] = 32
+        del result["packed_row_budget"]
     atomic_json(output, result)
     original_class = runner_module.OrthrusRunner
-    runner_module.OrthrusRunner = ParallelTreeRunner
+    runner_module.OrthrusRunner = runner_class
     try:
         engine = InferenceEngine(config)
     finally:
@@ -448,23 +464,36 @@ def run_parallel(config, args, report, workload):
         engine.stop()
     result["complete"] = True
     atomic_json(output, result)
-    if args.ubtree_suite:
-        summary = args.output / "ubtree_summary.md"
-        write_suite_summary(summary, result["datasets"])
-        print(f"UBTree suite complete: {summary}", flush=True)
+    if args.ubtree_suite or shared_tree:
+        summary = args.output / ("ddtree32.md" if shared_tree else "ubtree_summary.md")
+        write_suite_summary(summary, result["datasets"], shared_tree=shared_tree)
+        print(f"Branch benchmark complete: {summary}", flush=True)
 
 
-def write_suite_summary(path, datasets):
+def write_suite_summary(path, datasets, shared_tree=False):
     lines = ["# Orthrus K16 线性与分支评测", "", "## 实机吞吐", "",
              "| 数据集 | 策略 | tok/s | 相对普通 K16 | 主模型验证次数 | 每轮产出 | AR 分叉 |",
              "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+    if shared_tree:
+        lines[0] = "# Orthrus 单次 K16 与 DDTree32"
+        lines[4] = lines[4].replace("普通 K16", "单次 K16").rstrip() + " 起草 ms/轮 | 建树 ms/轮 | 验证 ms/轮 | 状态提交 ms/轮 |"
+        lines[5] += " ---: | ---: | ---: | ---: |"
     for domain, data in datasets.items():
-        baseline = data["policies"]["linear"].get("e2e_tok_s")
+        baseline = data["policies"]["linear_16_one_pass" if shared_tree else "linear"].get("e2e_tok_s")
         for policy, row in data["policies"].items():
             speed = row.get("e2e_tok_s")
             timing = (f"{speed:.2f} | {100 * (speed / baseline - 1):+.2f}% | "
                       f"{row['verify_calls']} | {row['tokens_per_round']:.2f}") if speed else "— | — | — | —"
-            lines.append(f"| {domain} | {policy} | {timing} | {data['mismatches'][policy]} |")
+            row_text = f"| {domain} | {policy} | {timing} | {data['mismatches'][policy]} |"
+            if shared_tree:
+                rounds = row.get("decode_steps", 0)
+                phase = [f"{row.get(key, 0) / rounds / 1e6:.2f}" if rounds else "—"
+                         for key in ("draft_ns", "selection_ns", "verify_ns", "restore_ns")]
+                row_text += " " + " | ".join(phase) + " |"
+            lines.append(row_text)
+    if shared_tree:
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return
     lines.extend(["", "## DDTree 在相同前缀上的额外覆盖", "",
                   "节点数含 anchor。回放沿普通 K16 的实际起草前缀，使用保存的 AR 序列核对覆盖长度。", "",
                   "| 数据集 | 节点预算 | 起草轮数 | 普通 K16 每轮产出 | DDTree 每轮覆盖 | 差值 |",

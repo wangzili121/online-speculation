@@ -18,7 +18,7 @@ case "${1:-}" in
   dspark-serving) profile=serving;;
   dspark-k32) profile=k32;;
   dspark-widths) profile=widths;;
-  dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ubtree-train) profile=widths-4k;;
+  dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ddtree32|ubtree-train) profile=widths-4k;;
 esac
 native_pin=
 gdn_prefill_patch=
@@ -65,7 +65,7 @@ esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ubtree-train|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ddtree32|ubtree-train|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
@@ -81,6 +81,7 @@ ubtree-replay K16_DIR  Compare fixed-budget small-tree policies on MBPP and Huma
 ubtree-live K16_DIR    Measure live K16 branch reuse on MBPP and HumanEval
 ubtree-parallel K16_DIR  Compare ordinary K16 with two lanes in one target call
 ubtree-suite K16_DIR     Measure linear and two-lane serving and replay DDTree coverage
+ddtree32 K16_DIR          Measure one-pass DDTree32 against one-pass linear K16
 ubtree-train TRACE OUT  Fit an Orthrus selector on sampled target distributions
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
@@ -391,7 +392,7 @@ run() {
     fi
     if [[ "${ubtree_parallel:-0}" == 1 ]]; then
       local module
-      for module in ubtree_parallel ubtree_search ubtree_copy_state ubtree_selector ubtree_topk; do
+      for module in ubtree_parallel ubtree_search ubtree_copy_state ubtree_selector ubtree_topk ubtree_verify ubtree_verify_kernel ubtree_vocab; do
         opt+=(-v "$here/$module.py:/opt/orthrus/$module.py:ro")
       done
       if [[ -n "${UBTREE_SELECTOR:-}" ]]; then
@@ -788,6 +789,11 @@ case "${1:-}" in
     reference_dir="${1:?Supply the completed k16 result directory}"
     shift
     ubtree_parallel=1 ubtree_probe "$reference_dir" --ubtree-parallel --ubtree-suite "$@";;
+  ddtree32)
+    shift
+    : "${1:?Supply the k16 directory of the completed nine-dataset 4K run}"
+    reference_dir="$1"; shift
+    ubtree_parallel=1 ubtree_probe "$reference_dir" --ubtree-parallel --ddtree32 "$@";;
   ubtree-train) shift; ubtree_train "$@";;
   replay-native) shift; run --replay-native "$@";;
   inference) shift; inference "$@";;
