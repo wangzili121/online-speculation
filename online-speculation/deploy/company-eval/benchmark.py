@@ -39,6 +39,8 @@ def arguments():
     parser.add_argument("--serving-stream", action="store_true",
                         help="Measure loopback SSE with continuous refill and asynchronous native scheduling")
     parser.add_argument("--baseline-report", type=Path, help="Reuse compatible native AR/MTP results")
+    parser.add_argument("--ubtree-probe-count", type=int,
+                        help="Diagnose K16 first rejections on this many saved requests per probe dataset")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
     parser.add_argument("--business", type=Path)
@@ -117,6 +119,11 @@ def arguments():
         parser.error("Native MTP3 requires greedy decoding (temperature=0)")
     if args.top_k is not None and (args.top_k < 1 or not args.temperature):
         parser.error("--top-k requires positive k and temperature=1")
+    if args.ubtree_probe_count is not None and (
+        args.ubtree_probe_count < 1 or not args.baseline_report or args.domain != "dspark"
+        or not official or (args.context, args.width, args.candidates) != (4096, 16, 15)
+    ):
+        parser.error("UBTree probing requires an official 4K K16 run with a saved AR/MTP baseline")
     return args
 
 
@@ -720,6 +727,18 @@ def main():
         native = [name for name, _ in arms if name != "fixed"]
         reuse_baselines(args.baseline_report, report, workload, native)
         arms = [(name, config) for name, config in arms if name == "fixed"]
+        if args.ubtree_probe_count is not None:
+            from ubtree_probe import run_probe
+
+            if not mode:
+                raise ValueError("UBTree probing requires the complete offline head")
+            source = json.loads(args.baseline_report.read_text())
+            if not source["complete"] or source["config"]["width"] != 16:
+                raise ValueError("UBTree probing requires a completed K16 report")
+            if source["head_hashes"] != report["head_hashes"] or source["source_pins"] != report["source_pins"]:
+                raise ValueError("UBTree probe head or serving revision differs from the saved run")
+            run_probe(arms[0][1], args, report, workload)
+            return
         save()
         print("Reusing paired native baselines:", ", ".join(native), flush=True)
     elif has_native:

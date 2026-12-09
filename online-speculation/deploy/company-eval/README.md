@@ -166,6 +166,8 @@ Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归
 
 已有同一轮的完整 K8 和 K16 报告时，可设置 `RESUME_K8_FROM`、`RESUME_K16_FROM` 指向两个结果子目录，在新的 `RUN_DIR` 执行 `bash run.sh dspark-4k --widths 8,16,32`。脚本复用原评测镜像和基线，只测 K32/31，再生成三档汇总。若先前覆盖了非默认参数，补测时应传入相同的参数。
 
+`bash run.sh ubtree-probe /path/to/4k-run/k16` 复用原镜像、同一份 head 和已保存的 AR 输出，只请求 K16。默认在 MBPP、HumanEval、LiveCodeBench、MT-Bench 各抽 12 条，可用 `--ubtree-probe-count` 调整。它读取已有 draft logits 来核对首次拒绝的排名，并统计前两位次选可能补回的 token 上限。只需回传 `ubtree_summary.json`。该文件只包含聚合数据和版本信息。探针仍执行单链验证，读回 logits 的额外开销不参与吞吐比较。
+
 ## 数据和对照组
 
 | 数据 | 请求流 | 独立留出 |

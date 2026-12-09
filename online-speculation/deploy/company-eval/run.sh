@@ -18,7 +18,7 @@ case "${1:-}" in
   dspark-serving) profile=serving;;
   dspark-k32) profile=k32;;
   dspark-widths) profile=widths;;
-  dspark-4k) profile=widths-4k;;
+  dspark-4k|ubtree-probe) profile=widths-4k;;
 esac
 native_pin=
 gdn_prefill_patch=
@@ -65,7 +65,7 @@ esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|ubtree-probe|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
@@ -76,6 +76,7 @@ dspark-widths  Run AR, MTP3 and K8/7, K16/15, K32/31 once on the same three data
                Set RESUME_K8_FROM to the completed k8 directory to reuse its results in a fresh RUN_DIR
                With --widths 8,16,32, also set RESUME_K16_FROM to run only K32
 dspark-4k      Run greedy AR, MTP3 and K8/K16 on nine DeepSpec tasks at context 4096, output cap 2048
+ubtree-probe K16_DIR   Measure candidate ranks at first rejection using a completed nine-dataset 4K run
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -374,6 +375,9 @@ run() {
     if [[ -n "${benchmark_override:-}" ]]; then
       opt+=(-v "$benchmark_override:/opt/orthrus/benchmark.py:ro")
     fi
+    if [[ -n "${ubtree_probe_script:-}" ]]; then
+      opt+=(-v "$ubtree_probe_script:/opt/orthrus/ubtree_probe.py:ro")
+    fi
     if [[ -n "${BASELINE_REPORT:-}" ]]; then
       local baseline_file baseline_workload
       baseline_file="$(file_path "$BASELINE_REPORT")"
@@ -472,25 +476,48 @@ inference() {
   done
 }
 
+ensure_cards_idle() {
+  local inventory card
+  local -a cards
+  inventory="$(npu-smi info)"
+  IFS=, read -r -a cards <<< "$NPU_DEVICES"
+  for card in "${cards[@]}"; do
+    if ! grep -Eq "No running processes found in NPU ${card}([[:space:]|]|$)" <<< "$inventory"; then
+      printf 'NPU %s is not confirmed idle\n' "$card" >&2
+      return 1
+    fi
+  done
+}
+
 dspark_run() {
   local -a options=("$@" --domain dspark --width "$draft_width" --candidates "$draft_candidates"
                     --temperature 0 --layers 0 --holdout 0 --mtp)
   RUN_DIR="$RUN_DIR/preflight" run "${options[@]}" --preflight
   cat "$RUN_DIR/preflight/run.log"
   if [[ "$profile" == widths* ]]; then
-    local inventory card
-    local -a cards
-    inventory="$(npu-smi info)"
-    IFS=, read -r -a cards <<< "$NPU_DEVICES"
-    for card in "${cards[@]}"; do
-      if ! grep -Eq "No running processes found in NPU ${card}([[:space:]|]|$)" <<< "$inventory"; then
-        printf 'NPU %s is not confirmed idle\n' "$card" >&2
-        return 1
-      fi
-    done
+    ensure_cards_idle
   fi
   run "${options[@]}" --device-probe
   python3 "$here/summary_dspark.py" "$RUN_DIR"
+}
+
+ubtree_probe() {
+  : "${1:?Supply the k16 directory of the completed nine-dataset 4K run}"
+  : "${NPU_DEVICES:?Set NPU_DEVICES to the original assigned physical card pair}"
+  local prior="$1" benchmark_override="$here/benchmark.py" ubtree_probe_script="$here/ubtree_probe.py"
+  shift
+  [[ -s "$prior/report.json" && -s "$prior/workload.json" ]] || {
+    echo 'The saved K16 directory must contain report.json and workload.json' >&2
+    return 2
+  }
+  export BASELINE_REPORT="$prior/report.json" EVAL_LOG_TO_CONSOLE=0
+  export RUN_DIR="${RUN_DIR:-$state/results/ubtree-probe-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  ensure_cards_idle
+  run --stream official --official-limit 64 --context 4096 --max-input-tokens 2048 \
+    --prefill-chunk 0 --batch-token-budget 1024 --serving-stream --max-tokens 2048 \
+    --deepspec-datasets gsm8k math500 aime25 humaneval mbpp livecodebench mt-bench alpaca arena-hard-v2 \
+    --domain dspark --width 16 --candidates 15 --temperature 0 --layers 0 --holdout 0 \
+    --concurrency 1 --repeats 1 --mtp --device-probe --ubtree-probe-count 12 "$@"
 }
 
 dspark() {
@@ -690,6 +717,7 @@ PY
 case "${1:-}" in
   dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32) mode="$1"; shift; dspark "$mode" "$@";;
   dspark-widths|dspark-4k) shift; dspark_widths "$@";;
+  ubtree-probe) shift; ubtree_probe "$@";;
   replay-native) shift; run --replay-native "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
