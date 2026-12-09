@@ -11,7 +11,7 @@ from serving.weight import TP_BANK_SPECS
 
 from ubtree_attention import commit_tree_host
 from ubtree_parallel import ParallelTreeRunner
-from ubtree_search import ddtree_prefixes
+from ubtree_search import ddtree_prefixes, oracle_committed, rank_alternatives, single_split
 from ubtree_verify_kernel import tree_model_host
 from ubtree_vocab import (
     CANDIDATES, ROWS, SEGMENTS, VOCAB, merge_segment_candidates, segment_candidates_host,
@@ -20,6 +20,7 @@ from ubtree_vocab import (
 NODES = 32
 TREE_DEPTH = 16
 TARGET_BANKS = 20
+GATE_GAPS = (0.125, 0.25, 0.5, 1.0, 2.0)
 
 
 def tree_layout(prefixes, anchor):
@@ -84,10 +85,16 @@ def tail_layout(position, parents, paths, block, allocate):
 class SharedTreeRunner(ParallelTreeRunner):
     """Store node states in the target's existing 32 resident slots."""
 
-    def __init__(self, config, on_cache_event=None, *, compare_16=False):
+    def __init__(self, config, on_cache_event=None, *, compare_16=False, adaptive=False, exact=False, gate_gap=0.5):
         super().__init__(config, on_cache_event=on_cache_event)
         self.use_shared_tree = False
         self.compare_16 = compare_16
+        self.adaptive = adaptive
+        self.exact = exact
+        self.gate_gap = gate_gap
+        self.gate_active = False
+        self.gate_exact = False
+        self.gate_reference = None
         self.tree_budget = NODES
         self.direct_tree_attention = True
         # A node can straddle the anchor's page boundary, so leave two
@@ -126,7 +133,8 @@ class SharedTreeRunner(ParallelTreeRunner):
         banks = [meta(shape, getattr(torch, dtype)) for _, shape, dtype in TP_BANK_SPECS[:TARGET_BANKS]]
         resident = [meta(shape, dtype) for shape, dtype in self.state_specs[:4]]
         self.tree_programs = {}
-        for budget in ((16, NODES) if self.compare_16 else (NODES,)):
+        budgets = ((16, NODES) if self.compare_16 else (16,) if self.adaptive else (NODES,))
+        for budget in budgets:
             self.tree_programs[budget] = tree_model_host.compile(
                 torch.empty_like(ids, device="meta"), *banks,
                 *(torch.empty_like(arg, device="meta") for arg in layout), *resident,
@@ -139,10 +147,17 @@ class SharedTreeRunner(ParallelTreeRunner):
             index, torch.empty_like(layout[-1], device="meta"), *resident,
             0, 1, 1, 1, config=self.runconfig)
         vocab_logits = meta((ROWS, VOCAB), torch.bfloat16)
-        self.vocab_shortlist = segment_candidates_host.compile(
-            vocab_logits, ROWS, torch.empty_like(self.vocab_candidates, device="meta"),
-            torch.empty_like(self.vocab_moments, device="meta"), config=self.runconfig)
-        return [*programs, *self.tree_programs.values(), self.vocab_shortlist, self.tree_commit]
+        vocab_args = (torch.empty_like(self.vocab_candidates, device="meta"),
+                      torch.empty_like(self.vocab_moments, device="meta"))
+        if not self.adaptive or self.compare_16:
+            self.vocab_shortlist = segment_candidates_host.compile(
+                vocab_logits, ROWS, *vocab_args, normalize=True, config=self.runconfig)
+            programs.append(self.vocab_shortlist)
+        if self.exact:
+            self.vocab_early = segment_candidates_host.compile(
+                vocab_logits, 4, *vocab_args, normalize=False, config=self.runconfig)
+            programs.append(self.vocab_early)
+        return [*programs, *self.tree_programs.values(), self.tree_commit]
 
     def _pack_tree(self, position, parents, ids, paths, original, allocate, scratch):
         count = len(ids)
@@ -220,6 +235,7 @@ class SharedTreeRunner(ParallelTreeRunner):
             self.tree_stats[f"target_calls_rows_{len(ids)}"] += 1
             self.tree_stats[f"target_ns_rows_{len(ids)}"] += elapsed
             self.spec_stats["verify_calls"] += 1
+            self.tree_stats["tree_calls"] += 1
             self.tree_stats["tree_nodes"] += len(ids)
             decisions = self._merge_packed_decisions(
                 self.tree_decisions[:, :self.tree_budget], list(range(len(ids))), self.tree_budget,
@@ -271,13 +287,58 @@ class SharedTreeRunner(ParallelTreeRunner):
         self.tree_stats["tree_vocab_merge_ns"] += monotonic_ns() - started
         return tokens, scores
 
+    def _exact_alternatives(self, guesses):
+        logits = self.draft_output[1][1][0]
+        self._worker_call("run", self.vocab_early, logits, 4, self.vocab_candidates,
+                          self.vocab_moments, config=self.runconfig)
+        ids, scores = merge_segment_candidates(self.vocab_candidates.numpy(), None, 4, limit=2)
+        return [(pos, pair[1], values[0] - values[1])
+                for pos, (pair, values) in enumerate(zip(ids, scores, strict=True)) if pair[0] == guesses[pos]]
+
     def _trial_batch(self, slots, publish_outputs=None, *, prepared=None):
-        if not self.use_shared_tree or len(slots) != 1 or slots[0].phase != "decode":
+        gated = self.gate_active or self.gate_reference is not None
+        if not (self.use_shared_tree or gated) or len(slots) != 1 or slots[0].phase != "decode":
             return super()._trial_batch(slots, publish_outputs, prepared=prepared)
         slot, = slots
         count = candidate_count(self.settings, slot)
         if count == 0 or slot.request.sampling.temperature:
             return super()._trial_batch(slots, publish_outputs, prepared=prepared)
+
+        if gated:
+            # Prefer the native scratch-page path. Boundary rounds retain the
+            # original verifier and avoid tree tail materialization.
+            if count < 8 or slot.position % self.cache.block_size + min(count, 12) + 1 >= self.cache.block_size:
+                return super()._trial_batch(slots, publish_outputs, prepared=prepared)
+            proposals = self._propose([(slot, count)]) if prepared is None else prepared
+            (guesses, _), = proposals
+            decisions = self._draft_inputs(1)[7].numpy()
+            self.tree_stats["gate_checks"] += 1
+            if self.gate_reference is not None:
+                remaining = self.gate_reference[slot.generated_count:slot.generated_count + count + 1]
+                linear = oracle_committed([tuple(guesses[:i]) for i in range(count + 1)], remaining)
+                candidates = {"": rank_alternatives(guesses, decisions, VOCAB)}
+                if self.exact:
+                    candidates["exact_"] = self._exact_alternatives(guesses)
+                for kind, options in candidates.items():
+                    for gap in GATE_GAPS:
+                        prefixes = single_split(guesses, options, gap)
+                        if prefixes is not None:
+                            extra = oracle_committed(prefixes, remaining) - linear
+                            self.tree_stats[f"gate_replay_{kind}checks_{gap}"] += 1
+                            self.tree_stats[f"gate_replay_{kind}extra_{gap}"] += extra
+                            self.tree_stats[f"gate_replay_{kind}wins_{gap}"] += extra > 0
+                            self.tree_stats[f"gate_replay_{kind}losses_{gap}"] += extra < 0
+            else:
+                started = monotonic_ns()
+                options = (self._exact_alternatives(guesses) if self.gate_exact else
+                           rank_alternatives(guesses, decisions, VOCAB))
+                prefixes = single_split(guesses, options, self.gate_gap)
+                layout = tree_layout(prefixes, slot.token_ids[0]) if prefixes is not None else None
+                self.tree_stats["gate_ns"] += monotonic_ns() - started
+                if layout is not None:
+                    self.tree_stats["gate_selected"] += 1
+                    return self._verify_tree(slot, *layout)
+            return super()._trial_batch(slots, publish_outputs, prepared=proposals)
 
         self._propose([(slot, count)])
         started = monotonic_ns()

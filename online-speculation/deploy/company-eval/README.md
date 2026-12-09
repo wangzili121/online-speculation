@@ -228,3 +228,7 @@ UBTree 评测命令默认按保存报告中的 manifest 和两个 TP 分片的 S
 树的两路堆扩展遵循 DDTree 的最优优先搜索。候选使用跨 TP 分片的全词表归一化分数，并沿用 greedy 的同分 token ID 顺序。[DDTree 作者实现](https://github.com/liranringel/ddtree/blob/master/ddtree.py)
 
 `ddtree32.md` 汇总吞吐、验证次数和 AR 分叉。`ddtree32.json` 同时记录起草、全词表归一化、候选读回与建树、树输入准备、decode 阶段验证前向和状态提交的墙钟耗时。两组逐请求轮换顺序，性能比较使用两组都与保存的 AR 序列一致的请求，分叉数随报告保留。
+
+`bash run.sh ddtree32 /path/to/4k-run/k16 --ddtree-adaptive` 对比单次验证的线性 K16 和按需分叉的 16 节点树。每轮复用 K16 起草已经输出的两个 TP rank 的局部胜出 token 和分数。有一个早期位置的分差小于等于阈值时，从另一 rank 的候选接一条三节点备选，保留主链的前 12 个候选。同一 KV 页内才开树，其他轮次复用原草稿走线性验证。此策略省去了额外的词表筛选设备调用和词表归一化。对照默认在 MBPP、HumanEval、LiveCodeBench 和 MT-Bench 各抽 12 题，使用原 4K 题单、head 和 AR 输出。`--ddtree-max-gap` 可调分差，默认 0.5。`ddtree-adaptive.md` 汇总实测吞吐、开树轮数和逐 token 校验，另在普通 K16 的前缀上回放五档阈值，记录覆盖差异。
+
+加 `--ddtree-exact` 同时测精确次选。它只筛前四个候选位置，使用 PyPTO 分段筛选后合并全词表 Top‑2，基于同一位置的 logit 差开树。这样也能选中两个最高分都在同一 TP rank 的备选。两种次选策略共用同一份 16 行 verifier，并在计时前预热树路径。

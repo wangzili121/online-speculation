@@ -79,6 +79,36 @@ def oracle_committed(prefixes, reference):
     return len(path)
 
 
+def single_split(guesses, alternatives, max_gap):
+    fork, gap = None, max_gap
+    for pos, token, margin in alternatives:
+        if 0 <= margin <= gap and (fork is None or margin < gap):
+            fork, gap = (pos, token), margin
+    if fork is None:
+        return None
+    pos, alternative = fork
+    # Reserve three nodes for a single alternate. At most two more positions
+    # use the existing parallel draft guesses after the split.
+    main = tuple(guesses[:12])
+    branch = (*main[:pos], alternative, *main[pos + 1:pos + 3])
+    return [(), *(main[:i] for i in range(1, len(main) + 1)),
+            *(branch[:i] for i in range(pos + 1, len(branch) + 1))]
+
+
+def rank_alternatives(guesses, decisions, vocab_per_rank):
+    """Read the alternate rank's existing greedy decision at each early position."""
+    options = []
+    for pos, guess in enumerate(guesses[:4]):
+        left, right = decisions[0, pos], decisions[1, pos]
+        if (left[2] != 1 or right[2] != 1 or not 0 <= left[0] < vocab_per_rank
+                or not vocab_per_rank <= right[0] < 2 * vocab_per_rank):
+            continue
+        winner, alternative = (right, left) if right[1] > left[1] else (left, right)
+        if int(winner[0]) == guess:
+            options.append((pos, int(alternative[0]), float(winner[1] - alternative[1])))
+    return options
+
+
 def packed_paths(tokens, logits, row_budget, *, edge_scores=None, baseline=None,
                  minimum_suffix=2, max_gap=1.5, min_expected_gain=0.25):
     """Select two projected paths sharing the anchor, charging repeated rows to the budget."""

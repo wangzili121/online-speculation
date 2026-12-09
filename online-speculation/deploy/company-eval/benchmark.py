@@ -55,6 +55,12 @@ def arguments():
     ubtree_inputs.add_argument("--ddtree32", action="store_true", help="Benchmark shared-prefix DDTree32 against one-pass K16")
     parser.add_argument("--ddtree-compare-16", action="store_true",
                         help="Include a 16-node tree using a physical 16-row verifier")
+    parser.add_argument("--ddtree-adaptive", action="store_true",
+                        help="Measure a conditional single fork with native rank decisions and replay its score gate")
+    parser.add_argument("--ddtree-max-gap", type=float, default=0.5,
+                        help="Maximum early logit gap for an adaptive fork")
+    parser.add_argument("--ddtree-exact", action="store_true",
+                        help="Also test exact top-two gating at the first four positions")
     parser.add_argument("--one-pass-k16", action="store_true",
                         help="Use sixteen-row linear verification from the first chunk of each K16 round")
     parser.add_argument("--deepspec-online", action="store_true",
@@ -149,6 +155,10 @@ def arguments():
         parser.error("UBTree selector, teacher tracing, linear sweep, suite and DDTree32 require --ubtree-parallel")
     if args.ddtree_compare_16 and not args.ddtree32:
         parser.error("--ddtree-compare-16 requires --ddtree32")
+    if args.ddtree_adaptive and (not args.ddtree32 or not 0 <= args.ddtree_max_gap <= 4):
+        parser.error("--ddtree-adaptive requires --ddtree32 and a max gap in [0, 4]")
+    if args.ddtree_exact and not args.ddtree_adaptive:
+        parser.error("--ddtree-exact requires --ddtree-adaptive")
     if args.one_pass_k16 and (
         not args.baseline_report or args.domain != "dspark" or not official
         or args.ubtree_probe_count is not None or (args.context, args.width, args.candidates) != (4096, 16, 15)

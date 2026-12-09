@@ -16,7 +16,7 @@ from serving.kv_cache import KVCache, RequestPages
 from serving.orthrus.runner import OrthrusRunner, candidate_count
 from serving.orthrus.verification import served_prefix
 from ubtree_copy_state import copy_state_host
-from ubtree_probe import CODE_DATASETS, first_rejection, saved_cases
+from ubtree_probe import CODE_DATASETS, DATASETS, first_rejection, saved_cases
 from ubtree_search import ddtree_prefixes, oracle_committed, packed_paths, select_verified
 from ubtree_topk import PANEL, PANELS, ROWS, TOP, VOCAB, vocab_gather_panels_host, vocab_panel_max_host
 
@@ -301,9 +301,11 @@ async def measure(engine, config, args, report, workload, result, output, select
     shared_tree = getattr(args, "ddtree32", False)
     arms = ("linear", "parallel_unigram")
     if shared_tree:
-        arms = ("linear_16_one_pass", "ddtree32")
+        arms = ("linear_16_one_pass", "adaptive16" if args.ddtree_adaptive else "ddtree32")
+        if args.ddtree_exact:
+            arms += ("adaptive16_exact",)
         if args.ddtree_compare_16:
-            arms += ("ddtree16",)
+            arms += (("ddtree16", "ddtree32") if args.ddtree_adaptive else ("ddtree16",))
     elif args.ubtree_suite:
         arms = ("linear", "linear_16_one_pass", *LINEAR_CAPS, "parallel_unigram")
     elif args.ubtree_linear_sweep:
@@ -314,15 +316,19 @@ async def measure(engine, config, args, report, workload, result, output, select
     def use_arm(arm):
         if shared_tree:
             runner.use_shared_tree = arm in ("ddtree32", "ddtree16")
-            runner.tree_budget = 16 if arm == "ddtree16" else 32
+            runner.gate_active = arm.startswith("adaptive16")
+            runner.gate_exact = arm == "adaptive16_exact"
+            runner.tree_budget = 16 if runner.gate_active or arm == "ddtree16" else 32
         runner.parallel = arm.startswith("parallel_")
         runner.linear_row_cap = LINEAR_CAPS.get(arm)
-        runner.linear_verify_full = arm == "linear_16_one_pass"
+        runner.linear_verify_full = arm == "linear_16_one_pass" or arm.startswith("adaptive16")
         runner.selector = selector if arm == "parallel_bigram" else None
 
     async with benchmark_client(app, 1, True) as client:
-        for domain, cases in saved_cases(args, report, workload, CODE_DATASETS):
+        domains = DATASETS if args.ddtree_adaptive else CODE_DATASETS
+        for domain, cases in saved_cases(args, report, workload, domains):
             totals = {name: Counter() for name in arms}
+            replay_totals = Counter()
             records = dict(requests=0, matched_requests=0, matched_output_tokens=0,
                            mismatches=dict.fromkeys(arms, 0), first_mismatch={}, policies={})
             if args.ubtree_suite:
@@ -332,8 +338,15 @@ async def measure(engine, config, args, report, workload, result, output, select
             warmup = cases[0][0]
             for arm in arms:
                 use_arm(arm)
-                await stream_request(client, warmup, {"model": config.served_model_name,
-                    "prompt": warmup["tokens"], "temperature": 0, "max_tokens": min(32, args.max_tokens)})
+                gate_gap = runner.gate_gap if args.ddtree_adaptive else None
+                if arm.startswith("adaptive16"):
+                    runner.gate_gap = float("inf")
+                try:
+                    await stream_request(client, warmup, {"model": config.served_model_name,
+                        "prompt": warmup["tokens"], "temperature": 0, "max_tokens": min(32, args.max_tokens)})
+                finally:
+                    if args.ddtree_adaptive:
+                        runner.gate_gap = gate_gap
             for i, (case, truth) in enumerate(cases):
                 samples = {}
                 start = i % len(arms)
@@ -385,6 +398,19 @@ async def measure(engine, config, args, report, workload, result, output, select
                     else:
                         records["ddtree"]["mismatches"] += 1
                     records["ddtree"]["budgets"] = {budget: dict(counts) for budget, counts in coverage.items()}
+                if args.ddtree_adaptive:
+                    use_arm("linear_16_one_pass")
+                    runner.tree_stats.clear()
+                    runner.gate_reference = truth
+                    try:
+                        sample = await stream_request(client, case, {"model": config.served_model_name,
+                            "prompt": case["tokens"], "temperature": 0, "max_tokens": args.max_tokens})
+                    finally:
+                        runner.gate_reference = None
+                    if sample["tokens"] == truth:
+                        replay_totals.update({k: v for k, v in runner.tree_stats.items() if k.startswith("gate_")})
+                        replay_totals["matched_requests"] += 1
+                    records["gate_replay"] = dict(replay_totals)
                 atomic_json(output, result)
                 print(f"Branch benchmark {domain}: {records['requests']}/{len(cases)} requests", flush=True)
 
@@ -441,9 +467,10 @@ def run_parallel(config, args, report, workload):
     if shared_tree:
         from ubtree_verify import SharedTreeRunner
 
-        runner_class = partial(SharedTreeRunner, compare_16=args.ddtree_compare_16)
-        mode = "ddtree32"
-        output = args.output / "ddtree32.json"
+        runner_class = partial(SharedTreeRunner, compare_16=args.ddtree_compare_16,
+                               adaptive=args.ddtree_adaptive, exact=args.ddtree_exact, gate_gap=args.ddtree_max_gap)
+        mode = "ddtree-adaptive" if args.ddtree_adaptive else "ddtree32"
+        output = args.output / f"{mode}.json"
     elif args.ubtree_suite:
         mode = "suite"
     result = dict(complete=False, context=args.context, max_tokens=args.max_tokens, packed_row_budget=ROW_BUDGET, mode=mode,
@@ -452,6 +479,11 @@ def run_parallel(config, args, report, workload):
     if shared_tree:
         result["tree_node_budget"] = 32
         result["tree_node_budgets"] = [32, 16] if args.ddtree_compare_16 else [32]
+        if args.ddtree_adaptive:
+            result["tree_node_budget"] = 16
+            result["tree_node_budgets"] = [16, 32] if args.ddtree_compare_16 else [16]
+            result["adaptive_max_gap"] = args.ddtree_max_gap
+            result["adaptive_exact"] = args.ddtree_exact
         result["physical_devices"] = report["physical_devices"]
         result["verifier_hashes"] = {
             name: digest(Path(__file__).with_name(name))
@@ -477,7 +509,7 @@ def run_parallel(config, args, report, workload):
     result["complete"] = True
     atomic_json(output, result)
     if args.ubtree_suite or shared_tree:
-        summary = args.output / ("ddtree32.md" if shared_tree else "ubtree_summary.md")
+        summary = args.output / (f"{mode}.md" if shared_tree else "ubtree_summary.md")
         write_suite_summary(summary, result["datasets"], shared_tree=shared_tree)
         print(f"Branch benchmark complete: {summary}", flush=True)
 
@@ -489,8 +521,8 @@ def write_suite_summary(path, datasets, shared_tree=False):
     if shared_tree:
         lines[0] = "# Orthrus 单次 K16 与 DDTree"
         lines[4] = lines[4].replace("普通 K16", "单次 K16").rstrip() + (
-            " 起草 ms/轮 | 筛选与建树 ms/轮 | 尾页准备 ms/轮 | 验证前向 ms/次 | 状态提交 ms/轮 |")
-        lines[5] += " ---: | ---: | ---: | ---: | ---: |"
+            " 起草 ms/轮 | 筛选与建树 ms/轮 | 尾页准备 ms/轮 | 验证前向 ms/次 | 状态提交 ms/轮 | 开树轮数 |")
+        lines[5] += " ---: | ---: | ---: | ---: | ---: | ---: |"
         lines[4:4] = ["吞吐计入 prefill。尾页准备计主机构造页表的时间。"
                       "验证前向按 decode 阶段的主模型调用计时。", ""]
     for domain, data in datasets.items():
@@ -502,14 +534,33 @@ def write_suite_summary(path, datasets, shared_tree=False):
             row_text = f"| {domain} | {policy} | {timing} | {data['mismatches'][policy]} |"
             if shared_tree:
                 rounds = row.get("decode_steps", 0)
-                phase = [f"{row.get(key, 0) / rounds / 1e6:.2f}" if rounds else "—"
-                         for key in ("draft_ns", "selection_ns", "tree_setup_ns", "restore_ns")]
+                selection = row.get("selection_ns", 0) + row.get("gate_ns", 0)
+                phase = [f"{value / rounds / 1e6:.2f}" if rounds else "—"
+                         for value in (row.get("draft_ns", 0), selection, row.get("tree_setup_ns", 0), row.get("restore_ns", 0))]
                 calls = sum(value for key, value in row.items() if key.startswith("target_calls_rows_"))
                 target_ns = sum(value for key, value in row.items() if key.startswith("target_ns_rows_"))
                 phase.insert(3, f"{target_ns / calls / 1e6:.2f}" if calls else "—")
-                row_text += " " + " | ".join(phase) + " |"
+                row_text += " " + " | ".join(phase) + f" | {row.get('tree_calls', 0)} |"
             lines.append(row_text)
     if shared_tree:
+        if any("gate_replay" in data for data in datasets.values()):
+            from ubtree_verify import GATE_GAPS
+
+            lines.extend(["", "## 在线性前缀上的回放", "",
+                          "回放使用 AR 序列计算覆盖差，独立于实机计时。", "",
+                          "| 数据集 | 次选来源 | Logit 分差上限 | 可检查轮数 | 触发轮数 | 多产出 token | 多产出轮数 | 少产出轮数 |",
+                          "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
+            for domain, data in datasets.items():
+                replay = data["gate_replay"]
+                kinds = (("跨 rank", ""),)
+                if "adaptive16_exact" in data["policies"]:
+                    kinds += (("全词表", "exact_"),)
+                for label, kind in kinds:
+                    for gap in GATE_GAPS:
+                        values = [replay.get(f"gate_replay_{kind}{key}_{gap}", 0)
+                                  for key in ("checks", "extra", "wins", "losses")]
+                        lines.append(f"| {domain} | {label} | {gap} | {replay.get('gate_checks', 0)} | "
+                                     + " | ".join(map(str, values)) + " |")
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return
     lines.extend(["", "## DDTree 在相同前缀上的额外覆盖", "",
