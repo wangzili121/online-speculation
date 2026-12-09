@@ -476,11 +476,11 @@ def write_suite_summary(path, datasets, shared_tree=False):
              "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     if shared_tree:
         lines[0] = "# Orthrus 单次 K16 与 DDTree32"
-        lines[3] = "吞吐计入 prefill。验证前向按 decode 阶段的主模型调用计时。"
         lines[4] = lines[4].replace("普通 K16", "单次 K16").rstrip() + (
             " 起草 ms/轮 | 筛选与建树 ms/轮 | 尾页准备 ms/轮 | 验证前向 ms/次 | 状态提交 ms/轮 |")
         lines[5] += " ---: | ---: | ---: | ---: | ---: |"
-        lines.insert(4, "")
+        lines[4:4] = ["吞吐计入 prefill。尾页准备计主机构造页表的时间。"
+                      "验证前向按 decode 阶段的主模型调用计时。", ""]
     for domain, data in datasets.items():
         baseline = data["policies"]["linear_16_one_pass" if shared_tree else "linear"].get("e2e_tok_s")
         for policy, row in data["policies"].items():
