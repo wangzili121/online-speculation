@@ -219,6 +219,8 @@ UBTree 评测命令默认按保存报告中的 manifest 和两个 TP 分片的 S
 
 `bash run.sh ddtree32 /path/to/4k-run/k16` 测单次验证的线性 K16 和共享前缀的 DDTree32，默认使用原报告中 MBPP 和 HumanEval 各 12 条请求。两组用同一个 K16 draft 和同一份离线 head。DDTree 每轮从全词表归一化后的分数构建至多 32 个节点的树，预算含 anchor。词表分段统计和候选筛选通过一次 PyPTO 调用完成，CPU 合并候选后用两路堆扩展建树。主模型一次计算整棵树，每个节点只读自己的祖先，卷积和 GDN 继承父节点状态。在所有分支都停留在同一个未填满的 KV 页时，直接组装原生 Attention 的尾段输入，在一页暂存各节点的 KV。分支填满或跨过页边界时，路径上的节点共享可见范围相容的 KV 尾页。验证完成后，接受路径的 KV 长度和递推状态进入下一轮。
 
+加上 `--ddtree-compare-16` 可同时测 16 节点树。两档沿用同一个 K16 draft。16 节点档使用物理 16 行的验证前向，32 节点档使用 32 行。树验证直接输出 greedy 决策。连续的父子节点可在 GDN 递推中复用片上的 FP32 状态。
+
 树的两路堆扩展遵循 DDTree 的最优优先搜索。候选使用跨 TP 分片的全词表归一化分数，并沿用 greedy 的同分 token ID 顺序。[DDTree 作者实现](https://github.com/liranringel/ddtree/blob/master/ddtree.py)
 
 `ddtree32.md` 汇总吞吐、验证次数和 AR 分叉。`ddtree32.json` 同时记录起草、全词表归一化、候选读回与建树、树输入准备、decode 阶段验证前向和状态提交的墙钟耗时。两组逐请求轮换顺序，性能比较使用两组都与保存的 AR 序列一致的请求，分叉数随报告保留。

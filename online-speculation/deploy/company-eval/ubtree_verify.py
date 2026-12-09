@@ -84,9 +84,11 @@ def tail_layout(position, parents, paths, block, allocate):
 class SharedTreeRunner(ParallelTreeRunner):
     """Store node states in the target's existing 32 resident slots."""
 
-    def __init__(self, config, on_cache_event=None):
+    def __init__(self, config, on_cache_event=None, *, compare_16=False):
         super().__init__(config, on_cache_event=on_cache_event)
         self.use_shared_tree = False
+        self.compare_16 = compare_16
+        self.tree_budget = NODES
         self.direct_tree_attention = True
         # A node can straddle the anchor's page boundary, so leave two
         # private tail pages per node alongside the committed request's pages.
@@ -123,11 +125,15 @@ class SharedTreeRunner(ParallelTreeRunner):
         ids, *layout = self.tree_inputs
         banks = [meta(shape, getattr(torch, dtype)) for _, shape, dtype in TP_BANK_SPECS[:TARGET_BANKS]]
         resident = [meta(shape, dtype) for shape, dtype in self.state_specs[:4]]
-        self.shared_tree_program = tree_model_host.compile(
-            torch.empty_like(ids, device="meta"), *banks,
-            *(torch.empty_like(arg, device="meta") for arg in layout), *resident,
-            meta((NODES, 124160), torch.bfloat16), torch.empty_like(self.tree_decisions, device="meta"),
-            NODES, 0, 0, 0, 0, config=self.runconfig)
+        self.tree_programs = {}
+        for budget in ((16, NODES) if self.compare_16 else (NODES,)):
+            self.tree_programs[budget] = tree_model_host.compile(
+                torch.empty_like(ids, device="meta"), *banks,
+                *(torch.empty_like(arg, device="meta") for arg in layout), *resident,
+                torch.empty_like(self.tree_decisions, device="meta"),
+                budget, 0, 0, 0, 0, physical_rows=budget, tp_width=int(budget == 16),
+                config=self.runconfig,
+            )
         index = meta((NODES,), torch.int32)
         self.tree_commit = commit_tree_host.compile(
             index, torch.empty_like(layout[-1], device="meta"), *resident,
@@ -136,15 +142,7 @@ class SharedTreeRunner(ParallelTreeRunner):
         self.vocab_shortlist = segment_candidates_host.compile(
             vocab_logits, ROWS, torch.empty_like(self.vocab_candidates, device="meta"),
             torch.empty_like(self.vocab_moments, device="meta"), config=self.runconfig)
-        return [*programs, self.shared_tree_program, self.vocab_shortlist, self.tree_commit]
-
-    def start(self):
-        super().start()
-        try:
-            self.tree_logits = self._allocate((NODES, 124160), torch.bfloat16)
-        except BaseException:
-            self.close()
-            raise
+        return [*programs, *self.tree_programs.values(), self.vocab_shortlist, self.tree_commit]
 
     def _pack_tree(self, position, parents, ids, paths, original, allocate, scratch):
         count = len(ids)
@@ -211,8 +209,8 @@ class SharedTreeRunner(ParallelTreeRunner):
 
             started = monotonic_ns()
             inputs, *layout = self.tree_inputs
-            self._worker_call("run", self.shared_tree_program, inputs, *self.banks[:TARGET_BANKS],
-                              *layout, *self.resident[:4], self.tree_logits,
+            self._worker_call("run", self.tree_programs[self.tree_budget], inputs, *self.banks[:TARGET_BANKS],
+                              *layout, *self.resident[:4],
                               self.tree_decisions, len(ids), position, source, tail_count, scratch,
                               config=self.runconfig)
             elapsed = monotonic_ns() - started
@@ -223,7 +221,9 @@ class SharedTreeRunner(ParallelTreeRunner):
             self.tree_stats[f"target_ns_rows_{len(ids)}"] += elapsed
             self.spec_stats["verify_calls"] += 1
             self.tree_stats["tree_nodes"] += len(ids)
-            decisions = self._merge_packed_decisions(self.tree_decisions, list(range(len(ids))), NODES)
+            decisions = self._merge_packed_decisions(
+                self.tree_decisions[:, :self.tree_budget], list(range(len(ids))), self.tree_budget,
+            )
             emitted, states = walk_tree(decisions, edges)
             served, _ = served_prefix(slot.request, slot.generated_count, emitted)
             if not served:
@@ -282,7 +282,7 @@ class SharedTreeRunner(ParallelTreeRunner):
         self._propose([(slot, count)])
         started = monotonic_ns()
         tokens, scores = self._tree_shortlist(count)
-        prefixes = ddtree_prefixes(tokens, scores, NODES)
+        prefixes = ddtree_prefixes(tokens, scores, self.tree_budget)
         layout = tree_layout(prefixes, slot.token_ids[0])
         self.tree_stats["selection_ns"] += monotonic_ns() - started
         self.spec_stats["proposed"] += len(prefixes) - 1 - count

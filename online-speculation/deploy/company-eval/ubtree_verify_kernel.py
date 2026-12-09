@@ -4,11 +4,11 @@ import pypto.language as pl
 import pypto.language.distributed as pld
 from serving.model import (
     POOL, TABLE, attention_output_decode_band, delta_ab_prefill_tiles, delta_gate,
-    delta_normalize, embed, ffn_gate_up_nz_m32, linear_bf16_qz_decode_fixpipe, linear_qkv_decode_band,
+    delta_normalize, embed, ffn_gate_up_nz_m16, ffn_gate_up_nz_m32, linear_bf16_qz_decode_fixpipe, linear_qkv_decode_band,
     gqa_decode_pack, gqa_paged_workers, mlp_down_decode_band, prepare_heads, residual_add_rms_norm,
     rms_norm, tp_finish, tp_sum_with_epilogue,
 )
-from serving.orthrus.kernels.greedy import project_greedy_rows
+from serving.orthrus.kernels.greedy import project_greedy_decisions
 from ubtree_attention import pack_tree_decode, save_tree_nodes
 
 
@@ -60,10 +60,14 @@ def tree_delta(
         value_col = task % 2 * 64
         qk_col = head // 3 * 128
         scratch = pl.create_tile([64, 128], dtype=pl.FP32, target_memory=pl.MemorySpace.Vec)
+        root = layer * 3072 + head * 128 + value_col
+        previous = pl.load(state, [root, 0], [64, 128], target_memory=pl.MemorySpace.Vec)
         for node in pl.range(count):
             parent = pl.read(parents, [node])
-            source = (parent * 48 + layer) * 3072 + head * 128 + value_col
-            previous = pl.load(state, [source, 0], [64, 128], target_memory=pl.MemorySpace.Vec)
+            if node > 0:
+                if parent != node - 1:
+                    source = (parent * 48 + layer) * 3072 + head * 128 + value_col
+                    previous = pl.load(state, [source, 0], [64, 128], target_memory=pl.MemorySpace.Vec)
             query = pl.load(qn, [node, qk_col], [1, 128], target_memory=pl.MemorySpace.Vec)
             key = pl.load(kn, [node, qk_col], [1, 128], target_memory=pl.MemorySpace.Vec)
             value = pl.cast(pl.load(conv, [node, 2048 + head * 128 + value_col],
@@ -80,6 +84,7 @@ def tree_delta(
             pl.store(pl.cast(result, pl.BF16, mode="rint"), [node, head * 128 + value_col], out)
             dest = (node * 48 + layer) * 3072 + head * 128 + value_col
             pl.store(state_after, [dest, 0], state)
+            previous = state_after
     return out, states
 
 
@@ -157,40 +162,46 @@ def tree_model(
     recurrent: pl.InOut[pl.Tensor[[32, 48, 24, 128, 128], pl.FP32]],
     keys: pl.InOut[pl.Tensor[[17, 2, POOL, 128, 256], pl.BF16]],
     values: pl.InOut[pl.Tensor[[17, 2, POOL, 128, 256], pl.BF16]],
-    logits: pl.Out[pl.Tensor[[32, 124160], pl.BF16]],
     decisions: pl.Out[pl.Tensor[[32, 16], pl.FP32]],
     window: pld.DistributedTensor[[16384, 5120], pl.FP32],
     signals: pld.DistributedTensor[[2, 1], pl.INT32],
     rank: pl.Scalar[pl.INT32], count: pl.Scalar[pl.INT32],
     anchor: pl.Scalar[pl.INT32], source_page: pl.Scalar[pl.INT32], tail_count: pl.Scalar[pl.INT32],
-    scratch_page: pl.Scalar[pl.INT32],
+    scratch_page: pl.Scalar[pl.INT32], physical_rows: pl.constexpr, tp_width: pl.constexpr,
 ):
     with pl.scope():
-        hidden = pl.create_tensor([32, 5120], dtype=pl.BF16)
-        norm = pl.create_tensor([32, 5120], dtype=pl.BF16)
-        partial = pl.create_tensor([32, 5120], dtype=pl.FP32)
-        attention = pl.create_tensor([32, 5120], dtype=pl.BF16)
-        residual = pl.create_tensor([32, 5120], dtype=pl.BF16)
-        middle = pl.create_tensor([32, 8704], dtype=pl.BF16)
-        projected = pl.create_tensor([32, 5120], dtype=pl.BF16)
-        convolved = pl.create_tensor([32, 5120], dtype=pl.BF16)
-        z = pl.create_tensor([32, 3072], dtype=pl.BF16)
-        qn = pl.create_tensor([32, 1024], dtype=pl.FP32)
-        kn = pl.create_tensor([32, 1024], dtype=pl.FP32)
-        decay = pl.create_tensor([32, 32], dtype=pl.FP32)
-        beta = pl.create_tensor([32, 32], dtype=pl.FP32)
-        core = pl.create_tensor([32, 3072], dtype=pl.BF16)
-        gated = pl.create_tensor([32, 3072], dtype=pl.BF16)
-        qkv = pl.create_tensor([32, 7168], dtype=pl.BF16)
-        q = pl.create_tensor([32, 3072], dtype=pl.BF16)
-        k = pl.create_tensor([32, 512], dtype=pl.BF16)
-        gate = pl.create_tensor([32, 3072], dtype=pl.BF16)
-        attended = pl.create_tensor([32, 3072], dtype=pl.BF16)
-        qpacked = pl.create_tensor([2048, 256], dtype=pl.BF16)
-        gpacked = pl.create_tensor([2048, 256], dtype=pl.BF16)
-        ktail = pl.create_tensor([8192, 256], dtype=pl.BF16)
-        vtail = pl.create_tensor([8192, 256], dtype=pl.BF16)
-        embed(ids, embedding, rows, hidden)
+        hidden = pl.create_tensor([physical_rows, 5120], dtype=pl.BF16)
+        norm = pl.create_tensor([physical_rows, 5120], dtype=pl.BF16)
+        partial = pl.create_tensor([physical_rows, 5120], dtype=pl.FP32)
+        attention = pl.create_tensor([physical_rows, 5120], dtype=pl.BF16)
+        residual = pl.create_tensor([physical_rows, 5120], dtype=pl.BF16)
+        middle = pl.create_tensor([physical_rows, 8704], dtype=pl.BF16)
+        projected = pl.create_tensor([physical_rows, 5120], dtype=pl.BF16)
+        convolved = pl.create_tensor([physical_rows, 5120], dtype=pl.BF16)
+        z = pl.create_tensor([physical_rows, 3072], dtype=pl.BF16)
+        qn = pl.create_tensor([physical_rows, 1024], dtype=pl.FP32)
+        kn = pl.create_tensor([physical_rows, 1024], dtype=pl.FP32)
+        decay = pl.create_tensor([physical_rows, 32], dtype=pl.FP32)
+        beta = pl.create_tensor([physical_rows, 32], dtype=pl.FP32)
+        core = pl.create_tensor([physical_rows, 3072], dtype=pl.BF16)
+        gated = pl.create_tensor([physical_rows, 3072], dtype=pl.BF16)
+        qkv = pl.create_tensor([physical_rows, 7168], dtype=pl.BF16)
+        q = pl.create_tensor([physical_rows, 3072], dtype=pl.BF16)
+        k = pl.create_tensor([physical_rows, 512], dtype=pl.BF16)
+        gate = pl.create_tensor([physical_rows, 3072], dtype=pl.BF16)
+        attended = pl.create_tensor([physical_rows, 3072], dtype=pl.BF16)
+        qpacked = pl.create_tensor([physical_rows * 64, 256], dtype=pl.BF16)
+        gpacked = pl.create_tensor([physical_rows * 64, 256], dtype=pl.BF16)
+        ktail = pl.create_tensor([physical_rows * 256, 256], dtype=pl.BF16)
+        vtail = pl.create_tensor([physical_rows * 256, 256], dtype=pl.BF16)
+        ids_active = pl.slice(ids, [physical_rows], [0])
+        valid = pl.slice(counts, [physical_rows], [0])
+        row_ids = pl.slice(rows, [physical_rows], [0])
+        pos = pl.slice(positions, [physical_rows], [0])
+        lane_ids = pl.slice(slots, [physical_rows], [0])
+        cos_rows = pl.slice(cos, [physical_rows, 64], [0, 0])
+        sin_rows = pl.slice(sin, [physical_rows, 64], [0, 0])
+        embed(ids_active, embedding, row_ids, hidden)
         for layer in pl.range(64):
             gamma = pl.slice(input_gamma, [1, 5120], [layer, 0])
             post = pl.slice(post_gamma, [1, 5120], [layer, 0])
@@ -207,46 +218,49 @@ def tree_model(
                     dt = pl.slice(delta_dt, [1, 32], [linear, 0])
                     nw = pl.slice(delta_norm, [1, 128], [linear, 0])
                     ow = pl.slice(delta_out, [5120, 3072], [linear * 5120, 0])
-                    linear_bf16_qz_decode_fixpipe(norm, qw, zw, projected, z, 32)
-                    delta_ab_prefill_tiles(norm, aw, bw, al, dt, decay, beta, 0, 1, 32)
+                    linear_bf16_qz_decode_fixpipe(norm, qw, zw, projected, z, physical_rows)
+                    delta_ab_prefill_tiles(norm, aw, bw, al, dt, decay, beta, 0, 1, physical_rows)
                     tree_convolution(projected, cw, parents, count, conv, convolved, linear)
                     delta_normalize(convolved, qn, kn, count)
                     tree_delta(convolved, qn, kn, decay, beta, parents, count, recurrent, core, linear)
                     delta_gate(core, z, nw, gated, count)
-                    attention_output_decode_band(gated, ow, partial, 32)
+                    attention_output_decode_band(gated, ow, partial, physical_rows)
                 else:
                     full = layer // 4
                     weight = pl.slice(full_qkv, [7168, 5120], [full * 7168, 0])
                     q_gamma = pl.slice(full_q_gamma, [1, 256], [full, 0])
                     k_gamma = pl.slice(full_k_gamma, [1, 256], [full, 0])
                     ow = pl.slice(full_out, [5120, 3072], [full * 5120, 0])
-                    linear_qkv_decode_band(norm, weight, qkv, 32)
-                    prepare_heads(qkv, qkv, q_gamma, k_gamma, cos, sin, q, k, gate, 6144)
+                    linear_qkv_decode_band(norm, weight, qkv, physical_rows)
+                    prepare_heads(qkv, qkv, q_gamma, k_gamma, cos_rows, sin_rows, q, k, gate, 6144)
                     if scratch_page > 0:
                         save_tree_nodes(k, qkv, keys, values, scratch_page, count, full)
-                        pack_tree_decode(q, gate, k, qkv, ancestors, positions, keys, values,
+                        pack_tree_decode(q, gate, k, qkv, ancestors, pos, keys, values,
                                          qpacked, gpacked, ktail, vtail, anchor, source_page, count, full)
                     else:
                         materialize_tree_tails(k, qkv, ancestors, tail_jobs, keys, values,
                                                tail_count, anchor, source_page, full)
-                        gqa_decode_pack(q, gate, counts, rows, positions, slots, tables, keys, values,
+                        gqa_decode_pack(q, gate, valid, row_ids, pos, lane_ids, tables, keys, values,
                                         qpacked, gpacked, ktail, vtail, full)
-                    gqa_paged_workers(q, gate, ktail, vtail, counts, rows, positions, slots, tables,
+                    gqa_paged_workers(q, gate, ktail, vtail, valid, row_ids, pos, lane_ids, tables,
                                       keys, values, attended, full, 0, qpacked, gpacked,
                                       False, True, 16, 8, False, 96, 48, striped_prefill=False)
-                    attention_output_decode_band(attended, ow, partial, 32)
+                    attention_output_decode_band(attended, ow, partial, physical_rows)
             tp_sum_with_epilogue(partial, window, signals, attention, rank, layer * 2 + 1,
-                                 32, attention, False, False, False, 0)
-            residual_add_rms_norm(hidden, attention, post, residual, norm, 32, add_residual=True)
+                                 physical_rows, attention, False, False, False, tp_width)
+            residual_add_rms_norm(hidden, attention, post, residual, norm, physical_rows, add_residual=True)
             gate_weight = pl.slice(gate_up, [1, 17408, 5120], [layer, 0, 0])
             down_weight = pl.slice(down, [5120, 8704], [layer * 5120, 0])
             with pl.scope():
-                ffn_gate_up_nz_m32(norm, gate_weight, middle, False)
-                mlp_down_decode_band(middle, down_weight, partial, 32, 0)
+                if physical_rows == 16:
+                    ffn_gate_up_nz_m16(norm, gate_weight, middle, False)
+                else:
+                    ffn_gate_up_nz_m32(norm, gate_weight, middle, False)
+                mlp_down_decode_band(middle, down_weight, partial, physical_rows, 0)
             tp_sum_with_epilogue(partial, window, signals, hidden, rank, layer * 2 + 2,
-                                 32, residual, True, False, False, 0)
+                                 physical_rows, residual, True, False, False, tp_width)
         rms_norm(hidden, final_gamma, hidden, 128)
-        project_greedy_rows(hidden, lm_head, logits, counts, decisions, rank, 32, clear_inactive_tail=True)
+        project_greedy_decisions(hidden, lm_head, valid, decisions, rank, physical_rows)
         tp_finish(signals, rank, 128)
 
 
@@ -272,10 +286,10 @@ def tree_model_host(
     recurrent: pl.InOut[pl.Tensor[[2, 32, 48, 24, 128, 128], pl.FP32]],
     keys: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]],
     values: pl.InOut[pl.Tensor[[2, 17, 2, POOL, 128, 256], pl.BF16]],
-    logits: pl.Out[pl.Tensor[[2, 32, 124160], pl.BF16]],
     decisions: pl.Out[pl.Tensor[[2, 32, 16], pl.FP32]],
     count: pl.Scalar[pl.INT32], anchor: pl.Scalar[pl.INT32], source_page: pl.Scalar[pl.INT32],
     tail_count: pl.Scalar[pl.INT32], scratch_page: pl.Scalar[pl.INT32],
+    physical_rows: pl.constexpr = 32, tp_width: pl.constexpr = 0,
 ):
     window_buffer = pld.alloc_window_buffer([16384, 5120], dtype=pl.FP32)
     signal_buffer = pld.alloc_window_buffer([2, 1], dtype=pl.INT32)
@@ -289,5 +303,5 @@ def tree_model_host(
                    full_out[rank], counts[rank], rows[rank], positions[rank], slots[rank], parents[rank],
                    ancestors[rank], cos[rank], sin[rank], tail_jobs[rank], tables[rank],
                    conv[rank], recurrent[rank],
-                   keys[rank], values[rank], logits[rank], decisions[rank], window, signals,
-                   rank, count, anchor, source_page, tail_count, scratch_page, device=rank)
+                   keys[rank], values[rank], decisions[rank], window, signals,
+                   rank, count, anchor, source_page, tail_count, scratch_page, physical_rows, tp_width, device=rank)

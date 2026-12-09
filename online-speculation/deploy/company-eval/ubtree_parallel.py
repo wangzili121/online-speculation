@@ -3,6 +3,7 @@
 import asyncio
 from collections import Counter
 from dataclasses import replace
+from functools import partial
 import json
 from pathlib import Path
 from time import monotonic_ns
@@ -301,6 +302,8 @@ async def measure(engine, config, args, report, workload, result, output, select
     arms = ("linear", "parallel_unigram")
     if shared_tree:
         arms = ("linear_16_one_pass", "ddtree32")
+        if args.ddtree_compare_16:
+            arms += ("ddtree16",)
     elif args.ubtree_suite:
         arms = ("linear", "linear_16_one_pass", *LINEAR_CAPS, "parallel_unigram")
     elif args.ubtree_linear_sweep:
@@ -310,7 +313,8 @@ async def measure(engine, config, args, report, workload, result, output, select
 
     def use_arm(arm):
         if shared_tree:
-            runner.use_shared_tree = arm == "ddtree32"
+            runner.use_shared_tree = arm in ("ddtree32", "ddtree16")
+            runner.tree_budget = 16 if arm == "ddtree16" else 32
         runner.parallel = arm.startswith("parallel_")
         runner.linear_row_cap = LINEAR_CAPS.get(arm)
         runner.linear_verify_full = arm == "linear_16_one_pass"
@@ -437,7 +441,7 @@ def run_parallel(config, args, report, workload):
     if shared_tree:
         from ubtree_verify import SharedTreeRunner
 
-        runner_class = SharedTreeRunner
+        runner_class = partial(SharedTreeRunner, compare_16=args.ddtree_compare_16)
         mode = "ddtree32"
         output = args.output / "ddtree32.json"
     elif args.ubtree_suite:
@@ -447,6 +451,7 @@ def run_parallel(config, args, report, workload):
                   baseline=report["reused_baseline"], datasets={})
     if shared_tree:
         result["tree_node_budget"] = 32
+        result["tree_node_budgets"] = [32, 16] if args.ddtree_compare_16 else [32]
         result["physical_devices"] = report["physical_devices"]
         result["verifier_hashes"] = {
             name: digest(Path(__file__).with_name(name))
@@ -482,7 +487,7 @@ def write_suite_summary(path, datasets, shared_tree=False):
              "| 数据集 | 策略 | tok/s | 相对普通 K16 | 主模型验证次数 | 每轮产出 | AR 分叉 |",
              "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     if shared_tree:
-        lines[0] = "# Orthrus 单次 K16 与 DDTree32"
+        lines[0] = "# Orthrus 单次 K16 与 DDTree"
         lines[4] = lines[4].replace("普通 K16", "单次 K16").rstrip() + (
             " 起草 ms/轮 | 筛选与建树 ms/轮 | 尾页准备 ms/轮 | 验证前向 ms/次 | 状态提交 ms/轮 |")
         lines[5] += " ---: | ---: | ---: | ---: | ---: |"

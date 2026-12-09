@@ -81,7 +81,7 @@ ubtree-replay K16_DIR  Compare fixed-budget small-tree policies on MBPP and Huma
 ubtree-live K16_DIR    Measure live K16 branch reuse on MBPP and HumanEval
 ubtree-parallel K16_DIR  Compare ordinary K16 with two lanes in one target call
 ubtree-suite K16_DIR     Measure linear and two-lane serving and replay DDTree coverage
-ddtree32 K16_DIR          Measure one-pass DDTree32 against one-pass linear K16
+ddtree32 K16_DIR          Measure one-pass DDTree32 against one-pass linear K16 (add --ddtree-compare-16 for DDTree16)
 ubtree-train TRACE OUT  Fit an Orthrus selector on sampled target distributions
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
