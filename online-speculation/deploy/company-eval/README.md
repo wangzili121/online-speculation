@@ -168,6 +168,8 @@ Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归
 
 `bash run.sh ubtree-probe /path/to/4k-run/k16` 复用原镜像、同一份 head 和已保存的 AR 输出，只请求 K16。默认在 MBPP、HumanEval、LiveCodeBench、MT-Bench 各抽 12 条，可用 `--ubtree-probe-count` 调整。它读取已有 draft logits 来核对首次拒绝的排名，并统计前两位次选可能补回的 token 上限。只需回传 `ubtree_summary.json`。该文件只包含聚合数据和版本信息。探针仍执行单链验证，读回 logits 的额外开销不参与吞吐比较。
 
+`bash run.sh ubtree-replay /path/to/4k-run/k16` 比较 K16 单链、在第 1–2 位分叉、在第 3–6 位分叉三种策略。MBPP 和 HumanEval 各取和排名探针相同的 12 条。每棵树保持原候选预算，默认最多 15 个候选加 anchor，从主链尾部给唯一的三节点分支腾位置。分叉点选候选分差最小的位置，分差超过 0.5 时走单链。保存的 AR 输出仅在建树后选择路径，PyPTO 仍验证该路径并更新状态。`ubtree_replay.json` 记录生成整条请求的真实起草轮数和逐 token 一致性。这是选路上限实验，验证树的端到端耗时需要在并行树 verifier 上实测。
+
 ## 数据和对照组
 
 | 数据 | 请求流 | 独立留出 |

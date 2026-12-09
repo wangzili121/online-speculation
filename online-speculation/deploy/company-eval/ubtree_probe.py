@@ -76,23 +76,26 @@ class Coverage:
         return outputs
 
 
+def saved_cases(args, report, workload, datasets):
+    reference = {row["id"]: row["tokens"] for batch in report["phases"]["ar_stream"]["batches"]
+                 for row in batch["requests"]}
+    cohorts = {batch[0]["domain"]: batch for batch in request_batches(workload["stream"], True)}
+    for domain in datasets:
+        pool = cohorts[domain]
+        count = min(args.ubtree_probe_count, len(pool))
+        indices = sorted(random.Random(args.seed).sample(range(len(pool)), count))
+        yield domain, [(pool[i], reference[pool[i]["id"]]) for i in indices]
+
+
 async def measure(engine, args, report, workload, result, output):
     from serving.api import app
 
     app.state.engine = engine
     coverage = Coverage(engine.runner)
-    reference = {row["id"]: row["tokens"] for batch in report["phases"]["ar_stream"]["batches"]
-                 for row in batch["requests"]}
-    cohorts = {batch[0]["domain"]: batch for batch in request_batches(workload["stream"], True)}
     async with benchmark_client(app, 1, True) as client:
-        for domain in DATASETS:
-            pool = cohorts[domain]
-            count = min(args.ubtree_probe_count, len(pool))
-            indices = sorted(random.Random(args.seed).sample(range(len(pool)), count))
+        for domain, cases in saved_cases(args, report, workload, DATASETS):
             stats = Counter()
-            for index in indices:
-                case = pool[index]
-                truth = reference[case["id"]]
+            for case, truth in cases:
                 coverage.truth = truth
                 coverage.counters.clear()
                 measured = await stream_request(client, case, {
@@ -109,7 +112,7 @@ async def measure(engine, args, report, workload, result, output):
                     stats["ar_mismatches"] += 1
                 result["datasets"][domain] = dict(stats)
                 atomic_json(output, result)
-                print(f"Probe {domain}: {stats['requests']}/{count}, "
+                print(f"Probe {domain}: {stats['requests']}/{len(cases)}, "
                       f"{stats['rejections']} first rejections", flush=True)
 
 

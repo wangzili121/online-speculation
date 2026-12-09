@@ -18,7 +18,7 @@ case "${1:-}" in
   dspark-serving) profile=serving;;
   dspark-k32) profile=k32;;
   dspark-widths) profile=widths;;
-  dspark-4k|ubtree-probe) profile=widths-4k;;
+  dspark-4k|ubtree-probe|ubtree-replay) profile=widths-4k;;
 esac
 native_pin=
 gdn_prefill_patch=
@@ -65,7 +65,7 @@ esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|ubtree-probe|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|ubtree-probe|ubtree-replay|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
@@ -77,6 +77,7 @@ dspark-widths  Run AR, MTP3 and K8/7, K16/15, K32/31 once on the same three data
                With --widths 8,16,32, also set RESUME_K16_FROM to run only K32
 dspark-4k      Run greedy AR, MTP3 and K8/K16 on nine DeepSpec tasks at context 4096, output cap 2048
 ubtree-probe K16_DIR   Measure candidate ranks at first rejection using a completed nine-dataset 4K run
+ubtree-replay K16_DIR  Compare fixed-budget small-tree policies on MBPP and HumanEval using saved AR
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -377,6 +378,9 @@ run() {
     fi
     if [[ -n "${ubtree_probe_script:-}" ]]; then
       opt+=(-v "$ubtree_probe_script:/opt/orthrus/ubtree_probe.py:ro")
+    fi
+    if [[ -n "${ubtree_replay_script:-}" ]]; then
+      opt+=(-v "$ubtree_replay_script:/opt/orthrus/ubtree_replay.py:ro")
     fi
     if [[ -n "${BASELINE_REPORT:-}" ]]; then
       local baseline_file baseline_workload
@@ -718,6 +722,11 @@ case "${1:-}" in
   dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32) mode="$1"; shift; dspark "$mode" "$@";;
   dspark-widths|dspark-4k) shift; dspark_widths "$@";;
   ubtree-probe) shift; ubtree_probe "$@";;
+  ubtree-replay)
+    shift
+    replay_dir="${1:?Supply the completed k16 result directory}"
+    shift
+    ubtree_replay_script="$here/ubtree_replay.py" ubtree_probe "$replay_dir" --ubtree-replay "$@";;
   replay-native) shift; run --replay-native "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;
