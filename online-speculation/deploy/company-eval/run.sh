@@ -18,7 +18,7 @@ case "${1:-}" in
   dspark-serving) profile=serving;;
   dspark-k32) profile=k32;;
   dspark-widths) profile=widths;;
-  dspark-4k|ubtree-probe|ubtree-replay|ubtree-live) profile=widths-4k;;
+  dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-train) profile=widths-4k;;
 esac
 native_pin=
 gdn_prefill_patch=
@@ -65,7 +65,7 @@ esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-train|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
@@ -79,6 +79,8 @@ dspark-4k      Run greedy AR, MTP3 and K8/K16 on nine DeepSpec tasks at context 
 ubtree-probe K16_DIR   Measure candidate ranks at first rejection using a completed nine-dataset 4K run
 ubtree-replay K16_DIR  Compare fixed-budget small-tree policies on MBPP and HumanEval using saved AR
 ubtree-live K16_DIR    Measure live K16 branch reuse on MBPP and HumanEval
+ubtree-parallel K16_DIR  Compare ordinary K16 with two lanes in one target call
+ubtree-train TRACE OUT  Fit an Orthrus selector on sampled target distributions
 replay-native FAILED_DIR [--stage warmup|stream] [--from-start]   Replay a failed native greedy request
 inference    Compare AR, MTP3 and fixed-head Orthrus on TP2 with no learner
 gsm8k        Prepare and compare native AR, MTP3 and three Orthrus modes at concurrency 1
@@ -386,6 +388,20 @@ run() {
     if [[ -n "${ubtree_live_script:-}" ]]; then
       opt+=(-v "$ubtree_live_script:/opt/orthrus/ubtree_live.py:ro")
     fi
+    if [[ "${ubtree_parallel:-0}" == 1 ]]; then
+      local module
+      for module in ubtree_parallel ubtree_search ubtree_copy_state ubtree_selector ubtree_topk; do
+        opt+=(-v "$here/$module.py:/opt/orthrus/$module.py:ro")
+      done
+      if [[ -n "${UBTREE_SELECTOR:-}" ]]; then
+        opt+=(-v "$(file_path "$UBTREE_SELECTOR"):/selector.pt:ro")
+        extra+=(--ubtree-selector /selector.pt)
+      fi
+      if [[ -n "${UBTREE_TRAINING_PROMPTS:-}" ]]; then
+        opt+=(-v "$(file_path "$UBTREE_TRAINING_PROMPTS"):/ubtree-prompts.jsonl:ro")
+        extra+=(--ubtree-training-prompts /ubtree-prompts.jsonl)
+      fi
+    fi
     if [[ -n "${BASELINE_REPORT:-}" ]]; then
       local baseline_file baseline_workload
       baseline_file="$(file_path "$BASELINE_REPORT")"
@@ -536,6 +552,21 @@ ubtree_probe() {
     --deepspec-datasets gsm8k math500 aime25 humaneval mbpp livecodebench mt-bench alpaca arena-hard-v2 \
     --domain dspark --width 16 --candidates 15 --temperature 0 --layers 0 --holdout 0 \
     --concurrency 1 --repeats 1 --mtp --device-probe --ubtree-probe-count 12 "$@"
+}
+
+ubtree_train() {
+  : "${1:?Supply ubtree_teacher.pt}" "${2:?Supply the selector output path}"
+  local trace="$1" out="$2"
+  shift 2
+  mkdir -p "$(dirname "$out")"
+  out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+  docker run --rm --network=none --pull=never -e OMP_NUM_THREADS=4 \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp --entrypoint /bin/bash \
+    -v "$(file_path "$trace"):/trace.pt:ro" -v "$here/ubtree_selector.py:/selector.py:ro" \
+    -v "$(dirname "$out"):/save" "$image" -c '
+      set -e
+      source /opt/runtime-env.sh
+      exec python /selector.py /trace.pt "$@"' ubtree-train "/save/$(basename "$out")" "$@"
 }
 
 dspark() {
@@ -746,6 +777,12 @@ case "${1:-}" in
     reference_dir="${1:?Supply the completed k16 result directory}"
     shift
     ubtree_live_script="$here/ubtree_live.py" ubtree_probe "$reference_dir" --ubtree-live --ubtree-probe-count 24 "$@";;
+  ubtree-parallel)
+    shift
+    reference_dir="${1:?Supply the completed k16 result directory}"
+    shift
+    ubtree_parallel=1 ubtree_probe "$reference_dir" --ubtree-parallel "$@";;
+  ubtree-train) shift; ubtree_train "$@";;
   replay-native) shift; run --replay-native "$@";;
   inference) shift; inference "$@";;
   gsm8k) shift; export DATASETS=gsm8k; prepare; full "$@" --concurrency 1 --temperature 0 --mtp --device-probe;;

@@ -44,6 +44,11 @@ def arguments():
     ubtree_mode = parser.add_mutually_exclusive_group()
     ubtree_mode.add_argument("--ubtree-replay", action="store_true", help="Replay fixed-budget trees against saved AR")
     ubtree_mode.add_argument("--ubtree-live", action="store_true", help="Measure live reuse of a matched branch")
+    ubtree_mode.add_argument("--ubtree-parallel", action="store_true", help="Verify two branches in one target call")
+    ubtree_inputs = parser.add_mutually_exclusive_group()
+    ubtree_inputs.add_argument("--ubtree-selector", type=Path, help="Trained Orthrus transition selector")
+    ubtree_inputs.add_argument("--ubtree-training-prompts", type=Path, help="Independent tokenized prompts for sampled teacher traces")
+    ubtree_inputs.add_argument("--ubtree-linear-sweep", action="store_true", help="Compare 4/6/8-row caps and one-pass K16 against ordinary K16")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
     parser.add_argument("--business", type=Path)
@@ -127,8 +132,10 @@ def arguments():
         or not official or (args.context, args.width, args.candidates) != (4096, 16, 15)
     ):
         parser.error("UBTree probing requires an official 4K K16 run with a saved AR/MTP baseline")
-    if (args.ubtree_replay or args.ubtree_live) and args.ubtree_probe_count is None:
-        parser.error("UBTree replay and live measurement require --ubtree-probe-count")
+    if (args.ubtree_replay or args.ubtree_live or args.ubtree_parallel) and args.ubtree_probe_count is None:
+        parser.error("UBTree replay and live measurements require --ubtree-probe-count")
+    if (args.ubtree_selector or args.ubtree_training_prompts or args.ubtree_linear_sweep) and not args.ubtree_parallel:
+        parser.error("UBTree selector, teacher tracing and linear sweep require --ubtree-parallel")
     return args
 
 
@@ -751,7 +758,11 @@ def main():
         reuse_baselines(args.baseline_report, report, workload, native)
         arms = [(name, config) for name, config in arms if name == "fixed"]
         if args.ubtree_probe_count is not None:
-            if args.ubtree_live:
+            if args.ubtree_parallel:
+                from ubtree_parallel import run_parallel
+
+                run_parallel(arms[0][1], args, report, workload)
+            elif args.ubtree_live:
                 from ubtree_live import run_live
 
                 run_live(arms[0][1], args, report, workload)

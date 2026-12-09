@@ -172,7 +172,13 @@ Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归
 
 `bash run.sh ubtree-live /path/to/4k-run/k16` 比较 K16 单链和两种延后验证的分支复用策略，默认在 MBPP 和 HumanEval 各抽 24 条。主模型实际拒绝第 1–2 位或第 1–6 位时，如果纠正 token 正好是 draft 次选且 logit 差不超过 0.5，则将旧候选尾部最多 7 个 token 交给下一轮原有 verifier，跳过该轮 draft forward。复用限同一请求、确切位置与 anchor，每个候选块至多复用一次。保存的 AR 输出用于核对最终序列。三种策略按请求轮换顺序，热身不计时，`ubtree_live.json` 记录端到端吞吐、完整起草次数、复用接受数和校验开销。
 
-三个 `ubtree-*` 命令默认按保存报告中的 manifest 和两个 TP 分片的 SHA-256 查找已转换的 head，并优先使用报告中的本地镜像。权重放在其他目录时，可以用 `HEAD_ROOT` 指向当时使用的 TP2 目录。
+UBTree 评测命令默认按保存报告中的 manifest 和两个 TP 分片的 SHA-256 查找已转换的 head，并优先使用报告中的本地镜像。权重放在其他目录时，可以用 `HEAD_ROOT` 指向当时使用的 TP2 目录。
+
+`bash run.sh ubtree-parallel /path/to/4k-run/k16` 用相同的 16 行验证预算测试同轮分叉。每个 draft 位置保留 Top‑8，按累计候选概率和预计能多接受的 token 数选两条续写。两条续写在同一次主模型调用中验证，共用已提交的历史 KV。尾页写时复制，各分支独立推进卷积和 GDN，最后只提交胜出的分支。预算包含两条续写中重复计算的前缀行。脚本在 MBPP 和 HumanEval 上和普通 K16 交替测速并核对 AR 逐 token 输出，结果写入 `ubtree_parallel.json`。
+
+加 `--ubtree-linear-sweep` 会在同一批题上比较普通 K16、每轮最多送入 4、6、8 行的线性验证及一次调用验证整个 K16 块。各组都执行相同的 K16 起草，结果同时按实际输入行数统计验证调用和墙钟耗时。
+
+可以在冻结 Orthrus 的前提下额外训练相邻候选打分器。先用独立训练集准备每行包含 `tokens` 的 JSONL，传入 `UBTREE_TRAINING_PROMPTS` 运行 `ubtree-parallel`，采集 temperature 1 的目标 logits 和 draft 特征。再用 `bash run.sh ubtree-train /path/to/ubtree_teacher.pt /path/to/selector.pt` 训练。评测时用 `UBTREE_SELECTOR=/path/to/selector.pt` 加入有打分器的对照组。训练在每行的候选上重归一化教师概率，权重绑定到采集用的 Orthrus head。
 
 ## 数据和对照组
 
