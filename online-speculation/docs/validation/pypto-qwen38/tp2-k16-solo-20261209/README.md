@@ -56,7 +56,7 @@ greedy 的 48 条 Orthrus 输出和同题 AR 一致，111 次直接起草候选�
 包括小幅波动，主要收益集中在 8K 的长历史。最终版性能数据与下节的两 head
 试验分别计时。
 
-[4K 原始结果](measurements/grouped-4k.json) · [8K 原始结果](measurements/grouped-8k.json) · [4K Blueprint](measurements/grouped-4k-blueprint.json) · [8K Blueprint](measurements/grouped-8k-blueprint.json) · [CPU 回归](measurements/cpu-tests.log)
+[4K 原始结果](measurements/grouped-4k.json) · [8K 原始结果](measurements/grouped-8k.json) · [4K Blueprint](measurements/grouped-4k-blueprint.json) · [8K Blueprint](measurements/grouped-8k-blueprint.json) · [CPU 回归](measurements/cpu-tests.txt)
 
 ## 两 head 服务对照
 
@@ -103,7 +103,7 @@ greedy 的 48 条 Orthrus 输出和同题 AR 一致，111 次直接起草候选�
 衡量执行费用，真实接受数以原始服务数据为准。不同节点、请求和 prefill 配置的结果
 各自读取。
 
-[2K 试验](measurements/167-2k.json) · [8K 试验](measurements/61-8k.json) · [任务上限](measurements/history-workers.json) · [流式阶段](measurements/history-paired-streaming.json)
+[2K 试验](measurements/167-2k.json) · [8K 试验](measurements/61-8k.json) · [任务上限](measurements/history-workers.json) · [流式阶段](measurements/history-paired-streaming.json) · [完整 KV 页编译诊断](measurements/full-page-compile-error.txt)
 
 ## 版本与复现
 
