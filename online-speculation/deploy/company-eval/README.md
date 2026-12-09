@@ -178,6 +178,8 @@ UBTree 评测命令默认按保存报告中的 manifest 和两个 TP 分片的 S
 
 加 `--ubtree-linear-sweep` 会在同一批题上比较普通 K16、每轮最多送入 4、6、8 行的线性验证及一次调用验证整个 K16 块。各组都执行相同的 K16 起草，结果同时按实际输入行数统计验证调用和墙钟耗时。
 
+`bash run.sh ubtree-suite /path/to/4k-run/k16` 在一次模型加载中运行上述线性对照和同轮双分支。每个数据集默认取 12 条，沿用已保存的 AR 输出和相同的 K16 head。另沿普通 K16 的前缀，用全词表归一化的 draft 分数做 DDTree 最优优先搜索，比较 8、16、32 个节点（含 anchor）的覆盖长度。这部分独立回放，无需编译共享前缀的树形 verifier，计时仅用于独立的实机组。完整输出为 `ubtree_parallel.json` 和 `ubtree_summary.md`。
+
 可以在冻结 Orthrus 的前提下额外训练相邻候选打分器。先用独立训练集准备每行包含 `tokens` 的 JSONL，传入 `UBTREE_TRAINING_PROMPTS` 运行 `ubtree-parallel`，采集 temperature 1 的目标 logits 和 draft 特征。再用 `bash run.sh ubtree-train /path/to/ubtree_teacher.pt /path/to/selector.pt` 训练。评测时用 `UBTREE_SELECTOR=/path/to/selector.pt` 加入有打分器的对照组。训练在每行的候选上重归一化教师概率，权重绑定到采集用的 Orthrus head。
 
 ## 数据和对照组

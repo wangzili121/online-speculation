@@ -49,6 +49,7 @@ def arguments():
     ubtree_inputs.add_argument("--ubtree-selector", type=Path, help="Trained Orthrus transition selector")
     ubtree_inputs.add_argument("--ubtree-training-prompts", type=Path, help="Independent tokenized prompts for sampled teacher traces")
     ubtree_inputs.add_argument("--ubtree-linear-sweep", action="store_true", help="Compare 4/6/8-row caps and one-pass K16 against ordinary K16")
+    ubtree_inputs.add_argument("--ubtree-suite", action="store_true", help="Measure both serving paths and DDTree coverage")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
     parser.add_argument("--business", type=Path)
@@ -134,8 +135,8 @@ def arguments():
         parser.error("UBTree probing requires an official 4K K16 run with a saved AR/MTP baseline")
     if (args.ubtree_replay or args.ubtree_live or args.ubtree_parallel) and args.ubtree_probe_count is None:
         parser.error("UBTree replay and live measurements require --ubtree-probe-count")
-    if (args.ubtree_selector or args.ubtree_training_prompts or args.ubtree_linear_sweep) and not args.ubtree_parallel:
-        parser.error("UBTree selector, teacher tracing and linear sweep require --ubtree-parallel")
+    if (args.ubtree_selector or args.ubtree_training_prompts or args.ubtree_linear_sweep or args.ubtree_suite) and not args.ubtree_parallel:
+        parser.error("UBTree selector, teacher tracing, linear sweep and suite require --ubtree-parallel")
     return args
 
 

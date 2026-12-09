@@ -1,5 +1,6 @@
 """Budgeted search over candidate edges from an Orthrus draft."""
 
+import heapq
 import math
 
 
@@ -39,6 +40,33 @@ def prefix_mass(path, tokens, logits, edge_scores):
         logp += _log_softmax(values)[predecessor]
         masses.append(math.exp(logp))
     return masses
+
+
+def ddtree_prefixes(tokens, log_probs, budget):
+    """Select prefixes in decreasing joint probability, counting the anchor once."""
+    if budget < 1:
+        raise ValueError("The tree budget must include its anchor")
+    heap = [(0.0, ())]
+    chosen = []
+    while heap and len(chosen) < budget:
+        cost, path = heapq.heappop(heap)
+        chosen.append(path)
+        depth = len(path)
+        if depth < len(tokens):
+            for token, logp in zip(tokens[depth], log_probs[depth], strict=True):
+                heapq.heappush(heap, (cost - logp, (*path, token)))
+    return chosen
+
+
+def oracle_committed(prefixes, reference):
+    """Count the matched prefix and the target's next token if one remains."""
+    tree = set(prefixes)
+    path = ()
+    for token in reference:
+        path = (*path, token)
+        if path not in tree:
+            return len(path)
+    return len(path)
 
 
 def packed_paths(tokens, logits, row_budget, *, edge_scores=None, baseline=None,

@@ -14,12 +14,13 @@ from serving.kv_cache import KVCache, RequestPages
 from serving.orthrus.runner import OrthrusRunner, candidate_count
 from serving.orthrus.verification import served_prefix
 from ubtree_copy_state import copy_state_host
-from ubtree_probe import CODE_DATASETS, saved_cases
-from ubtree_search import packed_paths, select_verified
+from ubtree_probe import CODE_DATASETS, first_rejection, saved_cases
+from ubtree_search import ddtree_prefixes, oracle_committed, packed_paths, select_verified
 from ubtree_topk import PANEL, PANELS, ROWS, TOP, VOCAB, vocab_gather_panels_host, vocab_panel_max_host
 
 ROW_BUDGET = 16
 LINEAR_CAPS = {"linear_rows_4": 4, "linear_rows_6": 6, "linear_rows_8": 8}
+DDTREE_BUDGETS = (8, 16, 32)
 
 
 class ParallelTreeRunner(OrthrusRunner):
@@ -38,6 +39,9 @@ class ParallelTreeRunner(OrthrusRunner):
         self.capture = False
         self.trace_rows = []
         self.current_trace = None
+        self.ddtree_reference = None
+        self.ddtree_round = None
+        self.ddtree_stats = {budget: Counter() for budget in DDTREE_BUDGETS}
         self.tree_stats = Counter()
         # The fork shares all committed pages except a copy-on-write tail.
         # Its at most eight input rows can also cross into one new page.
@@ -104,6 +108,16 @@ class ParallelTreeRunner(OrthrusRunner):
             (slot, count), = requests
             top = self._draft_candidates(count)
             self.current_trace = (slot.position, top, self._draft_features(count).clone(), [])
+        if self.ddtree_reference is not None:
+            (slot, count), = requests
+            # Normalization uses the full vocabulary. Renormalizing only the
+            # shortlist would change priorities across different tree depths.
+            logits = self._read_sampling_logits(self.draft_output[1][1][0], 0, count).float()
+            values, ids = logits.topk(max(DDTREE_BUDGETS) - 1, dim=-1)
+            log_probs = values - logits.logsumexp(dim=-1, keepdim=True)
+            remaining = self.ddtree_reference[slot.generated_count:slot.generated_count + count + 1]
+            tree = ddtree_prefixes(ids.tolist(), log_probs.tolist(), max(DDTREE_BUDGETS))
+            self.ddtree_round = (remaining, tree)
         return proposals
 
     def _execute(self, kind, slots, sequences, positions, previous=None, snapshot_mode=0, fused=False):
@@ -227,10 +241,19 @@ class ParallelTreeRunner(OrthrusRunner):
             self._finish_fork(slot, fork, commit_fork)
 
     def _run_batch(self, slots, publish_outputs=None, *, prepared=None):
+        self.ddtree_round = None
         emitted = self._trial_batch(slots, publish_outputs, prepared=prepared)
         if len(slots) == 1 and slots[0].phase == "decode":
             self.tree_stats["decode_steps"] += 1
             self.tree_stats["committed_decode_tokens"] += len(emitted[0])
+        if self.ddtree_round is not None:
+            remaining, tree = self.ddtree_round
+            produced = emitted[0]
+            if len(produced) <= len(remaining) and list(produced) == remaining[:len(produced)]:
+                for budget, counts in self.ddtree_stats.items():
+                    committed = oracle_committed(tree[:budget], remaining)
+                    counts.update(rounds=1, linear_committed=len(produced), tree_committed=committed,
+                                  better_rounds=int(committed > len(produced)), worse_rounds=int(committed < len(produced)))
         return emitted
 
     def _use_sixteen_rows(self, previous_accepted, offset):
@@ -274,7 +297,9 @@ async def measure(engine, config, args, report, workload, result, output, select
     app.state.engine = engine
     runner = engine.runner
     arms = ("linear", "parallel_unigram")
-    if args.ubtree_linear_sweep:
+    if args.ubtree_suite:
+        arms = ("linear", "linear_16_one_pass", *LINEAR_CAPS, "parallel_unigram")
+    elif args.ubtree_linear_sweep:
         arms = ("linear", *LINEAR_CAPS, "linear_16_one_pass")
     elif selector is not None:
         arms += ("parallel_bigram",)
@@ -289,7 +314,10 @@ async def measure(engine, config, args, report, workload, result, output, select
         for domain, cases in saved_cases(args, report, workload, CODE_DATASETS):
             totals = {name: Counter() for name in arms}
             records = dict(requests=0, matched_requests=0, matched_output_tokens=0,
-                           mismatches=dict.fromkeys(arms, 0), policies={})
+                           mismatches=dict.fromkeys(arms, 0), first_mismatch={}, policies={})
+            if args.ubtree_suite:
+                coverage = {budget: Counter() for budget in DDTREE_BUDGETS}
+                records["ddtree"] = dict(matched_requests=0, mismatches=0, budgets={})
             result["datasets"][domain] = records
             warmup = cases[0][0]
             for arm in arms:
@@ -316,6 +344,9 @@ async def measure(engine, config, args, report, workload, result, output, select
                             name: counters[name] - before[name] for name in fields})
                     else:
                         records["mismatches"][arm] += 1
+                        mismatch = first_rejection(truth, sample["tokens"])
+                        records["first_mismatch"].setdefault(arm, dict(id=case["id"], token_index=mismatch
+                            if mismatch is not None else min(len(truth), len(sample["tokens"]))))
                 records["requests"] += 1
                 if len(samples) == len(arms):
                     records["matched_requests"] += 1
@@ -327,6 +358,23 @@ async def measure(engine, config, args, report, workload, result, output, select
                     if counts:
                         counts["e2e_tok_s"] = records["matched_output_tokens"] * 1e9 / counts["wall_ns"]
                         counts["tokens_per_round"] = counts.get("committed_decode_tokens", 0) / max(counts.get("decode_steps", 0), 1)
+                if args.ubtree_suite:
+                    use_arm("linear")
+                    runner.ddtree_reference = truth
+                    for counts in runner.ddtree_stats.values():
+                        counts.clear()
+                    try:
+                        sample = await stream_request(client, case, {"model": config.served_model_name,
+                            "prompt": case["tokens"], "temperature": 0, "max_tokens": args.max_tokens})
+                    finally:
+                        runner.ddtree_reference = None
+                    if sample["tokens"] == truth:
+                        records["ddtree"]["matched_requests"] += 1
+                        for budget, counts in runner.ddtree_stats.items():
+                            coverage[budget].update(counts)
+                    else:
+                        records["ddtree"]["mismatches"] += 1
+                    records["ddtree"]["budgets"] = {budget: dict(counts) for budget, counts in coverage.items()}
                 atomic_json(output, result)
                 print(f"Parallel branch {domain}: {records['requests']}/{len(cases)} requests", flush=True)
 
@@ -378,6 +426,8 @@ def run_parallel(config, args, report, workload):
         selector = load_selector(args.ubtree_selector, report["head_hashes"])
     output = args.output / "ubtree_parallel.json"
     mode = "teacher_trace" if args.ubtree_training_prompts else "linear_sweep" if args.ubtree_linear_sweep else "greedy_benchmark"
+    if args.ubtree_suite:
+        mode = "suite"
     result = dict(complete=False, context=args.context, max_tokens=args.max_tokens, packed_row_budget=ROW_BUDGET, mode=mode,
                   source_pins=report["source_pins"], head_hashes=report["head_hashes"],
                   baseline=report["reused_baseline"], datasets={})
@@ -398,3 +448,32 @@ def run_parallel(config, args, report, workload):
         engine.stop()
     result["complete"] = True
     atomic_json(output, result)
+    if args.ubtree_suite:
+        summary = args.output / "ubtree_summary.md"
+        write_suite_summary(summary, result["datasets"])
+        print(f"UBTree suite complete: {summary}", flush=True)
+
+
+def write_suite_summary(path, datasets):
+    lines = ["# Orthrus K16 线性与分支评测", "", "## 实机吞吐", "",
+             "| 数据集 | 策略 | tok/s | 相对普通 K16 | 主模型验证次数 | 每轮产出 | AR 分叉 |",
+             "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+    for domain, data in datasets.items():
+        baseline = data["policies"]["linear"].get("e2e_tok_s")
+        for policy, row in data["policies"].items():
+            speed = row.get("e2e_tok_s")
+            timing = (f"{speed:.2f} | {100 * (speed / baseline - 1):+.2f}% | "
+                      f"{row['verify_calls']} | {row['tokens_per_round']:.2f}") if speed else "— | — | — | —"
+            lines.append(f"| {domain} | {policy} | {timing} | {data['mismatches'][policy]} |")
+    lines.extend(["", "## DDTree 在相同前缀上的额外覆盖", "",
+                  "节点数含 anchor。回放沿普通 K16 的实际起草前缀，使用保存的 AR 序列核对覆盖长度。", "",
+                  "| 数据集 | 节点预算 | 起草轮数 | 普通 K16 每轮产出 | DDTree 每轮覆盖 | 差值 |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: |"])
+    for domain, data in datasets.items():
+        for budget, row in data["ddtree"]["budgets"].items():
+            rounds = row.get("rounds", 0)
+            if rounds:
+                linear = row["linear_committed"] / rounds
+                covered = row["tree_committed"] / rounds
+                lines.append(f"| {domain} | {budget} | {rounds} | {linear:.3f} | {covered:.3f} | {covered - linear:+.3f} |")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
