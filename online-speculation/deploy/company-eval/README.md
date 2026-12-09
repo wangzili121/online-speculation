@@ -172,6 +172,8 @@ Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归
 
 `bash run.sh ubtree-live /path/to/4k-run/k16` 比较 K16 单链和两种延后验证的分支复用策略，默认在 MBPP 和 HumanEval 各抽 24 条。主模型实际拒绝第 1–2 位或第 1–6 位时，如果纠正 token 正好是 draft 次选且 logit 差不超过 0.5，则将旧候选尾部最多 7 个 token 交给下一轮原有 verifier，跳过该轮 draft forward。复用限同一请求、确切位置与 anchor，每个候选块至多复用一次。保存的 AR 输出用于核对最终序列。三种策略按请求轮换顺序，热身不计时，`ubtree_live.json` 记录端到端吞吐、完整起草次数、复用接受数和校验开销。
 
+三个 `ubtree-*` 命令默认按保存报告中的 manifest 和两个 TP 分片的 SHA-256 查找已转换的 head，并优先使用报告中的本地镜像。权重放在其他目录时，可以用 `HEAD_ROOT` 指向当时使用的 TP2 目录。
+
 ## 数据和对照组
 
 | 数据 | 请求流 | 独立留出 |

@@ -230,6 +230,22 @@ def reuse_baselines(path, report, workload, names):
                                      image_id=source.get("image_id"), host=source.get("host"))
 
 
+def check_ubtree_reference(path, report, full_head):
+    if not full_head:
+        raise ValueError("UBTree probing requires the complete offline head")
+    reference = json.loads(path.read_text())
+    if not reference["complete"] or reference["config"]["width"] != 16:
+        raise ValueError("UBTree probing requires a completed K16 report")
+    differences = []
+    for field in ("head_hashes", "source_pins"):
+        saved, current = reference[field], report[field]
+        for key in sorted(saved.keys() | current.keys()):
+            if saved.get(key) != current.get(key):
+                differences.append(f"{field}.{key} saved={saved.get(key)!r}, current={current.get(key)!r}")
+    if differences:
+        raise ValueError("UBTree reference differs\n" + "\n".join(differences))
+
+
 def install_decode_timers(runner):
     """Measure decode-active steps and the number of decoding requests in each."""
     step = runner._run_batch
@@ -692,14 +708,16 @@ def main():
         if has_native:
             launch_native()
         return
-    if args.device_probe:
-        subprocess.run([sys.executable, str(Path(__file__).with_name("device_probe.py")), "0", "1"],
-                       check=True, timeout=180)
     from serving.distributed import ServingConfig
     from transformers import AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True, trust_remote_code=False)
     report, workload = init_report(args, tokenizer, mode, mask)
+    if args.ubtree_probe_count is not None:
+        check_ubtree_reference(args.baseline_report, report, mode)
+    if args.device_probe:
+        subprocess.run([sys.executable, str(Path(__file__).with_name("device_probe.py")), "0", "1"],
+                       check=True, timeout=180)
     save = lambda: atomic_json(args.output / "report.json", report)
     common = common_config(args)
     arms = [("ar", ServingConfig(**common, speculative_method="qwen3_5_mtp", speculative_tokens=0))]
@@ -733,13 +751,6 @@ def main():
         reuse_baselines(args.baseline_report, report, workload, native)
         arms = [(name, config) for name, config in arms if name == "fixed"]
         if args.ubtree_probe_count is not None:
-            if not mode:
-                raise ValueError("UBTree probing requires the complete offline head")
-            source = json.loads(args.baseline_report.read_text())
-            if not source["complete"] or source["config"]["width"] != 16:
-                raise ValueError("UBTree probing requires a completed K16 report")
-            if source["head_hashes"] != report["head_hashes"] or source["source_pins"] != report["source_pins"]:
-                raise ValueError("UBTree probe head or serving revision differs from the saved run")
             if args.ubtree_live:
                 from ubtree_live import run_live
 

@@ -513,6 +513,7 @@ ubtree_probe() {
   : "${1:?Supply the k16 directory of the completed nine-dataset 4K run}"
   : "${NPU_DEVICES:?Set NPU_DEVICES to the original assigned physical card pair}"
   local prior="$1" benchmark_override="$here/benchmark.py" ubtree_probe_script="$here/ubtree_probe.py"
+  local reference saved_image
   shift
   [[ -s "$prior/report.json" && -s "$prior/workload.json" ]] || {
     echo 'The saved K16 directory must contain report.json and workload.json' >&2
@@ -520,6 +521,15 @@ ubtree_probe() {
   }
   export BASELINE_REPORT="$prior/report.json" EVAL_LOG_TO_CONSOLE=0
   export RUN_DIR="${RUN_DIR:-$state/results/ubtree-probe-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  reference="$(python3 "$here/resolve_ubtree_reference.py" "$BASELINE_REPORT" "$state/heads" "${HEAD_ROOT:-}")" || return
+  export HEAD_ROOT="${reference%%$'\n'*}"
+  if [[ "$reference" == *$'\n'* ]]; then
+    saved_image="${reference#*$'\n'}"
+    if [[ -z "${EVAL_IMAGE:-}" ]] && docker image inspect "$saved_image" >/dev/null 2>&1; then
+      image="$saved_image"
+    fi
+  fi
+  printf 'Head: %s\nEvaluation image: %s\n' "$HEAD_ROOT" "$image"
   ensure_cards_idle
   run --stream official --official-limit 64 --context 4096 --max-input-tokens 2048 \
     --prefill-chunk 0 --batch-token-budget 1024 --serving-stream --max-tokens 2048 \
