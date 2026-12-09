@@ -9,6 +9,7 @@ from serving.orthrus.runner import candidate_count
 from serving.orthrus.verification import served_prefix
 from serving.weight import TP_BANK_SPECS
 
+from ubtree_attention import commit_tree_host
 from ubtree_parallel import ParallelTreeRunner
 from ubtree_search import ddtree_prefixes
 from ubtree_verify_kernel import tree_model_host
@@ -86,6 +87,7 @@ class SharedTreeRunner(ParallelTreeRunner):
     def __init__(self, config, on_cache_event=None):
         super().__init__(config, on_cache_event=on_cache_event)
         self.use_shared_tree = False
+        self.direct_tree_attention = True
         # A node can straddle the anchor's page boundary, so leave two
         # private tail pages per node alongside the committed request's pages.
         self.pool_blocks += 2 * NODES
@@ -103,10 +105,12 @@ class SharedTreeRunner(ParallelTreeRunner):
             shared((2 * NODES, 8), torch.int32),
             shared((NODES, self.table_blocks), torch.int32),
         ]
+        self.tree_accepted = shared((NODES,), torch.int32)
         self.tree_decisions = shared((NODES, 16), torch.float32)
         self.vocab_candidates = shared((ROWS, SEGMENTS, CANDIDATES), torch.int32)
         self.vocab_moments = shared((ROWS, SEGMENTS, 16), torch.float32)
-        for field, tensor in enumerate([*self.tree_inputs, self.tree_decisions,
+        for field, tensor in enumerate([*self.tree_inputs, self.tree_accepted,
+                                        self.tree_decisions,
                                         self.vocab_candidates, self.vocab_moments]):
             self._host_slabs[f"ddtree_{field}"] = tensor
 
@@ -123,12 +127,16 @@ class SharedTreeRunner(ParallelTreeRunner):
             torch.empty_like(ids, device="meta"), *banks,
             *(torch.empty_like(arg, device="meta") for arg in layout), *resident,
             meta((NODES, 124160), torch.bfloat16), torch.empty_like(self.tree_decisions, device="meta"),
-            NODES, 0, 0, 0, config=self.runconfig)
+            NODES, 0, 0, 0, 0, config=self.runconfig)
+        index = meta((NODES,), torch.int32)
+        self.tree_commit = commit_tree_host.compile(
+            index, torch.empty_like(layout[-1], device="meta"), *resident,
+            0, 1, 1, 1, config=self.runconfig)
         vocab_logits = meta((ROWS, VOCAB), torch.bfloat16)
         self.vocab_shortlist = segment_candidates_host.compile(
             vocab_logits, ROWS, torch.empty_like(self.vocab_candidates, device="meta"),
             torch.empty_like(self.vocab_moments, device="meta"), config=self.runconfig)
-        return [*programs, self.shared_tree_program, self.vocab_shortlist]
+        return [*programs, self.shared_tree_program, self.vocab_shortlist, self.tree_commit]
 
     def start(self):
         super().start()
@@ -138,7 +146,7 @@ class SharedTreeRunner(ParallelTreeRunner):
             self.close()
             raise
 
-    def _pack_tree(self, position, parents, ids, paths, original, allocated):
+    def _pack_tree(self, position, parents, ids, paths, original, allocate, scratch):
         count = len(ids)
         input_ids, valid, rows, positions, slots, parent_ids, ancestors, cos, sin, jobs, tables = self.tree_inputs
         positions.zero_()
@@ -157,19 +165,18 @@ class SharedTreeRunner(ParallelTreeRunner):
         cos[:, :count] = self.cos[rope_pos]
         sin[:, :count] = self.sin[rope_pos]
 
-        def allocate():
-            page = self.cache._allocate()
-            allocated.add(page)
-            return page
-
         block = self.cache.block_size
         first = position // block
-        tail_tables, tail_jobs = tail_layout(position, parents, paths, block, allocate)
         ancestor_array = ancestors.numpy()
         table_array = tables.numpy()
         table_array[:, :count, :first] = original.pages[:first]
-        for node, (path, tail) in enumerate(zip(paths, tail_tables, strict=True)):
+        for node, path in enumerate(paths):
             ancestor_array[:, node, :len(path)] = path
+        if scratch:
+            return 1
+
+        tail_tables, tail_jobs = tail_layout(position, parents, paths, block, allocate)
+        for node, tail in enumerate(tail_tables):
             table_array[:, node, first:first + len(tail)] = tail
         jobs.numpy()[:, :len(tail_jobs), :4] = tail_jobs
         return len(tail_jobs)
@@ -183,19 +190,35 @@ class SharedTreeRunner(ParallelTreeRunner):
         first, partial = divmod(position, self.cache.block_size)
         source = original.pages[first] if partial else 0
         allocated = set()
+
+        def allocate():
+            page = self.cache._allocate()
+            allocated.add(page)
+            return page
+
         try:
             started = monotonic_ns()
-            tail_count = self._pack_tree(position, parents, ids, paths, original, allocated)
+            # The native attention reader loads its staged tile for a partial
+            # last page. A full or crossed page uses the compatible page path.
+            direct = (self.direct_tree_attention
+                      and partial + max(map(len, paths)) < self.cache.block_size)
+            scratch = allocate() if direct else 0
+            tail_count = self._pack_tree(position, parents, ids, paths, original, allocate, scratch)
+            if direct:
+                self.tree_stats["direct_tree_calls"] += 1
             self.tree_stats["tree_tail_pages"] += tail_count
             self.tree_stats["tree_setup_ns"] += monotonic_ns() - started
 
             started = monotonic_ns()
             inputs, *layout = self.tree_inputs
             self._worker_call("run", self.shared_tree_program, inputs, *self.banks[:TARGET_BANKS],
-                              *layout, *self.resident[:4], self.tree_logits, self.tree_decisions,
-                              len(ids), position, source, tail_count, config=self.runconfig)
+                              *layout, *self.resident[:4], self.tree_logits,
+                              self.tree_decisions, len(ids), position, source, tail_count, scratch,
+                              config=self.runconfig)
             elapsed = monotonic_ns() - started
             self.tree_stats["tree_device_call_ns"] += elapsed
+            if direct:
+                self.tree_stats["staged_tree_verify_ns"] += elapsed
             self.tree_stats[f"target_calls_rows_{len(ids)}"] += 1
             self.tree_stats[f"target_ns_rows_{len(ids)}"] += elapsed
             self.spec_stats["verify_calls"] += 1
@@ -209,18 +232,26 @@ class SharedTreeRunner(ParallelTreeRunner):
             self.spec_stats["verify_ns"] += monotonic_ns() - started
 
             started = monotonic_ns()
-            if winner:
-                self._clone_state(winner, 0)
             end = position + len(served)
-            last = (end + self.cache.block_size - 1) // self.cache.block_size
-            tail = self.tree_inputs[-1][0, winner, first:last].tolist()
-            for page in original.pages[first:]:
-                self.cache._drop(page)
-            original.pages[first:] = tail
-            allocated.difference_update(tail)
-            self.cache.commit(original, end)
-            original.dirty_from = None
-            self.tables[:, 0].copy_(self.cache.table(original))
+            if direct:
+                self._reserve(slot, end)
+                self.tree_accepted.numpy()[:, :len(served)] = states[:len(served)]
+                self._worker_call("run", self.tree_commit, self.tree_accepted, self.tables,
+                                  *self.resident[:4], position, scratch, len(served), winner,
+                                  config=self.runconfig)
+                self.cache.commit(original, end)
+            else:
+                if winner:
+                    self._clone_state(winner, 0)
+                last = (end + self.cache.block_size - 1) // self.cache.block_size
+                tail = self.tree_inputs[-1][0, winner, first:last].tolist()
+                for page in original.pages[first:]:
+                    self.cache._drop(page)
+                original.pages[first:] = tail
+                allocated.difference_update(tail)
+                self.cache.commit(original, end)
+                original.dirty_from = None
+                self.tables[:, 0].copy_(self.cache.table(original))
             record["draft_page_count"] = len(original.pages)
             self.spec_stats["restore_ns"] += monotonic_ns() - started
             self.spec_stats["accepted"] += max(0, len(served) - 1)

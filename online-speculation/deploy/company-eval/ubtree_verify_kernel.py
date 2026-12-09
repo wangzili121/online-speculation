@@ -9,6 +9,7 @@ from serving.model import (
     rms_norm, tp_finish, tp_sum_with_epilogue,
 )
 from serving.orthrus.kernels.greedy import project_greedy_rows
+from ubtree_attention import pack_tree_decode, save_tree_nodes
 
 
 @pl.jit.inline
@@ -162,6 +163,7 @@ def tree_model(
     signals: pld.DistributedTensor[[2, 1], pl.INT32],
     rank: pl.Scalar[pl.INT32], count: pl.Scalar[pl.INT32],
     anchor: pl.Scalar[pl.INT32], source_page: pl.Scalar[pl.INT32], tail_count: pl.Scalar[pl.INT32],
+    scratch_page: pl.Scalar[pl.INT32],
 ):
     with pl.scope():
         hidden = pl.create_tensor([32, 5120], dtype=pl.BF16)
@@ -220,10 +222,15 @@ def tree_model(
                     ow = pl.slice(full_out, [5120, 3072], [full * 5120, 0])
                     linear_qkv_decode_band(norm, weight, qkv, 32)
                     prepare_heads(qkv, qkv, q_gamma, k_gamma, cos, sin, q, k, gate, 6144)
-                    materialize_tree_tails(k, qkv, ancestors, tail_jobs, keys, values,
-                                           tail_count, anchor, source_page, full)
-                    gqa_decode_pack(q, gate, counts, rows, positions, slots, tables, keys, values,
-                                    qpacked, gpacked, ktail, vtail, full)
+                    if scratch_page > 0:
+                        save_tree_nodes(k, qkv, keys, values, scratch_page, count, full)
+                        pack_tree_decode(q, gate, k, qkv, ancestors, positions, keys, values,
+                                         qpacked, gpacked, ktail, vtail, anchor, source_page, count, full)
+                    else:
+                        materialize_tree_tails(k, qkv, ancestors, tail_jobs, keys, values,
+                                               tail_count, anchor, source_page, full)
+                        gqa_decode_pack(q, gate, counts, rows, positions, slots, tables, keys, values,
+                                        qpacked, gpacked, ktail, vtail, full)
                     gqa_paged_workers(q, gate, ktail, vtail, counts, rows, positions, slots, tables,
                                       keys, values, attended, full, 0, qpacked, gpacked,
                                       False, True, 16, 8, False, 96, 48, striped_prefill=False)
@@ -268,7 +275,7 @@ def tree_model_host(
     logits: pl.Out[pl.Tensor[[2, 32, 124160], pl.BF16]],
     decisions: pl.Out[pl.Tensor[[2, 32, 16], pl.FP32]],
     count: pl.Scalar[pl.INT32], anchor: pl.Scalar[pl.INT32], source_page: pl.Scalar[pl.INT32],
-    tail_count: pl.Scalar[pl.INT32],
+    tail_count: pl.Scalar[pl.INT32], scratch_page: pl.Scalar[pl.INT32],
 ):
     window_buffer = pld.alloc_window_buffer([16384, 5120], dtype=pl.FP32)
     signal_buffer = pld.alloc_window_buffer([2, 1], dtype=pl.INT32)
@@ -280,6 +287,7 @@ def tree_model_host(
                    delta_out[rank], delta_a[rank], delta_b[rank], delta_conv[rank], delta_a_log[rank],
                    delta_dt[rank], delta_norm[rank], full_qkv[rank], full_q_gamma[rank], full_k_gamma[rank],
                    full_out[rank], counts[rank], rows[rank], positions[rank], slots[rank], parents[rank],
-                   ancestors[rank], cos[rank], sin[rank], tail_jobs[rank], tables[rank], conv[rank], recurrent[rank],
+                   ancestors[rank], cos[rank], sin[rank], tail_jobs[rank], tables[rank],
+                   conv[rank], recurrent[rank],
                    keys[rank], values[rank], logits[rank], decisions[rank], window, signals,
-                   rank, count, anchor, source_page, tail_count, device=rank)
+                   rank, count, anchor, source_page, tail_count, scratch_page, device=rank)

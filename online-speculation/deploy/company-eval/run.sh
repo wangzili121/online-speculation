@@ -392,7 +392,7 @@ run() {
     fi
     if [[ "${ubtree_parallel:-0}" == 1 ]]; then
       local module
-      for module in ubtree_parallel ubtree_search ubtree_copy_state ubtree_selector ubtree_topk ubtree_verify ubtree_verify_kernel ubtree_vocab; do
+      for module in ubtree_parallel ubtree_search ubtree_copy_state ubtree_selector ubtree_topk ubtree_verify ubtree_verify_kernel ubtree_vocab ubtree_attention; do
         opt+=(-v "$here/$module.py:/opt/orthrus/$module.py:ro")
       done
       if [[ -n "${UBTREE_SELECTOR:-}" ]]; then

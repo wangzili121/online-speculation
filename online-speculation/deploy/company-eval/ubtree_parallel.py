@@ -4,12 +4,13 @@ import asyncio
 from collections import Counter
 from dataclasses import replace
 import json
+from pathlib import Path
 from time import monotonic_ns
 from types import SimpleNamespace
 
 import torch
 
-from benchmark import atomic_json, benchmark_client, stream_request
+from benchmark import atomic_json, benchmark_client, digest, stream_request
 from serving.kv_cache import KVCache, RequestPages
 from serving.orthrus.runner import OrthrusRunner, candidate_count
 from serving.orthrus.verification import served_prefix
@@ -446,6 +447,12 @@ def run_parallel(config, args, report, workload):
                   baseline=report["reused_baseline"], datasets={})
     if shared_tree:
         result["tree_node_budget"] = 32
+        result["physical_devices"] = report["physical_devices"]
+        result["verifier_hashes"] = {
+            name: digest(Path(__file__).with_name(name))
+            for name in ("ubtree_verify.py", "ubtree_verify_kernel.py", "ubtree_attention.py",
+                         "ubtree_copy_state.py", "ubtree_vocab.py", "ubtree_search.py")
+        }
         del result["packed_row_budget"]
     atomic_json(output, result)
     original_class = runner_module.OrthrusRunner
