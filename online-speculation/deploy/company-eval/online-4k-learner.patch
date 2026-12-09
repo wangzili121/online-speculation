@@ -1,0 +1,24 @@
+--- a/src/blockspec/pypto_qwen38/oneserving_tp2_online.py
++++ b/src/blockspec/pypto_qwen38/oneserving_tp2_online.py
+@@ -136,8 +136,10 @@
+                  warm_update_steps=0, publication_backend="auto", inner_steps=1, overlap_sampling=False,
+                  position_weighting="uniform", teacher_scaling="host", teacher_targets="distribution",
+                  training_rows=32, context=512, local_publication=False, peer_publication=False, device_feedback=False):
+-        if type(context) is not int or context not in (512, 1024):
+-            raise ValueError("learner context must be 512 or 1024")
++        if type(context) is not int or context not in (512, 1024, 4096):
++            raise ValueError("learner context must be 512, 1024 or 4096")
++        if context == 4096 and (last_layers != 1 or not gather_feedback or device_feedback):
++            raise ValueError("4K learner requires last-1 rank-local feedback")
+         self.context = context
+         if type(device_feedback) is not bool or device_feedback and (
+             not gather_feedback or last_layers != 1 or background
+--- a/src/blockspec/pypto_qwen38/online_feedback_programs.py
++++ b/src/blockspec/pypto_qwen38/online_feedback_programs.py
+@@ -40,4 +40,4 @@
+-    if type(context) is not int or context not in (512, 1024):
+-        raise ValueError("expected context 512 or 1024")
++    if type(context) is not int or context not in (512, 1024, 4096):
++        raise ValueError("expected context 512, 1024 or 4096")
+     if page_size % 16 or context % page_size or layers <= 15:
+         raise ValueError("expected layer 63 and a 16-aligned page size")

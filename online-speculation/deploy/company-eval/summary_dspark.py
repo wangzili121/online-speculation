@@ -183,6 +183,8 @@ def render(report, measured):
         schedule = ", ".join(f"{label} {'async' if report['arm_settings'][arm]['async_scheduling'] else 'sync'}"
                              for arm, label in arm_labels(config).items())
         lines.insert(5, f"Engine scheduling · {schedule}.")
+    if config.get("one_pass_k16"):
+        lines.insert(5, "Orthrus uses one-pass linear K16 verification. AR and MTP3 timings are reused.")
     if scheduler := report.get("scheduler"):
         chunk = scheduler["long_prefill_token_threshold"]
         prefill = f"at most {chunk} tokens per request per step" if chunk else "batch-budget driven"

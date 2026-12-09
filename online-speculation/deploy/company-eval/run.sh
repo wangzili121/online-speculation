@@ -18,7 +18,7 @@ case "${1:-}" in
   dspark-serving) profile=serving;;
   dspark-k32) profile=k32;;
   dspark-widths) profile=widths;;
-  dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ddtree32|ubtree-train) profile=widths-4k;;
+  dspark-4k|k16-one-pass|deepspec-online|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ddtree32|ubtree-train) profile=widths-4k;;
 esac
 native_pin=
 gdn_prefill_patch=
@@ -65,7 +65,7 @@ esac
 
 usage() {
   cat <<'EOF'
-Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ddtree32|ubtree-train|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
+Usage: run.sh {dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32|dspark-widths|dspark-4k|k16-one-pass|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ddtree32|ubtree-train|replay-native|inference|gsm8k|overnight|overnight-optimized|all|prepare|sources|smoke|full|build|download|model|inspect-head|check-head|convert|run} [benchmark options]
 dspark       Compare AR, MTP3 and fixed Orthrus K8/7 on DeepSpec at a selected concurrency (default 1)
 dspark-matrix   Run a fixed DeepSpec subset at concurrency 1, 2 and 4, with two repeats
 dspark-compact  Run GSM8K, HumanEval and MT-Bench at concurrency 1 and 2, with two repeats
@@ -76,6 +76,8 @@ dspark-widths  Run AR, MTP3 and K8/7, K16/15, K32/31 once on the same three data
                Set RESUME_K8_FROM to the completed k8 directory to reuse its results in a fresh RUN_DIR
                With --widths 8,16,32, also set RESUME_K16_FROM to run only K32
 dspark-4k      Run greedy AR, MTP3 and K8/K16 on nine DeepSpec tasks at context 4096, output cap 2048
+k16-one-pass K16_DIR   Rerun fixed K16 on all saved requests with one verifier call per draft round
+deepspec-online K16_DIR   Compare last-1 and frozen heads on MT-Bench, Alpaca and Arena-Hard-v2
 ubtree-probe K16_DIR   Measure candidate ranks at first rejection using a completed nine-dataset 4K run
 ubtree-replay K16_DIR  Compare fixed-budget small-tree policies on MBPP and HumanEval using saved AR
 ubtree-live K16_DIR    Measure live K16 branch reuse on MBPP and HumanEval
@@ -381,6 +383,16 @@ run() {
     if [[ -n "${benchmark_override:-}" ]]; then
       opt+=(-v "$benchmark_override:/opt/orthrus/benchmark.py:ro")
     fi
+    if [[ -n "${learner_overlay:-}" ]]; then
+      opt+=(-v "$learner_overlay:/opt/orthrus/learner:ro"
+           -v "$here/prepare_data.py:/opt/orthrus/prepare_data.py:ro"
+           -e "ORTHRUS_EVAL_LEARNER_PIN=$learner_pin")
+    fi
+    if [[ -n "${serving_overlay:-}" ]]; then
+      opt+=(-v "$serving_overlay/serving/distributed.py:/opt/orthrus/qwen/serving/distributed.py:ro"
+           -v "$serving_overlay/serving/orthrus/runner.py:/opt/orthrus/qwen/serving/orthrus/runner.py:ro"
+           -e "ORTHRUS_EVAL_ONLINE_CONTEXT_PATCH=$online_context_patch")
+    fi
     if [[ -n "${ubtree_probe_script:-}" ]]; then
       opt+=(-v "$ubtree_probe_script:/opt/orthrus/ubtree_probe.py:ro")
     fi
@@ -527,19 +539,15 @@ dspark_run() {
   python3 "$here/summary_dspark.py" "$RUN_DIR"
 }
 
-ubtree_probe() {
+use_saved_k16_assets() {
   : "${1:?Supply the k16 directory of the completed nine-dataset 4K run}"
   : "${NPU_DEVICES:?Set NPU_DEVICES to the original assigned physical card pair}"
-  local prior="$1" benchmark_override="$here/benchmark.py" ubtree_probe_script="$here/ubtree_probe.py"
-  local reference saved_image
-  shift
+  local prior="$1" reference saved_image
   [[ -s "$prior/report.json" && -s "$prior/workload.json" ]] || {
     echo 'The saved K16 directory must contain report.json and workload.json' >&2
     return 2
   }
-  export BASELINE_REPORT="$prior/report.json" EVAL_LOG_TO_CONSOLE=0
-  export RUN_DIR="${RUN_DIR:-$state/results/ubtree-probe-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
-  reference="$(python3 "$here/resolve_ubtree_reference.py" "$BASELINE_REPORT" "$state/heads" "${HEAD_ROOT:-}")" || return
+  reference="$(python3 "$here/resolve_ubtree_reference.py" "$prior/report.json" "$state/heads" "${HEAD_ROOT:-}")" || return
   export HEAD_ROOT="${reference%%$'\n'*}"
   if [[ "$reference" == *$'\n'* ]]; then
     saved_image="${reference#*$'\n'}"
@@ -548,12 +556,67 @@ ubtree_probe() {
     fi
   fi
   printf 'Head: %s\nEvaluation image: %s\n' "$HEAD_ROOT" "$image"
+}
+
+run_saved_k16() {
+  local prior="${1:?Supply the completed nine-dataset 4K K16 directory}"
+  local benchmark_override="$here/benchmark.py" ubtree_probe_script="$here/ubtree_probe.py"
+  shift
+  use_saved_k16_assets "$prior"
+  export BASELINE_REPORT="$prior/report.json" EVAL_LOG_TO_CONSOLE=0
+  export RUN_DIR="${RUN_DIR:-$state/results/ubtree-probe-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
   ensure_cards_idle
   run --stream official --official-limit 64 --context 4096 --max-input-tokens 2048 \
     --prefill-chunk 0 --batch-token-budget 1024 --serving-stream --max-tokens 2048 \
     --deepspec-datasets gsm8k math500 aime25 humaneval mbpp livecodebench mt-bench alpaca arena-hard-v2 \
     --domain dspark --width 16 --candidates 15 --temperature 0 --layers 0 --holdout 0 \
-    --concurrency 1 --repeats 1 --mtp --device-probe --ubtree-probe-count 12 "$@"
+    --concurrency 1 --repeats 1 --mtp --device-probe "$@"
+}
+
+deepspec_online() {
+  local prior="${1:?Supply the completed nine-dataset 4K K16 directory}"
+  shift
+  use_saved_k16_assets "$prior"
+  docker image inspect "$image" >/dev/null
+  local BASELINE_REPORT= EVAL_LOG_TO_CONSOLE=0 benchmark_override="$here/benchmark.py"
+  local base="${RUN_DIR:-$state/results/deepspec-online-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  local learner_checkout domain source
+  learner_checkout="$(git -C "$here" rev-parse --show-toplevel)"
+  local learner_pin=26549946d80fee64b7155e902537d87c2dd48c10
+  local learner_tree=a7615700ce112718d5a02f8ad6f9ab76f184f1c7
+  [[ "$(git -C "$learner_checkout" rev-parse HEAD:online-speculation/src)" == "$learner_tree" ]] || {
+    echo 'This checkout does not contain the pinned learner sources. Update the ubtree branch.' >&2
+    return 2
+  }
+  mkdir -p "$base"
+  local overlay learner_overlay serving_overlay online_context_patch
+  overlay="$(mktemp -d "$base/.online.XXXXXXXX")"
+  learner_overlay="$overlay/learner"
+  serving_overlay="$overlay/qwen"
+  copy_git_tree "$learner_checkout" "$learner_tree" "$learner_overlay/src"
+  for source in serving/distributed.py serving/orthrus/runner.py; do
+    mkdir -p "$serving_overlay/$(dirname "$source")"
+    docker run --rm --pull=never --network=none --entrypoint /bin/cat "$image" \
+      "/opt/orthrus/qwen/$source" > "$serving_overlay/$source"
+  done
+  git -C "$serving_overlay" apply --no-index "$here/online-4k-serving.patch"
+  git -C "$learner_overlay" apply --no-index "$here/online-4k-learner.patch"
+  online_context_patch="$(cat "$here/online-4k-serving.patch" "$here/online-4k-learner.patch" | git hash-object --stdin)"
+  for domain in mt-bench alpaca arena-hard-v2; do
+    ensure_cards_idle
+    RUN_DIR="$base/$domain" run --stream official --official-limit 64 --deepspec-datasets "$domain" \
+      --domain dspark --context 4096 --max-input-tokens 2048 --max-tokens 2048 \
+      --prefill-chunk 0 --batch-token-budget 1024 --serving-stream --width 8 --candidates 7 \
+      --concurrency 1 --repeats 1 --temperature 0 --mtp --holdout 16 --layers 1 \
+      --stride 16 --publish-every 4 --lr 1e-5 --export-head --device-probe --deepspec-online "$@"
+  done
+  python3 "$here/summary.py" "$base" mt-bench alpaca arena-hard-v2 --require-mtp
+}
+
+ubtree_probe() {
+  local prior="${1:?Supply the completed nine-dataset 4K K16 directory}"
+  shift
+  run_saved_k16 "$prior" --ubtree-probe-count 12 "$@"
 }
 
 ubtree_train() {
@@ -768,6 +831,14 @@ PY
 case "${1:-}" in
   dspark|dspark-matrix|dspark-compact|dspark-serving|dspark-k32) mode="$1"; shift; dspark "$mode" "$@";;
   dspark-widths|dspark-4k) shift; dspark_widths "$@";;
+  k16-one-pass)
+    shift
+    reference_dir="${1:?Supply the completed nine-dataset 4K K16 directory}"
+    shift
+    export RUN_DIR="${RUN_DIR:-$state/results/k16-one-pass-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+    run_saved_k16 "$reference_dir" "$@" --one-pass-k16
+    python3 "$here/summary_dspark.py" "$RUN_DIR";;
+  deepspec-online) shift; deepspec_online "$@";;
   ubtree-probe) shift; ubtree_probe "$@";;
   ubtree-replay)
     shift

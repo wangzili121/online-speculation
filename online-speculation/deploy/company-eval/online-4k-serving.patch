@@ -1,0 +1,27 @@
+--- a/serving/distributed.py
++++ b/serving/distributed.py
+@@ -110,8 +110,11 @@
+         if self.orthrus_online_layers:
+             if self.speculative_method != "orthrus":
+                 raise ValueError("Online draft updates require Orthrus")
+-            if self.max_model_len > 1024:
+-                raise ValueError("The Orthrus online learner supports 512/1024-token context")
++            if self.max_model_len > 1024 and (
++                    self.max_model_len != 4096 or self.orthrus_online_layers != 1
++                    or self.max_num_seqs != 1 or self.draft_width != 8
++                    or self.orthrus_verify_rows != 8 or self.orthrus_device_feedback):
++                raise ValueError("4K Orthrus online requires single-request K8 last-1 with rank-local feedback")
+             if type(self.orthrus_update_stride) is not int or self.orthrus_update_stride < self.max_num_seqs:
+                 raise ValueError("The Orthrus update stride must cover at least one full request batch")
+             if not math.isfinite(self.orthrus_learning_rate) or self.orthrus_learning_rate <= 0:
+--- a/serving/orthrus/runner.py
++++ b/serving/orthrus/runner.py
+@@ -143,4 +143,7 @@
+         policy = super()._resource_policy()
+         # The layered draft has its own L3 program and conservative AUTO arenas.
+-        policy["ring_heap_bytes"] = [max(size, 512 << 20) for size in policy["ring_heap_bytes"]]
++        rings = [max(size, 512 << 20) for size in policy["ring_heap_bytes"]]
++        if self.settings.orthrus_online_layers and self.settings.max_model_len == 4096:
++            rings[1] = max(rings[1], 1 << 30)  # The learner scope exceeds 512 MiB.
++        policy["ring_heap_bytes"] = rings
+         return policy

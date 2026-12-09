@@ -24,6 +24,7 @@ class FlatLayout:
             cursor += count
             special += count if floating else 0
         self.elements = (cursor+4095)//4096*4096
+        self.used_elements = cursor
         self.special_elements = max(64,(special+63)//64*64)
         self.shape = (1,self.elements)
         self.special_shape = (1,self.special_elements)

@@ -127,24 +127,40 @@ def master_from_shards(layout, directory):
 
 
 class TP2Online:
+    teacher_verification_rows = 8
+
     def __init__(self, checkpoint, *, device, last_layers=4, learning_rate=1e-5, background=False,
                  replay_blocks=1, publish_every=1, gather_feedback=False, objective="tv", max_updates=None,
                  focus_weight=1, audit_replay=False, teacher_temperature=1.0, warmup_updates=0,
                  lr_schedule="constant", parameter_scope="full", warm_update_stride=None,
                  warm_update_steps=0, publication_backend="auto", inner_steps=1, overlap_sampling=False,
                  position_weighting="uniform", teacher_scaling="host", teacher_targets="distribution",
-                 training_rows=32, context=512, local_publication=False):
+                 training_rows=32, context=512, local_publication=False, peer_publication=False, device_feedback=False):
         if type(context) is not int or context not in (512, 1024):
             raise ValueError("learner context must be 512 or 1024")
         self.context = context
+        if type(device_feedback) is not bool or device_feedback and (
+            not gather_feedback or last_layers != 1 or background
+            or teacher_targets != "distribution" or teacher_temperature != 1
+        ):
+            raise ValueError("device feedback requires synchronous last-1 with unscaled teacher distributions")
+        self.device_feedback = device_feedback
+        self.teacher_transfer = None
         if (type(training_rows) is not int or training_rows not in (16, 32)
                 or training_rows == 16 and checkpoint is not None):
             raise ValueError("16-row training requires fresh Adam")
         self.training_rows = training_rows
         if type(local_publication) is not bool or local_publication and publication_backend != "device":
             raise ValueError("rank-local publication requires the device packing backend")
+        if type(peer_publication) is not bool or peer_publication and (
+            not local_publication or last_layers not in (1, 4) or context != 512 or training_rows != 16
+            or parameter_scope != "full"
+        ):
+            raise ValueError("peer publication requires co-located last-1/last-4, 512 context and M16 training")
         self.local_publication = local_publication
-        self.local_copy, self.local_banks = None, ()
+        self.peer_publication = peer_publication
+        self.peer_transfer = None
+        self.local_copy, self.local_banks, self.local_rows = None, (), ()
         self.gdn_feedback = None
         if type(overlap_sampling) is not bool or overlap_sampling and (background or last_layers not in (1, 4)):
             raise ValueError("sampling overlap requires last-1 or last-4 and no dedicated background learner")
@@ -240,6 +256,8 @@ class TP2Online:
 
     def bind_devices(self, devices):
         self.colocated = self.device in devices
+        if self.device_feedback and (not self.colocated or len(devices) != 2):
+            raise ValueError("device feedback requires a colocated TP2 learner")
         if self.overlap_sampling and not self.colocated:
             raise ValueError("sampling overlap requires a colocated learner")
         if self.colocated and self.device != devices[0]:
@@ -272,17 +290,28 @@ class TP2Online:
         if self.gather_feedback:
             page_size = runner.state_specs[2][0][-2]
             self.history_table = torch.empty((2, self.context // page_size), dtype=torch.int32).share_memory_()
-            self.history_host = [torch.empty((4, self.context, 256), dtype=torch.bfloat16).share_memory_()
-                                 for _ in range(2)]
-            runner._host_slabs.update(orthrus_history_table=self.history_table,
-                                      orthrus_history_key=self.history_host[0], orthrus_history_value=self.history_host[1])
+            runner._host_slabs["orthrus_history_table"] = self.history_table
+            if not self.device_feedback:
+                self.history_host = [torch.empty((4, self.context, 256), dtype=torch.bfloat16).share_memory_()
+                                     for _ in range(2)]
+                runner._host_slabs.update(orthrus_history_key=self.history_host[0],
+                                          orthrus_history_value=self.history_host[1])
 
     def compile_history(self, runner):
         _, _, (shape, dtype), _ = runner.state_specs[:4]
         kv = torch.empty((2, *shape), dtype=dtype, device="meta")
-        out = torch.empty((2, 2, self.context, 256), dtype=dtype, device="meta")
-        layers, _, pages, page_size, _ = shape
-        self.history_program = make_tp2_history(layers, pages, page_size, self.context).compile(
+        layers, heads, pages, page_size, dim = shape
+        if self.device_feedback:
+            from .tp2_device_feedback import make_peer_history
+
+            if heads != 2 or dim != 256 or page_size % 16 or self.context % page_size:
+                raise ValueError("unsupported paged KV layout for TP2 device feedback")
+            out = torch.empty((4 * self.context, dim), dtype=dtype, device="meta")
+            gather = make_peer_history
+        else:
+            out = torch.empty((2, 2, self.context, 256), dtype=dtype, device="meta")
+            gather = make_tp2_history
+        self.history_program = gather(layers, pages, page_size, self.context).compile(
             kv, kv, self.history_table, out, out, 1, config=runner.runconfig)
         return self.history_program
 
@@ -296,20 +325,35 @@ class TP2Online:
                                          chunk_size=None if len(self.layers) == 1 else 24,
                                          external_gradients=True)
         self.optimization = SuffixOptimizerPrograms(self.graph, self.config, clip_norm=1.0,
-                                                  fused_statistics=True)
+                                                  fused_statistics=True, fused_render=len(self.layers) == 4)
         if self.device_publication:
             from .tp2_publication import PublicationPrograms
             from .tp2_suffix_publication import SuffixPublicationPrograms
             publication = PublicationPrograms if len(self.layers) == 1 else SuffixPublicationPrograms
-            self.publication = publication(self.publication_layout(), self.publish_banks, self.config)
+            layout = self.publication_layout()
+            self.publication = publication(layout, self.publish_banks, self.config)
         self.local_banks = tuple(bank for bank in (0, 2, 9, 10, 11, 14) if bank in self.publish_banks)
         self.local_copy = None
         if self.local_publication:
             if not self.colocated:
                 raise ValueError("rank-local publication requires a co-located learner")
-            if self.local_banks:
+            if len(self.layers) == 4:
+                self.local_rows = self.publication.local_row_copies(layout)
+            local_shapes = [SHAPES[bank][0] for bank in self.local_banks]
+            local_shapes.extend(shape for _, shape, _, _ in self.local_rows)
+            if local_shapes:
                 from .local_publication import compile_copy
-                self.local_copy = compile_copy([SHAPES[bank][0] for bank in self.local_banks], self.config)
+                self.local_copy = compile_copy(local_shapes, self.config)
+            if self.peer_publication:
+                from .tp2_grouped_publication import (
+                    ATTENTION_BANKS, BANKS, compile_attention_publication, compile_grouped_publication,
+                )
+
+                required = ATTENTION_BANKS if len(self.layers) == 1 else BANKS
+                if not set(required) <= set(self.local_publication_banks):
+                    raise ValueError("both rank-local and peer publication must write the large banks")
+                compile_transfer = compile_attention_publication if len(self.layers) == 1 else compile_grouped_publication
+                self.peer_transfer = compile_transfer(self.config)
         partial = torch.empty((self.training_rows, 8), dtype=torch.float32, device="meta")
         total = torch.empty((1, 8), dtype=torch.float32, device="meta")
         self.loss_program = make_loss_sum(self.training_rows).compile(partial, total, config=self.config)
@@ -324,7 +368,8 @@ class TP2Online:
                 *self.compile_training_views(),
                 *self.teacher_scale_programs.values(),
                 *([self.publication.program] if self.publication is not None else []),
-                *([self.local_copy] if self.local_copy is not None else [])]
+                *([self.local_copy] if self.local_copy is not None else []),
+                *([self.peer_transfer] if self.peer_transfer is not None else [])]
 
     def build_training_graph(self):
         from .training_gdn_reference import GDNShape
@@ -378,6 +423,21 @@ class TP2Online:
         programs = self.compile(runner.runconfig)
         self.ordinary, self.special = self.allocate_execution_host()
         runner._host_slabs.update(orthrus_render_bf16=self.ordinary, orthrus_render_fp32=self.special)
+        if self.device_feedback:
+            from .tp2_device_feedback import TARGET_ROWS, transfer
+
+            source = torch.empty((TARGET_ROWS, TP_VOCAB), dtype=torch.bfloat16, device="meta")
+            destination = torch.empty((self.training_rows, 2 * TP_VOCAB), dtype=torch.bfloat16, device="meta")
+            self.teacher_transfer = transfer.compile(source, source, destination, 0, 0, VERIFY_ROWS,
+                                                     config=self.config)
+            programs.append(self.teacher_transfer)
+        if self.peer_publication and len(self.layers) == 4:
+            from .tp2_grouped_publication import HISTORY_LAYERS, RECORD_SHAPE
+
+            shape, dtype = runner.state_specs[1]
+            layers = tuple(layer - layer // 4 for layer in self.layers[:-1])
+            if layers != HISTORY_LAYERS or shape != RECORD_SHAPE[1:] or dtype != torch.float32:
+                raise ValueError("the learner's GDN bank is incompatible with resident feedback")
         return programs
 
     def start(self, runner):
@@ -385,7 +445,7 @@ class TP2Online:
         from serving.weight import TextWeights
 
         self.runner = runner
-        if self.gather_feedback:
+        if self.gather_feedback and not self.device_feedback:
             self.history_output = [runner._allocate((2, self.context, 256), torch.bfloat16) for _ in range(2)]
         if self.checkpoint is not None:
             manifest = json.loads((self.checkpoint / "manifest.json").read_text())
@@ -410,6 +470,13 @@ class TP2Online:
         mirror_bytes = sum(prod(shape) * dtype.itemsize for index, (shape, dtype) in enumerate(SHAPES)
                            if index in self.publish_banks) if self.colocated else 0
         native_future = runner.resource_policy["future_bytes_after_prepare"] if self.colocated else 0
+        if self.peer_transfer is not None:
+            from .tp2_gdn_feedback import HISTORY_LAYERS, STATE_ROWS, STATE_WIDTH
+            from .tp2_grouped_publication import WINDOW_BYTES
+
+            native_future += WINDOW_BYTES + (2 << 20)
+            if len(self.layers) == 4:
+                native_future += len(HISTORY_LAYERS) * STATE_ROWS * STATE_WIDTH * torch.float32.itemsize
         free = self.worker.device_memory_info()[0]
         view_bytes = self.training_view_bytes()
         required = require_suffix_memory(
@@ -590,7 +657,17 @@ class TP2Online:
         return None
 
     def capture_gdn_history(self, conv, recurrent, slot):
-        for layer in self.layers[:-1]:
+        layers = self.layers[:-1]
+        if not layers:
+            return
+        shared = self.peer_transfer is not None
+        if shared:
+            from .tp2_grouped_publication import gather_grouped_history
+
+            destinations = tuple(self.inputs[f"l{layer}_recurrent_history"] for layer in layers)
+            gather_grouped_history(self.worker, self.peer_transfer, self.updated,
+                                   (recurrent, *destinations), slot, self.config)
+        for layer in layers:
             item = slot * 48 + layer - layer // 4
             if self.gdn_feedback is None:
                 conv_parts = torch.empty((2, 4, 5120), dtype=torch.bfloat16)
@@ -603,6 +680,8 @@ class TP2Online:
             groups = [part.split((1024, 1024, 3072), dim=1) for part in conv_parts]
             joined = torch.cat([groups[rank][group] for group in range(3) for rank in range(2)], dim=1, out=joined)
             self.upload(f"l{layer}_conv_history", joined)
+            if shared:
+                continue
             recurrent_name = f"l{layer}_recurrent_history"
             if recurrent_parts is None:
                 for rank in range(2):
@@ -631,7 +710,12 @@ class TP2Online:
         used_pages = table[:(position + page_size - 1) // page_size].tolist()
         if any(not 0 <= page < pages for page in used_pages):
             raise RuntimeError("the feedback history contains an invalid target page")
-        if self.gather_feedback:
+        if self.device_feedback:
+            self.history_table.copy_(table)
+            self.runner._worker_call("run", self.history_program, key, value, self.history_table,
+                                     self.inputs["l63_history_key"], self.inputs["l63_history_value"],
+                                     position, config=self.runner.runconfig)
+        elif self.gather_feedback:
             self.history_table.copy_(table)
             self.runner._worker_call("run", self.history_program, key, value, self.history_table,
                                      *self.history_output, position, config=self.runner.runconfig)
@@ -702,35 +786,53 @@ class TP2Online:
             if offset != state["valid"] or state["complete"]:
                 raise RuntimeError("feedback teacher rows must be a fresh contiguous verified prefix")
             count = min(count, state["candidates"] - offset)
-            teacher = self.feedback_teacher[:count]
-            if self.teacher_targets == "greedy":
-                if (target_ids is None or len(target_ids) < count or not 1 <= count <= VERIFY_ROWS
-                        or any(type(t) is not int or not 0 <= t < 2 * TP_VOCAB for t in target_ids[:count])):
-                    raise ValueError("greedy feedback requires one verified vocabulary ID per fresh row")
-                # 用已提交的 AR greedy token 做硬监督；有限负值使现有 KL 核等价于交叉熵。
-                # 不读取全词表教师分片，也不修改验证 logits 或持久 cache。
-                teacher.fill_(-10000.)
-                teacher[torch.arange(count), list(target_ids[:count])] = 0.
-            else:
-                source = self.runner.outputs[self.runner._last_layout["output_key"]][1]
-                parts = [self.feedback_teacher_parts[rank, :count] for rank in range(2)]
-                for rank in range(2):
-                    self.read(rank, source, parts[rank], (4 * batch_slot + source_row) * TP_VOCAB * 2)
-                torch.cat(parts, dim=-1, out=teacher)
-                if self.teacher_temperature != 1 and not self.device_teacher_scaling:
-                    # 保留原 FP32 缩放/BF16 舍入，并放回已登记的上传缓冲。
-                    teacher.copy_(self.training_teacher(teacher))
-            self.upload("teacher", teacher, offset * 2 * TP_VOCAB * teacher.element_size())
-            if self.device_teacher_scaling:
-                from pypto.runtime.task_interface import DataType
-                # 只缩放刚上传的私有行，旧反馈和 target logits 不变。
-                # 非有限值仍由训练 loss/梯度检查在 Adam 和发布前拒绝。
-                view = self.inputs["teacher"].buffer.tensor((count, 2 * TP_VOCAB), DataType.BFLOAT16,
-                    byte_offset=offset * 2 * TP_VOCAB * teacher.element_size())
-                self.worker.run(self.teacher_scale_programs[count], view, view, view, config=self.config)
+            # Keep the registered teacher buffers at four rows, even when the
+            # verifier retained an eight-row prefix for the selected request.
+            for start in range(0, count, VERIFY_ROWS):
+                size = min(count - start, VERIFY_ROWS)
+                ids = None if target_ids is None else target_ids[start:start + size]
+                self.store_teacher_rows(batch_slot, offset + start, size, source_row + start, ids)
             state["valid"] += count
         state["complete"] = final
         self.runner.spec_stats["feedback_ns"] += time.monotonic_ns() - started
+
+    def store_teacher_rows(self, batch_slot, offset, count, source_row, target_ids):
+        teacher = self.feedback_teacher[:count]
+        if self.teacher_targets == "greedy":
+            if (target_ids is None or len(target_ids) < count or not 1 <= count <= VERIFY_ROWS
+                    or any(type(t) is not int or not 0 <= t < 2 * TP_VOCAB for t in target_ids[:count])):
+                raise ValueError("greedy feedback requires one verified vocabulary ID per fresh row")
+            # 用已提交的 AR greedy token 做硬监督；有限负值使现有 KL 核等价于交叉熵。
+            # 不读取全词表教师分片，也不修改验证 logits 或持久 cache。
+            teacher.fill_(-10000.)
+            teacher[torch.arange(count), list(target_ids[:count])] = 0.
+        else:
+            layout = self.runner._last_layout
+            source = self.runner.outputs[layout["output_key"]][1]
+            stride = layout.get("logit_stride", VERIFY_ROWS)
+            first = stride * batch_slot + source_row
+            if self.teacher_transfer is not None and count >= 2:
+                if (count > VERIFY_ROWS or not 0 <= first <= source.shape[-2] - count
+                        or not 0 <= offset <= self.training_rows - count):
+                    raise ValueError("teacher rows exceed the verifier or learner buffer")
+                self.runner._worker_call("run", self.teacher_transfer, *source.shards, self.inputs["teacher"],
+                                         first, offset, count, config=self.config)
+                return
+            parts = [self.feedback_teacher_parts[rank, :count] for rank in range(2)]
+            for rank in range(2):
+                self.read(rank, source, parts[rank], first * TP_VOCAB * 2)
+            torch.cat(parts, dim=-1, out=teacher)
+            if self.teacher_temperature != 1 and not self.device_teacher_scaling:
+                # 保留原 FP32 缩放/BF16 舍入，并放回已登记的上传缓冲。
+                teacher.copy_(self.training_teacher(teacher))
+        self.upload("teacher", teacher, offset * 2 * TP_VOCAB * teacher.element_size())
+        if self.device_teacher_scaling:
+            from pypto.runtime.task_interface import DataType
+            # 只缩放刚上传的私有行，旧反馈和 target logits 不变。
+            # 非有限值仍由训练 loss/梯度检查在 Adam 和发布前拒绝。
+            view = self.inputs["teacher"].buffer.tensor((count, 2 * TP_VOCAB), DataType.BFLOAT16,
+                byte_offset=offset * 2 * TP_VOCAB * teacher.element_size())
+            self.worker.run(self.teacher_scale_programs[count], view, view, view, config=self.config)
 
     def training_teacher(self, logits):
         # Only the learner's targets change. Verification continues to use the
@@ -832,7 +934,12 @@ class TP2Online:
 
     def train(self, replay, round_number):
         started = time.monotonic_ns()
-        self.optimizer.zero_grad()
+        single_block = len(replay) == 1
+        if single_block:
+            gradients = self.optimizer.single_block_gradients()
+        else:
+            self.optimizer.zero_grad()
+            gradients = self.optimizer.gradients
         supervised = sum(item["valid"] for item in replay)
         normalizer = sum(item.get("supervision_weight", tv_supervision_weight(item["valid"], self.focus_weight))
                          for item in replay)
@@ -841,7 +948,7 @@ class TP2Online:
         common = self.shared | self.training_tensors()
         for item in replay:
             self.workspace.run(common | item["inputs"], past=item["position"], width=item["width"],
-                               valid=item["valid"], normalizer=normalizer, gradients=self.optimizer.gradients)
+                               valid=item["valid"], normalizer=normalizer, gradients=gradients)
             if "served_logits" in item:
                 valid = item["valid"]
                 served = item["served_logits"][:valid].float()
@@ -855,7 +962,8 @@ class TP2Online:
                     served_replay_tv=(served.softmax(-1) - q).abs().sum(-1).mul(.5).mean().item(),
                     top1_agreement=(served.argmax(-1) == replayed.argmax(-1)).float().mean().item(),
                     teacher_tv_before=(p - q).abs().sum(-1).mul(.5).mean().item()))
-            self.optimizer.accumulate()
+            if not single_block:
+                self.optimizer.accumulate()
             self.worker.run(self.loss_program, self.workspace.values[self.graph.losses.name],
                             self.loss, config=self.config)
             self.worker.copy_from(self.loss_host.data_ptr(), self.loss.data_ptr, self.loss_host.nbytes)
@@ -930,11 +1038,15 @@ class TP2Online:
             self.publication.run(self.worker, layout, *buffers, destinations)
             local_banks = ()
             if self.local_copy is not None:
-                local_banks = self.local_banks
+                local_banks = self.local_publication_banks
                 self.stage_local_publication(layout, buffers[0], destinations)
+            readback = dict(local_banks=local_banks)
+            if self.peer_transfer is not None:
+                self.stage_peer_publication(layout, buffers[0], destinations)
+                readback["peer_banks"] = self.peer_banks
             packed_done = time.monotonic_ns()
             self.publication.readback(self.worker, layout, buffers, destinations,
-                                      self.packed, (self.ordinary, self.special), local_banks=local_banks)
+                                      self.packed, (self.ordinary, self.special), **readback)
             self.pack_stats = dict(publish_read_ns=time.monotonic_ns() - packed_done,
                                    publish_pack_ns=packed_done - started)
         else:
@@ -945,6 +1057,10 @@ class TP2Online:
             self.pack_stats = dict(publish_read_ns=read_done - started,
                                    publish_pack_ns=time.monotonic_ns() - read_done)
         self.version = next_version
+
+    @property
+    def local_publication_banks(self):
+        return self.local_banks + tuple(dict.fromkeys(bank for bank, *_ in self.local_rows))
 
     def stage_local_publication(self, layout, ordinary, destinations):
         from pypto.runtime.task_interface import DataType
@@ -968,7 +1084,67 @@ class TP2Online:
             shape = SHAPES[bank][0]
             source = storage.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=offset)
             arguments.extend((source, self.updated[bank].shards[0]))
+        for bank, shape, source_offset, target_offset in self.local_rows:
+            dest = self.updated[bank].shards[0]
+            source = ordinary.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=source_offset)
+            target = dest.buffer.tensor(shape, DataType.BFLOAT16, byte_offset=target_offset)
+            arguments.extend((source, target))
         self.worker.run(self.local_copy, *arguments, config=self.config)
+
+    @property
+    def peer_banks(self):
+        if self.peer_transfer is None:
+            return ()
+        from .tp2_grouped_publication import ATTENTION_BANKS, BANKS
+
+        return ATTENTION_BANKS if len(self.layers) == 1 else BANKS
+
+    def stage_peer_publication(self, layout, ordinary, destinations):
+        from .tp2_grouped_publication import (
+            ATTENTION_BANKS, stage_attention_publication, stage_grouped_publication,
+        )
+
+        if self.runner.suffix is self.updated:
+            raise RuntimeError("peer publication requires an inactive serving bank")
+        sources = self.publication.sources(layout, ordinary, destinations)
+        attention = []
+        for bank in ATTENTION_BANKS:
+            base, offset = sources[bank]
+            if base == ordinary.data_ptr:
+                source = ordinary
+            elif len(self.layers) == 1:
+                source = destinations[bank]
+            elif self.publication_reuses_execution:
+                source = self.optimizer.execution[self.optimizer.index][0]
+            else:
+                source = destinations[bank].tensor
+            if source.data_ptr != base:
+                raise RuntimeError("publication allocation changed")
+            elements = prod(SHAPES[bank][0])
+            attention.append((source, self.updated[bank].shards[1], offset + elements * 2))
+        if len(self.layers) == 1:
+            stage_attention_publication(self.worker, self.peer_transfer, attention, self.config)
+            return
+        z_target = self.updated[1].shards[1]
+        regions = [(prod(shape), ordinary, z_target, offset + prod(shape) * 2, target_offset)
+                   for _, shape, offset, target_offset in self.local_rows]
+        for bank in (0, 2):
+            (rows, columns), dtype = SHAPES[bank]
+            if rows % 3 or dtype != torch.bfloat16:
+                raise RuntimeError("peer publication expects three BF16 matrix slices")
+            elements = rows // 3 * columns
+            part_bytes = elements * dtype.itemsize
+            base, offset = sources[bank]
+            source = (self.optimizer.execution[self.optimizer.index][0] if self.publication_reuses_execution
+                      else destinations[bank].tensor)
+            if source.data_ptr != base:
+                raise RuntimeError("publication allocation changed")
+            target = self.updated[bank].shards[1]
+            regions.extend((elements, source, target, offset + (3 + layer) * part_bytes, layer * part_bytes)
+                           for layer in range(3))
+        history = (self.runner.resident[1], *(self.inputs[f"l{layer}_recurrent_history"]
+                                              for layer in self.layers[:-1]))
+        stage_grouped_publication(self.worker, self.peer_transfer, regions, attention, history, self.config)
 
     def collect_update(self, *, wait=False):
         future = self.pending_update
@@ -999,10 +1175,12 @@ class TP2Online:
         if (self.completed_version - self.initial_step) % self.publish_every == 0:
             # Both ranks are idle at this boundary and see the new version together.
             started = time.monotonic_ns()
+            local_banks = self.local_publication_banks if self.local_copy is not None else ()
+            peer_banks = self.peer_banks
             for bank, (target, host) in enumerate(zip(self.updated, self.packed, strict=True)):
-                if host is None:
+                if host is None or bank in peer_banks:
                     continue
-                first_rank = int(self.local_copy is not None and bank in self.local_banks)
+                first_rank = int(bank in local_banks)
                 for rank in range(first_rank, 2):
                     value = host[rank]
                     self.runner._worker_call("copy_to", target.shards[rank].data_ptr, value.data_ptr(),

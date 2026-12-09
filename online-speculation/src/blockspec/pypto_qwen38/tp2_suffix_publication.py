@@ -199,8 +199,17 @@ class SuffixPublicationPrograms:
                          else (destinations[r.bank].base, destinations[r.bank].offset))
                 for r in self.plan if r.mode not in {"scalar", "rows"}}
 
-    def readback(self, worker, layout, buffers, destinations, packed, host_buffers, *, local_banks=()):
+    def local_row_copies(self, layout):
+        """Rank zero's contiguous slices of banks layered in the serving layout."""
+        entries = {entry.parameter.name: entry for entry in layout.entries}
+        return tuple((spec.bank, (spec.local_rows, spec.source[1]), entries[spec.name].offset * 2,
+                      spec.slot * spec.local_rows * spec.source[1] * 2)
+                     for spec in self.plan if spec.mode == "rows")
+
+    def readback(self, worker, layout, buffers, destinations, packed, host_buffers, *, local_banks=(), peer_banks=()):
         for bank, (base, offset) in self.sources(layout, buffers[0], destinations).items():
+            if bank in peer_banks:
+                continue
             host = packed[bank]
             if bank in local_banks:
                 host = host[1]
@@ -209,11 +218,14 @@ class SuffixPublicationPrograms:
         # 只搬运每层 64 个 decay/bias 值；不再把整块大矩阵交给 CPU 排布。
         entries = {r.parameter.name: r for r in layout.entries}
         for spec in self.plan:
+            if spec.bank in peer_banks:
+                continue
             if spec.mode == "rows":
-                # Z 的每个 rank 切片已连续，直接按层 DMA 到最终主机 bank，免去 180 MiB 设备副本。
+                # Z 每个 rank 的切片已连续。只读回仍需经主机传输的 rank。
                 entry = entries[spec.name]
                 columns = spec.source[1]
-                for rank in range(2):
+                first_rank = int(spec.bank in local_banks)
+                for rank in range(first_rank, 2):
                     host = packed[spec.bank][rank, spec.slot * spec.local_rows:(spec.slot + 1) * spec.local_rows]
                     offset = (entry.offset + rank * spec.local_rows * columns) * 2
                     worker.copy_from(host.data_ptr(), buffers[0].data_ptr, host.nbytes, src_offset=offset)

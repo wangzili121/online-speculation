@@ -271,8 +271,19 @@ def tokenize_workload(args, tokenizer):
     sources = public_sources(args.data, args.domain)
     max_input = args.max_input_tokens or args.context - args.max_tokens
     if args.domain == "dspark" and args.stream == "official":
-        return official_deepspec_workload(sources, tokenizer, args.concurrency, max_input,
-                                          args.official_limit, args.deepspec_datasets)
+        workload = official_deepspec_workload(sources, tokenizer, args.concurrency, max_input,
+                                               args.official_limit, args.deepspec_datasets)
+        if getattr(args, "deepspec_online", False):
+            # With a single request per wave, split the sampled order after
+            # de-duplicating exact tokenized prompts across the two partitions.
+            unique = {}
+            for wave in workload["stream"]:
+                unique.setdefault(tuple(wave[0]["tokens"]), wave)
+            waves = list(unique.values())
+            if len(waves) <= args.holdout:
+                raise ValueError("Too few distinct prompts fit the online context and holdout")
+            workload["stream"], workload["holdout"] = waves[:-args.holdout], waves[-args.holdout:]
+        return workload
     if args.business:
         business = [{**row, "id": f"business:{row.get('id', index)}", "prompt": prompt_text(row)}
                     for index, row in enumerate(json_rows(args.business))]

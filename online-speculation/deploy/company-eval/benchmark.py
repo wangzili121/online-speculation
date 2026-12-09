@@ -3,6 +3,8 @@ import argparse
 import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from dataclasses import replace
+from functools import wraps
 import hashlib
 import importlib.metadata
 import json
@@ -53,6 +55,10 @@ def arguments():
     ubtree_inputs.add_argument("--ddtree32", action="store_true", help="Benchmark shared-prefix DDTree32 against one-pass K16")
     parser.add_argument("--ddtree-compare-16", action="store_true",
                         help="Include a 16-node tree using a physical 16-row verifier")
+    parser.add_argument("--one-pass-k16", action="store_true",
+                        help="Use sixteen-row linear verification from the first chunk of each K16 round")
+    parser.add_argument("--deepspec-online", action="store_true",
+                        help="Measure synchronous last-1 and an independently loaded frozen head")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
     parser.add_argument("--business", type=Path)
@@ -112,7 +118,8 @@ def arguments():
         k16 = (args.width, args.candidates, args.concurrency) == (16, 15, 1)
         k32 = args.width == 32 and args.candidates in (7, 15, 31) and args.concurrency == 1
         reusable = args.serving_stream and args.repeats == 1 and args.concurrency == 1
-        if (args.holdout or args.layers or args.temperature or (not official and args.stream % args.concurrency)
+        if ((not args.deepspec_online and (args.holdout or args.layers))
+                or args.temperature or (not official and args.stream % args.concurrency)
                 or not args.mtp or not (k8 or k16 or k32) or (args.baseline_report and not reusable)):
             parser.error("DeepSpec requires paired greedy AR, MTP3 and fixed Orthrus (K8/7 or single-request K16/K32)")
     if args.serving_stream and (
@@ -142,6 +149,19 @@ def arguments():
         parser.error("UBTree selector, teacher tracing, linear sweep, suite and DDTree32 require --ubtree-parallel")
     if args.ddtree_compare_16 and not args.ddtree32:
         parser.error("--ddtree-compare-16 requires --ddtree32")
+    if args.one_pass_k16 and (
+        not args.baseline_report or args.domain != "dspark" or not official
+        or args.ubtree_probe_count is not None or (args.context, args.width, args.candidates) != (4096, 16, 15)
+    ):
+        parser.error("--one-pass-k16 requires the saved official 4K K16 reference")
+    if args.deepspec_online and (
+        args.domain != "dspark" or not official or not args.serving_stream
+        or len(args.deepspec_datasets or ()) != 1 or not args.holdout or not args.export_head
+        or args.context not in (1024, 4096)
+        or (args.width, args.candidates, args.layers, args.concurrency, args.repeats) != (8, 7, 1, 1, 1)
+        or args.baseline_report or args.ubtree_probe_count is not None
+    ):
+        parser.error("--deepspec-online requires one official dataset, a holdout, last-1, K8, 1K/4K context and head export")
     return args
 
 
@@ -170,6 +190,8 @@ def init_report(args, tokenizer, head_mode, mask):
         report["source_pins"]["native"] = native_pin
     if gdn_prefill_patch := os.environ.get("ORTHRUS_EVAL_GDN_PREFILL_PATCH"):
         report["gdn_prefill_patch"] = gdn_prefill_patch
+    if online_context_patch := os.environ.get("ORTHRUS_EVAL_ONLINE_CONTEXT_PATCH"):
+        report["online_context_patch"] = online_context_patch
     for name in ("business", "exclude"):
         path = getattr(args, name)
         if path is not None:
@@ -243,12 +265,12 @@ def reuse_baselines(path, report, workload, names):
                                      image_id=source.get("image_id"), host=source.get("host"))
 
 
-def check_ubtree_reference(path, report, full_head):
+def check_saved_k16_reference(path, report, full_head):
     if not full_head:
-        raise ValueError("UBTree probing requires the complete offline head")
+        raise ValueError("The saved K16 comparison requires the complete offline head")
     reference = json.loads(path.read_text())
     if not reference["complete"] or reference["config"]["width"] != 16:
-        raise ValueError("UBTree probing requires a completed K16 report")
+        raise ValueError("The saved K16 comparison requires a completed K16 report")
     differences = []
     for field in ("head_hashes", "source_pins"):
         saved, current = reference[field], report[field]
@@ -256,7 +278,7 @@ def check_ubtree_reference(path, report, full_head):
             if saved.get(key) != current.get(key):
                 differences.append(f"{field}.{key} saved={saved.get(key)!r}, current={current.get(key)!r}")
     if differences:
-        raise ValueError("UBTree reference differs\n" + "\n".join(differences))
+        raise ValueError("Saved K16 reference differs\n" + "\n".join(differences))
 
 
 def install_decode_timers(runner):
@@ -300,6 +322,26 @@ def install_decode_timers(runner):
     runner._execute_model = timed_target
     if proposal is not None:
         runner._propose = timed_proposal
+
+
+def install_online_timer(runner):
+    """Time the synchronous learner callbacks separately from the decode loop."""
+    learner = runner.learner
+    if learner.executor is not None or learner.overlap_sampling:
+        raise ValueError("The online overhead diagnostic requires synchronous learner callbacks")
+
+    def timed(callback):
+        @wraps(callback)
+        def call(*args, **kwargs):
+            started = time.monotonic_ns()
+            result = callback(*args, **kwargs)
+            runner.spec_stats["online_callback_ns"] += time.monotonic_ns() - started
+            return result
+        return call
+
+    runner.spec_stats["online_callback_ns"] = 0
+    for name in ("capture_history", "capture_hidden", "capture_logits", "capture_teacher", "finish_batch"):
+        setattr(learner, name, timed(getattr(learner, name)))
 
 
 def p95(values):
@@ -429,6 +471,8 @@ async def run(engine, arm, args, report, workload, save):
     if learner:
         learner.stride = None
         learner.records = deque()
+        if args.deepspec_online:
+            install_online_timer(runner)
     app.state.engine = engine
 
     async def idle():
@@ -458,6 +502,8 @@ async def run(engine, arm, args, report, workload, save):
                 results = await refill(items, args.concurrency, request)
                 elapsed = time.monotonic() - started
                 await idle()
+                if args.deepspec_online:
+                    elapsed = time.monotonic() - started
             else:
                 responses = await asyncio.gather(*(client.post("/v1/completions", json=request_body(row, token_limit))
                                                    for row in items))
@@ -481,7 +527,8 @@ async def run(engine, arm, args, report, workload, save):
                 learner.stride = active_stride if arm == "online" else None
             batches = []
             groups = defaultdict(list)
-            start_version = learner.published_version if learner else 0
+            start_version = (learner.published_version if learner else
+                             report["phases"]["online_stream"]["end_version"] if arm == "frozen" else 0)
             waves = request_batches(workload[split], args.serving_stream)
             unit = "datasets" if args.serving_stream else "batches"
             print(f"{name} round {repeat} starting ({len(waves)} {unit})", flush=True)
@@ -494,7 +541,7 @@ async def run(engine, arm, args, report, workload, save):
                 if index % 16 == 0:
                     print(f"{name} {index}/{len(workload[split])} batches", flush=True)
             result = dict(total=metrics(batches), by_domain={k: metrics(v) for k, v in groups.items()},
-                          start_version=start_version, end_version=learner.published_version if learner else 0,
+                          start_version=start_version, end_version=learner.published_version if learner else start_version,
                           batches=batches)
             if arm != "ar" and not args.temperature:
                 reference = observation["phases"]["ar_" + split]["batches"]
@@ -512,14 +559,36 @@ async def run(engine, arm, args, report, workload, save):
                 print(message, flush=True)
             return result
 
-        first = workload["stream"][0]
+        async def train_stream():
+            online = await phase("online_stream", "stream", "online")
+            report["updates"] = list(learner.records)
+            save()
+            if online["end_version"] <= online["start_version"]:
+                raise RuntimeError("The online stream did not publish a head. Use a longer stream or lower --publish-every.")
+            learner.stride = None
+            if learner.pending_update is not None or learner.queued_update is not None:
+                raise RuntimeError("Final published head was not settled")
+
+        warmup_split = "holdout" if arm == "frozen" else "stream"
+        first = workload[warmup_split][0]
         if args.domain == "dspark":
-            longest = max(workload["stream"], key=lambda items: sum(len(row["tokens"]) for row in items))
+            longest = max(workload[warmup_split], key=lambda items: sum(len(row["tokens"]) for row in items))
             await batch(first, min(32, args.max_tokens))
             if longest != first:
                 await batch(longest, min(32, args.max_tokens))
         else:
             await batch(first, 8)
+        if args.deepspec_online and arm == "online":
+            if learner is None:
+                raise RuntimeError("Online comparison requires an enabled learner")
+            await train_stream()
+            export_head(args.head, args.output / "published-head", args.model, runner, learner)
+            return
+        if arm == "frozen":
+            await phase("frozen_holdout", "holdout", "frozen")
+            if args.replay_seen:
+                await phase("frozen_seen_stream", "stream", "frozen")
+            return
         for repeat, observation in enumerate([report, *report.get("repeats", [])], 1):
             result = await phase(f"{arm}_stream", "stream", arm, observation, repeat)
             if arm == "mtp" and not result["total"]["counters"]["proposed"]:
@@ -532,14 +601,7 @@ async def run(engine, arm, args, report, workload, save):
         if workload["holdout"]:
             await phase(f"{arm}_holdout", "holdout", arm)
         if learner:
-            online = await phase("online_stream", "stream", "online")
-            report["updates"] = list(learner.records)
-            save()
-            if online["end_version"] <= online["start_version"]:
-                raise RuntimeError("The online stream did not publish a head. Use a longer stream or lower --publish-every.")
-            learner.stride = None
-            if learner.pending_update is not None or learner.queued_update is not None:
-                raise RuntimeError("Final published head was not settled")
+            await train_stream()
             await phase("frozen_holdout", "holdout", "fixed")
             if args.replay_seen:
                 await phase("frozen_seen_stream", "stream", "fixed")
@@ -605,6 +667,8 @@ def add_comparisons(report):
         for name in ("fixed_stream", "online_stream", "frozen_seen_stream"):
             if name in phases:
                 comparisons[f"{name}_vs_mtp_stream"] = (name, "mtp_stream")
+    if "frozen_holdout" in phases and "mtp_holdout" in phases:
+        comparisons["frozen_holdout_vs_mtp_holdout"] = ("frozen_holdout", "mtp_holdout")
     if "frozen_seen_stream" in phases:
         comparisons["frozen_seen_vs_ar_stream"] = ("frozen_seen_stream", "ar_stream")
     report["comparisons_pct"] = {}
@@ -630,6 +694,8 @@ def run_arm(name, config, args, report, workload, save):
 
     engine = InferenceEngine(config)
     try:
+        if name == "fixed" and args.one_pass_k16:
+            engine.runner._use_sixteen_rows = lambda previous_accepted, offset: True
         print(f"Starting {name} on TP2 (model load and PyPTO compilation)", flush=True)
         engine.start()
         asyncio.run(run(engine, name, args, report, workload, save))
@@ -726,8 +792,8 @@ def main():
 
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True, trust_remote_code=False)
     report, workload = init_report(args, tokenizer, mode, mask)
-    if args.ubtree_probe_count is not None:
-        check_ubtree_reference(args.baseline_report, report, mode)
+    if args.ubtree_probe_count is not None or args.one_pass_k16:
+        check_saved_k16_reference(args.baseline_report, report, mode)
     if args.device_probe:
         subprocess.run([sys.executable, str(Path(__file__).with_name("device_probe.py")), "0", "1"],
                        check=True, timeout=180)
@@ -745,15 +811,23 @@ def main():
             "long_prefill_token_threshold", "async_scheduling")}
     verify_rows = 16 if args.domain == "dspark" and args.width == 16 else 8 if wide else 4
     verifier = {"orthrus_verify_rows": verify_rows} if wide else {}
-    arms.append(("fixed", ServingConfig(
+    orth = ServingConfig(
         **common, **verifier, speculative_method="orthrus", speculative_tokens=args.candidates,
         orthrus_head=args.head, orthrus_block_size=args.width, orthrus_online_layers=args.layers,
         orthrus_update_stride=args.stride, orthrus_learning_rate=args.lr,
-        orthrus_publish_every=args.publish_every)))
+        orthrus_publish_every=args.publish_every)
+    fixed_config = replace(orth, orthrus_online_layers=0) if args.deepspec_online else orth
+    arms.append(("fixed", fixed_config))
     report["arm_settings"] = {name: dict(method=config.speculative_method,
                                         candidates=config.speculative_tokens)
                               for name, config in arms}
     report["arm_settings"]["fixed"]["verify_rows"] = verify_rows
+    if args.one_pass_k16:
+        report["arm_settings"]["fixed"]["verifier_policy"] = "one_pass_k16"
+    if args.deepspec_online:
+        report["arm_settings"]["online"] = {**report["arm_settings"]["fixed"], "last_layers": args.layers,
+                                             "feedback_transport": "rank_local_gather_host_staging"}
+        report["arm_settings"]["frozen"] = {**report["arm_settings"]["fixed"], "last_layers": 0}
     if args.serving_stream:
         report["scheduler"].pop("async_scheduling")
         for name, settings in report["arm_settings"].items():
@@ -790,6 +864,10 @@ def main():
         arms = [(name, config) for name, config in arms if name == "fixed"]
     for name, config in arms:
         run_arm(name, config, args, report, workload, save)
+    if args.deepspec_online:
+        run_arm("online", orth, args, report, workload, save)
+        run_arm("frozen", replace(fixed_config, orthrus_head=args.output / "published-head"),
+                args, report, workload, save)
     add_comparisons(report)
     report["complete"] = True
     save()
