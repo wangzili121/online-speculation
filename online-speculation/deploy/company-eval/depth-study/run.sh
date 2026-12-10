@@ -73,7 +73,7 @@ check_head() {
         -e HOME=/tmp -e OMP_NUM_THREADS=4 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
         -v "$out/source/orth64:/weights-code:ro" -v "$company:/company:ro" \
         -v "$checkpoint:/checkpoint:ro" "${model_mount[@]}" -v "$(dirname "$HEAD_ROOT"):/converted" \
-        --entrypoint /bin/bash "$runtime" -c '
+        --entrypoint /bin/bash "$runtime_id" -c '
           set -e
           source /opt/runtime-env.sh
           export PYTHONPATH="/weights-code:$PYTHONPATH"
@@ -117,7 +117,7 @@ esac
 run() {
   local label="$1" folder="$2" revision="$3" method="$4" candidates="$5"
   shift 5
-  ensure_cards_idle
+  ensure_cards_idle || return
   printf 'Starting %s\n' "$label"
   if ! docker run --rm --pull=never --network=host --shm-size=32g "${devices[@]}" \
     -e "BENCH_PHYSICAL_DEVICES=$NPU_DEVICES" -e "BENCH_HOST=$(hostname)" -e "BENCH_IMAGE=$runtime_id" \
@@ -131,7 +131,7 @@ run() {
     -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1 \
     "${model_mount[@]}" -v "$HEAD_ROOT:/head:ro" -v "$here:/experiment:ro" \
     -v "$out/source/$folder:/serving-src:ro" -v "$out:/output" -v "$dataset:/output/gsm8k.jsonl:ro" \
-    -v "$state/jit:/jit" -w /output --entrypoint /bin/bash "$runtime" -c '
+    -v "$state/jit:/jit" -w /output --entrypoint /bin/bash "$runtime_id" -c '
       set -e
       source /opt/runtime-env.sh
       export PYTHONPATH="/serving-src:$PYTHONPATH"
@@ -145,8 +145,24 @@ run() {
   tail -n 2 "$out/$label.log"
 }
 
-run mtp3 native "$native_rev" qwen3_5_mtp 3
+printf 'case,status\n' > "$out/status.csv"
+if ! run mtp3 native "$native_rev" qwen3_5_mtp 3; then
+  printf 'mtp3,failed\n' >> "$out/status.csv"
+  exit 1
+fi
+printf 'mtp3,passed\n' >> "$out/status.csv"
+passed=()
+failed=0
 for depth in 64 48 32; do
-  run "orth$depth" "orth$depth" "$orth_rev" orthrus 7 --depth "$depth"
+  if run "orth$depth" "orth$depth" "$orth_rev" orthrus 7 --depth "$depth"; then
+    printf 'orth%s,passed\n' "$depth" >> "$out/status.csv"
+    passed+=("$out/orth$depth.json")
+  else
+    printf 'orth%s,failed\n' "$depth" >> "$out/status.csv"
+    failed=1
+  fi
 done
-python3 "$here/compare.py" "$out/mtp3.json" "$out/orth64.json" "$out/orth48.json" "$out/orth32.json"
+if ((${#passed[@]})); then
+  python3 "$here/compare.py" "$out/mtp3.json" "${passed[@]}"
+fi
+exit "$failed"
