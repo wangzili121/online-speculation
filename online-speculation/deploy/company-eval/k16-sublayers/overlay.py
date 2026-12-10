@@ -24,10 +24,10 @@ def replace_once(source, old, new):
 
 
 def predicate(name, skipped):
-    lines = [f"                {name} = True"]
+    lines = [f"                {name} = pl.cast(1, pl.INT32)"]
     for layer in skipped:
         lines.extend((f"                if layer == {layer}:",
-                      f"                    {name} = False"))
+                      f"                    {name} = pl.cast(0, pl.INT32)"))
     return "\n".join(lines) + "\n"
 
 
@@ -50,7 +50,7 @@ def make_overlay(draft, reduce, mixer, ffn):
     post = mixer_body.index("                post = pl.slice(post_gamma,")
     mixer_body = (
         mixer_body[:post]
-        + "                if run_ffn:\n"
+        + "                if run_ffn != 0:\n"
         + indent(mixer_body[post:], "    ")
         + "                else:\n"
           "                    reduce_and_add(partial, comm_data, comm_signals, hidden, reduced, residual, rank,\n"
@@ -58,34 +58,31 @@ def make_overlay(draft, reduce, mixer, ffn):
     )
     # Both ranks take the same model-wide branches. Epochs count only actual reductions.
     replacement = (
-        "                if run_mixer:\n"
-        "                    epoch = epoch + 1\n"
+        "                if run_mixer != 0:\n"
+        "                    epoch = pl.cast(epoch + 1, pl.INT32)\n"
         + indent(mixer_body, "    ")
         + "                else:\n"
-          "                    if run_ffn:\n"
-          "                        copy_rows(hidden, residual)\n"
+          "                    if run_ffn != 0:\n"
+          '                        with pl.spmd(rows_per_dispatch, name_hint="orthrus_skip_mixer_copy"):\n'
+          "                            row = pl.tile.get_block_idx()\n"
+          "                            value = pl.load(hidden, [row, 0], [1, 5120])\n"
+          "                            pl.store(value, [row, 0], residual)\n"
           "                        post = pl.slice(post_gamma, [1, 5120], [layer, 0])\n"
           "                        rms_norm(residual, post, post_norm, 128)\n"
-          "                if run_ffn:\n"
-          "                    epoch = epoch + 1\n"
+          "                if run_ffn != 0:\n"
+          "                    epoch = pl.cast(epoch + 1, pl.INT32)\n"
         + indent(ffn_body, "    ")
         + "                else:\n"
-          "                    if run_mixer:\n"
-          "                        copy_rows(residual, hidden)\n"
+          "                    if run_mixer != 0:\n"
+          '                        with pl.spmd(rows_per_dispatch, name_hint="orthrus_skip_ffn_copy"):\n'
+          "                            row = pl.tile.get_block_idx()\n"
+          "                            value = pl.load(residual, [row, 0], [1, 5120])\n"
+          "                            pl.store(value, [row, 0], hidden)\n"
           "                    if use_fused_post_norm and fuse_conv_qk == 4:\n"
           "                        next_gamma = pl.slice(input_gamma, [1, 5120], [layer + 1, 0])\n"
           "                        rms_norm(hidden, next_gamma, normalized, 128)\n"
     )
     draft = draft[:start] + replacement + draft[end:]
-    copy_def = """    @pl.jit.inline(auto_scope=False)
-    def copy_rows(source: pl.Tensor, out: pl.InOut[pl.Tensor]):
-        with pl.spmd(rows_per_dispatch, name_hint="orthrus_skip_residual"):
-            row = pl.tile.get_block_idx()
-            pl.store(pl.load(source, [row, 0], [1, 5120]), [row, 0], out)
-
-"""
-    anchor = "    @pl.jit(auto_scope=False)\n    def predict("
-    draft = replace_once(draft, anchor, copy_def + anchor)
     draft = replace_once(draft, "    capture_index = -1 if capture_layer is None else capture_layer",
                          "    if group_layers != 64 or batch_size != 1 or capture_layer is not None:\n"
                          "        raise ValueError('Sublayer ablation requires frozen single-request draft')\n"

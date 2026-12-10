@@ -5,7 +5,7 @@ umask 077
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ $# -lt 2 || ${1:-} == --help ]]; then
   echo 'Usage: NPU_DEVICES=4,5 MODEL_ROOT=/model/path bash run.sh COMPANY_EVAL_DIR K16_RUN_DIR [measure.py options]'
-  echo 'Optional: HEAD_ROOT, WORK_ROOT, RUN_DIR, EVAL_IMAGE, NPU_MODE, ARMS'
+  echo 'Optional: HEAD_ROOT, MODEL_ASSETS, WORK_ROOT, RUN_DIR, EVAL_IMAGE, NPU_MODE, ARMS'
   exit "$(( $# < 2 && $# != 1 ))"
 fi
 company="$(cd -- "$1" && pwd)"
@@ -29,6 +29,11 @@ image="${EVAL_IMAGE:-${assets#*$'\n'}}"
 image_id="$(docker image inspect --format '{{.Id}}' "$image")"
 model="$(cd -- "$MODEL_ROOT" && pwd)"
 head="$(cd -- "$head" && pwd)"
+model_mounts=(-v "$model:/model:ro")
+if [[ -n "${MODEL_ASSETS:-}" ]]; then
+  assets_root="$(cd -- "$MODEL_ASSETS" && pwd)"
+  model_mounts+=(-v "$assets_root:$assets_root:ro")
+fi
 out="${RUN_DIR:-$state/results/k16-sublayers-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 mkdir -p "$(dirname "$out")"
 mkdir "$out"
@@ -81,7 +86,7 @@ for arm in "${arms[@]}"; do
       -e ASCEND_RT_VISIBLE_DEVICES=0,1 -e PYPTO_CACHE=1 -e PYPTO_CACHE_DIR=/jit \
       -e ASCEND_PROCESS_LOG_PATH=/output/ascend-log -e PYPTO_RUNTIME_LOG=warn -e OMP_NUM_THREADS=4 \
       -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1 \
-      -v "$model:/model:ro" -v "$head:/head:ro" -v "$ref:/reference:ro" \
+      "${model_mounts[@]}" -v "$head:/head:ro" -v "$ref:/reference:ro" \
       -v "$folder:/output" -v "$folder/overlay.json:/overlay/overlay.json:ro" \
       -v "$here:/experiment:ro" -v "$company:/company:ro" -v "$state/jit:/jit" \
       -v "$folder/draft.py:$kernels/draft.py:ro" -v "$folder/row_reduce.py:$kernels/row_reduce.py:ro" \

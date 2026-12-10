@@ -138,7 +138,13 @@ def main():
                            orthrus_verify_rows=settings["verify_rows"])
     if one_pass and config.orthrus_verify_rows != 16:
         raise ValueError("One-pass requires the 16-row verifier")
-    report = dict(complete=False, overlay=source, source_pins=reference["source_pins"],
+    source_pins = {
+        name: os.environ[f"ORTHRUS_EVAL_{name.upper()}_PIN"]
+        for name in ("qwen", "native", "learner")
+        if os.environ.get(f"ORTHRUS_EVAL_{name.upper()}_PIN")
+    }
+    report = dict(complete=False, overlay=source, source_pins=source_pins,
+                  reference_source_pins=reference["source_pins"],
                   image_id=os.environ["EXPERIMENT_IMAGE"], physical_devices=os.environ["EXPERIMENT_DEVICES"],
                   host=os.environ["EXPERIMENT_HOST"], head_hashes=reference["head_hashes"], cap=args.cap,
                   context=cfg["context"], verify_rows=settings["verify_rows"], one_pass=one_pass,
@@ -154,6 +160,7 @@ def main():
     try:
         if one_pass:
             engine.runner._use_sixteen_rows = lambda previous_accepted, offset: True
+        print(f"Loading and compiling {args.arm} for TP2 K16", flush=True)
         engine.start()
         asyncio.run(measure(engine, cases, args, report, save))
     finally:
