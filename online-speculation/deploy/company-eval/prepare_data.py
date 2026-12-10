@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import random
 import re
@@ -45,6 +46,9 @@ DEEPSPEC_COUNTS = {
     "livecodebench": 500, "mt-bench": 80, "alpaca": 500, "arena-hard-v2": 500,
 }
 DEEPSPEC_URL = f"https://codeload.github.com/deepseek-ai/DeepSpec/tar.gz/{DEEPSPEC_REV}"
+ARENA_TAGGED_FILE = "arena-hard-v2-tagged.jsonl"
+ARENA_TAGGED_SHA = "6cfe75abb0e09cd39e7f9b0b18ea96d41be2d4d9ddf76dc1d07d78b6accb2039"
+ARENA_TAGGED_PATH = "/datasets/lmarena-ai/arena-hard-auto/resolve/97c449b/data/arena-hard-v2.0/question.jsonl"
 DEEPSPEC_HASHES = {
     "gsm8k": "63330a20a17f416fdfca978ebcd5124f8da5546affb3a079b65a6e8daf42b41f",
     "math500": "4f530d9d3126dca41c12a96e78ec0dd460b7202052ba86101c4da159cea33aac",
@@ -112,6 +116,23 @@ def download(directory, domains=None):
             temporary.replace(target)
         if digest(target) != EXPECTED[name]:
             raise ValueError(f"Cached {target} differs from the pinned public file")
+
+
+def download_tagged_arena(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / ARENA_TAGGED_FILE
+    if not target.exists():
+        endpoint = os.environ.get("HF_ENDPOINT") or "https://huggingface.co"
+        with tempfile.TemporaryDirectory(dir=directory) as scratch:
+            temporary = Path(scratch) / target.name
+            subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "12", "--max-time", "90",
+                            "-o", temporary, endpoint.rstrip("/") + ARENA_TAGGED_PATH + "?download=true"], check=True)
+            if digest(temporary) != ARENA_TAGGED_SHA:
+                raise ValueError("Arena question file differs from the pinned official release")
+            temporary.replace(target)
+    if digest(target) != ARENA_TAGGED_SHA:
+        raise ValueError(f"Cached {target} differs from the pinned official release")
+    print(target, ARENA_TAGGED_SHA)
 
 
 def digest(path):
@@ -267,9 +288,46 @@ def official_deepspec_workload(sources, tokenizer, concurrency, max_input, limit
     }
 
 
+def arena_writing_workload(args, tokenizer, sources, max_input):
+    name = "arena-hard-v2"
+    source = args.data / ARENA_TAGGED_FILE
+    if digest(source) != ARENA_TAGGED_SHA:
+        raise ValueError("Arena question file differs from the pinned official release")
+    previous = official_deepspec_workload(sources, tokenizer, 1, max_input, 64, [name])
+    used = {tuple(wave[0]["tokens"]) for wave in previous["stream"]}
+    pools = {"creative_writing": [], "hard_prompt": []}
+    for row in json_rows(source):
+        category = row["category"]
+        if row["language"] != "English" or category not in pools:
+            continue
+        ids = prompt_tokens(tokenizer, row["prompt"])
+        tokens = tuple(ids)
+        if 0 < len(ids) <= max_input and tokens not in used:
+            used.add(tokens)
+            pools[category].append(dict(id=f"arena-tagged:{row['uid']}", domain=name, tokens=ids, group=category))
+    for rows in pools.values():
+        random.Random(args.seed).shuffle(rows)
+    creative, hard = (pools[group] for group in ("creative_writing", "hard_prompt"))
+    stream_count = args.official_limit - args.holdout
+    if len(creative) < args.official_limit or len(hard) < stream_count // 2:
+        raise ValueError("Too few distinct Arena prompts fit the input budget")
+    holdout, stream = creative[:args.holdout], creative[args.holdout:args.official_limit]
+    if args.arena_cohort == "mixed":
+        for index in range(1, len(stream), 2):
+            target = len(stream[index]["tokens"])
+            match = min(range(len(hard)), key=lambda i: abs(len(hard[i]["tokens"]) - target))
+            stream[index] = hard.pop(match)
+    return dict(stream=[[row] for row in stream], holdout=[[row] for row in holdout],
+                sampling=dict(profile="arena_tagged_english", seed=args.seed, cohort=args.arena_cohort,
+                              source_sha256=ARENA_TAGGED_SHA, prior_prompts_excluded=len(previous["stream"]),
+                              eligible_creative=len(creative), max_input_tokens=max_input))
+
+
 def tokenize_workload(args, tokenizer):
     sources = public_sources(args.data, args.domain)
     max_input = args.max_input_tokens or args.context - args.max_tokens
+    if getattr(args, "arena_cohort", None):
+        return arena_writing_workload(args, tokenizer, sources, max_input)
     if args.domain == "dspark" and args.stream == "official":
         workload = official_deepspec_workload(sources, tokenizer, args.concurrency, max_input,
                                                args.official_limit, args.deepspec_datasets)
@@ -331,7 +389,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("domains", nargs="*", choices=tuple(DOMAIN_FILES) + ("mixed",))
+    parser.add_argument("--arena-tagged", action="store_true")
     args = parser.parse_args()
     download(args.data, args.domains)
     for source in dict.fromkeys(name for domain in args.domains or ["mixed"] for name in data_files(domain)):
         print(source, digest(args.data / source))
+    if args.arena_tagged:
+        download_tagged_arena(args.data)

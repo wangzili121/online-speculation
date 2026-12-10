@@ -18,7 +18,7 @@ case "${1:-}" in
   dspark-serving) profile=serving;;
   dspark-k32) profile=k32;;
   dspark-widths) profile=widths;;
-  dspark-4k|k16-one-pass|deepspec-online|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ddtree32|ubtree-train) profile=widths-4k;;
+  dspark-4k|k16-one-pass|deepspec-online|arena-writing|ubtree-probe|ubtree-replay|ubtree-live|ubtree-parallel|ubtree-suite|ddtree32|ubtree-train) profile=widths-4k;;
 esac
 native_pin=
 gdn_prefill_patch=
@@ -78,6 +78,8 @@ dspark-widths  Run AR, MTP3 and K8/7, K16/15, K32/31 once on the same three data
 dspark-4k      Run greedy AR, MTP3 and K8/K16 on nine DeepSpec tasks at context 4096, output cap 2048
 k16-one-pass K16_DIR   Rerun fixed K16 on all saved requests with one verifier call per draft round
 deepspec-online K16_DIR   Compare last-1 and frozen heads (select DeepSpec tasks with ONLINE_DATASETS)
+arena-writing-data      Download and verify official Arena category/language labels
+arena-writing K16_DIR  Compare focused and mixed updates on the same English writing holdout
 ubtree-probe K16_DIR   Measure candidate ranks at first rejection using a completed nine-dataset 4K run
 ubtree-replay K16_DIR  Compare fixed-budget small-tree policies on MBPP and HumanEval using saved AR
 ubtree-live K16_DIR    Measure live K16 branch reuse on MBPP and HumanEval
@@ -623,6 +625,18 @@ PY
   python3 "$here/summary.py" "$base" "${domains[@]}" --require-mtp
 }
 
+arena_writing() {
+  local prior="${1:?Supply the completed nine-dataset 4K K16 directory}"
+  shift
+  local base="${RUN_DIR:-$state/results/arena-writing-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  local cohort
+  for cohort in writing mixed; do
+    ONLINE_DATASETS=arena-hard-v2 RUN_DIR="$base/$cohort" deepspec_online "$prior" \
+      --arena-cohort "$cohort" --update-limit 128 "$@"
+  done
+  python3 "$here/summary.py" "$base" --arena-pair
+}
+
 ubtree_probe() {
   local prior="${1:?Supply the completed nine-dataset 4K K16 directory}"
   shift
@@ -849,6 +863,8 @@ case "${1:-}" in
     run_saved_k16 "$reference_dir" "$@" --one-pass-k16
     python3 "$here/summary_dspark.py" "$RUN_DIR";;
   deepspec-online) shift; deepspec_online "$@";;
+  arena-writing-data) python3 "$here/prepare_data.py" "$data" dspark --arena-tagged;;
+  arena-writing) shift; arena_writing "$@";;
   ubtree-probe) shift; ubtree_probe "$@";;
   ubtree-replay)
     shift

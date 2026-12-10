@@ -1,5 +1,6 @@
 """Summarize paired dataset runs after all arms complete."""
 import argparse
+from collections import Counter
 import csv
 import json
 from pathlib import Path
@@ -39,6 +40,8 @@ def summarize(folder, domains, require_mtp=False):
         if require_mtp and mtp is None:
             raise ValueError(f"No MTP3 result for {domain}; use a fresh RUN_DIR")
         arms = (ARMS[0], ("原生 MTP3", "mtp_stream"), *ARMS[1:]) if mtp else ARMS
+        if config.get("update_limit") is not None:
+            arms = tuple(("在线（按步数预算）" if key == "online_stream" else label, key) for label, key in arms)
         if deepspec and "frozen_seen_stream" not in p:
             arms = arms[:-1]
         expected = [[r["id"] for r in batch["requests"]] for batch in p["ar_stream"]["batches"]]
@@ -103,6 +106,8 @@ def summarize(folder, domains, require_mtp=False):
     if any(row["greedy_mismatches"] for row in rows):
         lines += ["", "存在 greedy 输出分叉。涉及分叉组的吞吐差异需结合实际输出核查。"]
     if deepspec:
+        if config.get("update_limit") is not None:
+            lines[2] = f"各组使用同卡、同 TP2、同一请求顺序。在线组最多更新 {config['update_limit']} 步，吞吐计入更新和发布。"
         lines[3] = "留出请求未参与在线更新。冻结组在独立的纯推理 worker 上加载最后发布的 head。"
         lines.extend(["", "## 在线更新计时", "",
                       "折算吞吐按同一在线流的墙钟时间扣除实测同步 learner 回调时间计算。", "",
@@ -131,10 +136,58 @@ def summarize(folder, domains, require_mtp=False):
     (folder / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def summarize_arena_pair(folder):
+    name = "arena-hard-v2"
+    reference = None
+    lines = ["# Arena-Hard-v2 英语写作在线对照", "",
+             "两组使用同一批写作留出题。在线请求流的吞吐分别与该组自己的基线对比。", "",
+             "| 更新请求流 | 写作 / 难题 | 实际更新 / 发布 | 教师位置 | 留出 AR tok/s | MTP3 tok/s | 初始头 tok/s | 更新后 tok/s | 冻结吞吐变化 | 每轮接受前后 | 留出 AR 分叉（初始 / 更新后） |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    budgets = []
+    for cohort in ("writing", "mixed"):
+        directory = folder / cohort / name
+        report = json.loads((directory / "report.json").read_text())
+        workload = json.loads((directory / "workload.json").read_text())
+        if not report["complete"] or report["config"]["arena_cohort"] != cohort:
+            raise ValueError(f"Missing a completed Arena cohort: {cohort}")
+        identity = {key: report[key] for key in ("head_hashes", "model_hashes", "source_pins", "dataset_hashes",
+                                                 "physical_devices", "host", "tp", "image_id", "online_context_patch")}
+        identity["config"] = {key: value for key, value in report["config"].items() if key != "arena_cohort"}
+        identity["holdout"] = workload["holdout"]
+        identity["ar_outputs"] = [(row["id"], row["tokens"])
+                                  for batch in report["phases"]["ar_holdout"]["batches"] for row in batch["requests"]]
+        if reference is not None and identity != reference:
+            raise ValueError("Arena cohorts have different initial conditions or holdout prompts")
+        reference = identity
+        groups = Counter(row["group"] for wave in workload["stream"] for row in wave)
+        ar, mtp, fixed, frozen = (report["phases"][f"{arm}_holdout"] for arm in ("ar", "mtp", "fixed", "frozen"))
+        speeds = [phase["total"]["output_tok_s"] for phase in (ar, mtp, fixed, frozen)]
+        speed_text = " | ".join(f"{speed:.2f}" for speed in speeds)
+        gain = speeds[-1] / speeds[-2] - 1
+        accepted = [phase["total"]["accepted_per_draft_round"] for phase in (fixed, frozen)]
+        accepted_text = " → ".join("—" if value is None else f"{value:.2f}" for value in accepted)
+        mismatches = [len(phase["greedy_mismatches"]) for phase in (fixed, frozen)]
+        counts = report["phases"]["online_stream"]["total"]["counters"]
+        supervised = sum(record["supervised"] for record in report["updates"])
+        budgets.append((counts["updates"], report["config"]["update_limit"]))
+        lines.append(f"| {cohort} | {groups['creative_writing']} / {groups['hard_prompt']} "
+                     f"| {counts['updates']} / {counts['publications']} | {supervised} | {speed_text} "
+                     f"| {gain:+.2%} | {accepted_text} | {mismatches[0]} / {mismatches[1]} |")
+    if any(actual != target for actual, target in budgets):
+        lines.extend(["", "至少一组未跑满更新预算，比较时保留实际更新量差异。"])
+    (folder / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("domains", nargs="+")
+    parser.add_argument("domains", nargs="*")
     parser.add_argument("--require-mtp", action="store_true")
+    parser.add_argument("--arena-pair", action="store_true")
     args = parser.parse_args()
-    summarize(args.folder, args.domains, args.require_mtp)
+    if args.arena_pair:
+        summarize_arena_pair(args.folder)
+    elif args.domains:
+        summarize(args.folder, args.domains, args.require_mtp)
+    else:
+        parser.error("Supply dataset names or --arena-pair")

@@ -170,6 +170,8 @@ Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归
 
 用 `ONLINE_DATASETS=gsm8k bash run.sh deepspec-online /path/to/4k-run/k16 --replay-seen` 测数学应用题。该入口沿用同一套配置，额外用最终冻结的 head 回放在线请求流。留出题表中列出初始 head 和更新后 head 的每轮接受数，独立于同题回放结果。
 
+`bash run.sh arena-writing-data` 下载并校验带官方类别和语种标签的 Arena-Hard-v2 题单。`bash run.sh arena-writing /path/to/4k-run/k16 --replay-seen` 用同一份 head 跑两个英语请求流：48 条创意写作，以及交替排列的 24 条相同写作题和 24 条输入长度相近的综合难题。两组各最多更新 128 步，舍弃原 4K 报告已经测过的 Arena 题，并用同一批独立的 16 条写作题比较更新前后的冻结 head。根目录的 `summary.md` 记录实际更新、发布和监督位置数。`writing/` 与 `mixed/` 分别保存端到端在线吞吐及同题回放。
+
 已有同一轮的完整 K8 和 K16 报告时，可设置 `RESUME_K8_FROM`、`RESUME_K16_FROM` 指向两个结果子目录，在新的 `RUN_DIR` 执行 `bash run.sh dspark-4k --widths 8,16,32`。脚本复用原评测镜像和基线，只测 K32/31，再生成三档汇总。若先前覆盖了非默认参数，补测时应传入相同的参数。
 
 `bash run.sh ubtree-probe /path/to/4k-run/k16` 复用原镜像、同一份 head 和已保存的 AR 输出，只请求 K16。默认在 MBPP、HumanEval、LiveCodeBench、MT-Bench 各抽 12 条，可用 `--ubtree-probe-count` 调整。它读取已有 draft logits 来核对首次拒绝的排名，并统计前两位次选可能补回的 token 上限。只需回传 `ubtree_summary.json`。该文件只包含聚合数据和版本信息。探针仍执行单链验证，读回 logits 的额外开销不参与吞吐比较。

@@ -65,6 +65,8 @@ def arguments():
                         help="Use sixteen-row linear verification from the first chunk of each K16 round")
     parser.add_argument("--deepspec-online", action="store_true",
                         help="Measure synchronous last-1 and an independently loaded frozen head")
+    parser.add_argument("--arena-cohort", choices=("writing", "mixed"), help="English Arena online training stream")
+    parser.add_argument("--update-limit", type=int, help="Cap optimizer steps while retaining the final publication")
     parser.add_argument("--device-probe", action="store_true", help="Run a small PyPTO operation on both cards first")
     parser.add_argument("--domain", choices=("mixed", *DOMAIN_FILES), default="mixed")
     parser.add_argument("--business", type=Path)
@@ -172,6 +174,12 @@ def arguments():
         or args.baseline_report or args.ubtree_probe_count is not None
     ):
         parser.error("--deepspec-online requires one official dataset, a holdout, last-1, K8, 1K/4K context and head export")
+    if args.arena_cohort and (not args.deepspec_online or args.deepspec_datasets != ["arena-hard-v2"]
+                             or args.official_limit <= args.holdout or args.update_limit is None):
+        parser.error("Arena cohorts require the paired online benchmark and a fixed update budget")
+    if args.update_limit is not None and (not args.deepspec_online or args.update_limit < args.publish_every
+                                          or args.update_limit % args.publish_every):
+        parser.error("The online update limit must be a positive multiple of the publication interval")
     return args
 
 
@@ -198,6 +206,10 @@ def init_report(args, tokenizer, head_mode, mask):
         host=os.environ.get("ORTHRUS_EVAL_HOST"), phases={})
     if native_pin := os.environ.get("ORTHRUS_EVAL_NATIVE_PIN"):
         report["source_pins"]["native"] = native_pin
+    if args.arena_cohort:
+        from prepare_data import ARENA_TAGGED_FILE
+
+        report["dataset_hashes"][ARENA_TAGGED_FILE] = digest(args.data / ARENA_TAGGED_FILE)
     if gdn_prefill_patch := os.environ.get("ORTHRUS_EVAL_GDN_PREFILL_PATCH"):
         report["gdn_prefill_patch"] = gdn_prefill_patch
     if online_context_patch := os.environ.get("ORTHRUS_EVAL_ONLINE_CONTEXT_PATCH"):
@@ -481,6 +493,8 @@ async def run(engine, arm, args, report, workload, save):
     if learner:
         learner.stride = None
         learner.records = deque()
+        if args.update_limit is not None:
+            learner.max_updates = args.update_limit
         if args.deepspec_online:
             install_online_timer(runner)
     app.state.engine = engine
@@ -791,7 +805,7 @@ def main():
         for split in ("stream", "holdout"):
             print(split, sum(map(len, workload[split])), "eligible requests", flush=True)
         if "sampling" in workload:
-            for name, counts in workload["sampling"]["coverage"].items():
+            for name, counts in workload["sampling"].get("coverage", {}).items():
                 print(name, f"{counts['eligible']}/{counts['selected']} selected requests fit "
                       f"({counts['official']} in the official sample)", flush=True)
         if has_native:
