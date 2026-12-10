@@ -168,6 +168,8 @@ Orthrus 使用 `45c05b4`，融合单请求 K32 起草的卷积和归并后的归
 
 `bash run.sh deepspec-online /path/to/4k-run/k16` 用同一初始 TP2 head 分别测 MT-Bench、Alpaca 和 Arena-Hard-v2。每组用原评测口径从公开样本取至多 64 条，按 2048 输入 token 上限筛选、去重，并保留最后 16 条作留出。所有组用 4096 上下文、最多 2048 新 token、K8、greedy 和同两张卡。在线组用 last-1、TV、学习率 `1e-5`，每 16 个验证轮次更新一次，每 4 步发布一次。各 rank 在卡内采集历史 KV，再经主机汇总给学习器。冻结组在独立的固定 head worker 上加载最后发布的权重。已有九数据集评测镜像时可直接复用，学习器源码来自当前分支。稀疏检出时用 `git sparse-checkout add online-speculation/src` 同步学习器源码。`summary.md` 同时给出端到端在线吞吐、扣除同步学习器回调时间的折算吞吐以及留出题的真实冻结吞吐。`report.json` 保留反馈、训练和发布计数。
 
+用 `ONLINE_DATASETS=gsm8k bash run.sh deepspec-online /path/to/4k-run/k16 --replay-seen` 测数学应用题。该入口沿用同一套配置，额外用最终冻结的 head 回放在线请求流。留出题表中列出初始 head 和更新后 head 的每轮接受数，独立于同题回放结果。
+
 已有同一轮的完整 K8 和 K16 报告时，可设置 `RESUME_K8_FROM`、`RESUME_K16_FROM` 指向两个结果子目录，在新的 `RUN_DIR` 执行 `bash run.sh dspark-4k --widths 8,16,32`。脚本复用原评测镜像和基线，只测 K32/31，再生成三档汇总。若先前覆盖了非默认参数，补测时应传入相同的参数。
 
 `bash run.sh ubtree-probe /path/to/4k-run/k16` 复用原镜像、同一份 head 和已保存的 AR 输出，只请求 K16。默认在 MBPP、HumanEval、LiveCodeBench、MT-Bench 各抽 12 条，可用 `--ubtree-probe-count` 调整。它读取已有 draft logits 来核对首次拒绝的排名，并统计前两位次选可能补回的 token 上限。只需回传 `ubtree_summary.json`。该文件只包含聚合数据和版本信息。探针仍执行单链验证，读回 logits 的额外开销不参与吞吐比较。

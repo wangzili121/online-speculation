@@ -115,17 +115,19 @@ def summarize(folder, domains, require_mtp=False):
                          f"| {estimate_text} | {row['updates']} / {row['publications']} |")
     lines += ["", "接受率、每轮验证调用与耗时、p95 延迟和更新次数见 results.csv。", "",
               "## 独立留出请求", "",
-              "| 数据集 | 请求 | AR | MTP3 | 离线头冻结 | 更新后冻结 | 更新后 vs 离线头 | 更新后 vs AR | 更新后 vs MTP3 | MTP3 与 AR 分叉请求 | 冻结头与 AR 分叉请求 |",
-              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+              "| 数据集 | 请求 | AR | MTP3 | 离线头冻结 | 更新后冻结 | 更新后 vs 离线头 | 更新后 vs AR | 更新后 vs MTP3 | 每轮接受（离线头 → 更新后） | MTP3 与 AR 分叉请求 | 冻结头与 AR 分叉请求 |",
+              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for name, a, f, o, mtp, frozen_mismatches in holdouts:
         ar, initial, updated = (m["output_tok_s"] for m in (a, f, o))
         mtp_speed = mtp["total"]["output_tok_s"] if mtp else None
         mtp_text = "—" if mtp_speed is None else f"{mtp_speed:.2f}"
         mtp_gain = percent((updated/mtp_speed-1)*100 if mtp_speed is not None else None)
         mismatches = len(mtp["greedy_mismatches"]) if mtp else "—"
+        accepted = [m.get("accepted_per_draft_round") for m in (f, o)]
+        accepted_text = " → ".join("—" if value is None else f"{value:.2f}" for value in accepted)
         lines.append(f"| {name} | {a['requests']} | {ar:.2f} | {mtp_text} | {initial:.2f} | {updated:.2f} "
                      f"| {percent((updated/initial-1)*100)} | {percent((updated/ar-1)*100)} | {mtp_gain} "
-                     f"| {mismatches} | {frozen_mismatches} |")
+                     f"| {accepted_text} | {mismatches} | {frozen_mismatches} |")
     (folder / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

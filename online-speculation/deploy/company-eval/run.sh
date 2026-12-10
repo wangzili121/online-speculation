@@ -77,7 +77,7 @@ dspark-widths  Run AR, MTP3 and K8/7, K16/15, K32/31 once on the same three data
                With --widths 8,16,32, also set RESUME_K16_FROM to run only K32
 dspark-4k      Run greedy AR, MTP3 and K8/K16 on nine DeepSpec tasks at context 4096, output cap 2048
 k16-one-pass K16_DIR   Rerun fixed K16 on all saved requests with one verifier call per draft round
-deepspec-online K16_DIR   Compare last-1 and frozen heads on MT-Bench, Alpaca and Arena-Hard-v2
+deepspec-online K16_DIR   Compare last-1 and frozen heads (select DeepSpec tasks with ONLINE_DATASETS)
 ubtree-probe K16_DIR   Measure candidate ranks at first rejection using a completed nine-dataset 4K run
 ubtree-replay K16_DIR  Compare fixed-budget small-tree policies on MBPP and HumanEval using saved AR
 ubtree-live K16_DIR    Measure live K16 branch reuse on MBPP and HumanEval
@@ -576,6 +576,16 @@ run_saved_k16() {
 deepspec_online() {
   local prior="${1:?Supply the completed nine-dataset 4K K16 directory}"
   shift
+  local -a domains
+  read -r -a domains <<< "${ONLINE_DATASETS:-mt-bench alpaca arena-hard-v2}"
+  PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" python3 - "${domains[@]}" <<'PY'
+import sys
+from prepare_data import DEEPSPEC_COUNTS
+
+domains = sys.argv[1:]
+if not domains or len(set(domains)) != len(domains) or any(name not in DEEPSPEC_COUNTS for name in domains):
+    raise SystemExit("ONLINE_DATASETS must list distinct DeepSpec tasks: " + ", ".join(DEEPSPEC_COUNTS))
+PY
   use_saved_k16_assets "$prior"
   docker image inspect "$image" >/dev/null
   local BASELINE_REPORT= EVAL_LOG_TO_CONSOLE=0 benchmark_override="$here/benchmark.py"
@@ -602,7 +612,7 @@ deepspec_online() {
   git -C "$serving_overlay" apply --no-index "$here/online-4k-serving.patch"
   git -C "$learner_overlay" apply --no-index "$here/online-4k-learner.patch"
   online_context_patch="$(cat "$here/online-4k-serving.patch" "$here/online-4k-learner.patch" | git hash-object --stdin)"
-  for domain in mt-bench alpaca arena-hard-v2; do
+  for domain in "${domains[@]}"; do
     ensure_cards_idle
     RUN_DIR="$base/$domain" run --stream official --official-limit 64 --deepspec-datasets "$domain" \
       --domain dspark --context 4096 --max-input-tokens 2048 --max-tokens 2048 \
@@ -610,7 +620,7 @@ deepspec_online() {
       --concurrency 1 --repeats 1 --temperature 0 --mtp --holdout 16 --layers 1 \
       --stride 16 --publish-every 4 --lr 1e-5 --export-head --device-probe --deepspec-online "$@"
   done
-  python3 "$here/summary.py" "$base" mt-bench alpaca arena-hard-v2 --require-mtp
+  python3 "$here/summary.py" "$base" "${domains[@]}" --require-mtp
 }
 
 ubtree_probe() {
