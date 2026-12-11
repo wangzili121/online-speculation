@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source "$here/pins.sh"
+
+check_runtime() {
+    local image_id
+    image_id=$(docker image inspect --format '{{.Id}}' "$1") || return
+    docker run --rm --pull=never --network=none --entrypoint /bin/bash "$image_id" -c '
+        set -e
+        source /opt/runtime-env.sh
+        export TORCH_DEVICE_BACKEND_AUTOLOAD=0
+        test "$(git -C /opt/pypto-src rev-parse HEAD)" = "$1"
+        test "$(git -C /opt/pypto-src/runtime rev-parse HEAD)" = "$2"
+        test "$(ptoas --version)" = "ptoas $3"
+        /opt/orthrus-runtime/bin/python -c "
+from pypto.runtime.runtime_pin import check_runtime_pin
+import fastapi, httpx, torch, transformers, uvicorn
+status = check_runtime_pin()
+assert status.matches and not status.off_pin, status
+print(status)
+"
+    ' _ "$PYPTO_CORE_PIN" "$SIMPLER_PIN" "$PTOAS_VERSION" || return
+    printf 'PyPTO runtime %s on %s\n' "$PYPTO_CORE_PIN" "$image_id"
+}
+
+if [[ "${1:-}" == --check-runtime ]]; then
+    check_runtime "${2:?Provide the local PyPTO image}"
+    exit
+fi
+if (( $# )); then
+    printf 'Usage: bash setup.sh [--check-runtime IMAGE]\n' >&2
+    exit 2
+fi
+
+mkdir -p "$BENCH_STATE"
+exec 9>"$BENCH_STATE/setup.lock"
+flock -n 9 || { printf 'TP4 setup is already running\n' >&2; exit 2; }
+
+if [[ ! -e "$PYPTO_REPO/.git" ]]; then
+    git init -q "$PYPTO_REPO"
+fi
+if ! git -C "$PYPTO_REPO" cat-file -e "$PYPTO_REV^{commit}" 2>/dev/null; then
+    fetched=0
+    for attempt in 1 2 3; do
+        if git -C "$PYPTO_REPO" -c http.version=HTTP/1.1 fetch --depth 1 "$PYPTO_URL" "$PYPTO_REV"; then
+            fetched=1
+            break
+        fi
+        sleep "$attempt"
+    done
+    [[ "$fetched" == 1 ]]
+fi
+git -C "$PYPTO_REPO" checkout -q --detach "$PYPTO_REV"
+actual=$(cat "$PYPTO_REPO/$PYPTO_SUBDIR/pypto.pin")
+if [[ "$actual" != "$PYPTO_CORE_PIN" ]]; then
+    printf 'Serving source requires PyPTO %s, benchmark runtime is pinned to %s\n' "$actual" "$PYPTO_CORE_PIN" >&2
+    exit 2
+fi
+
+selected=
+if [[ -n "${PYPTO_IMAGE:-}" ]]; then
+    check_runtime "$PYPTO_IMAGE"
+    selected="$PYPTO_IMAGE"
+else
+    compatible_tag=orthrus-qwen38-runtime:cann911-9875278
+    readarray -t prior_images < <(docker image ls --format '{{.Repository}}:{{.Tag}}' 'orthrus-qwen38-company:*')
+    for candidate in "$compatible_tag" "${prior_images[@]}"; do
+        if docker image inspect "$candidate" >/dev/null 2>&1 && check_runtime "$candidate"; then
+            selected="$candidate"
+            break
+        fi
+    done
+    if [[ -z "$selected" ]]; then
+        selected=orthrus-qwen38-runtime:tp4-cann911-9875278
+        if ! docker image inspect "$selected" >/dev/null 2>&1 || ! check_runtime "$selected"; then
+            DOCKER_BUILD_NETWORK=host PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.org/simple}" \
+                RUNTIME_IMAGE="$selected" WORK_ROOT="$BENCH_STATE/runtime-build" bash "$here/../runtime.sh"
+            check_runtime "$selected"
+        fi
+    fi
+fi
+runtime_id=$(docker image inspect --format '{{.Id}}' "$selected")
+printf '%s\n' "$runtime_id" >"$BENCH_STATE/pypto-image.tmp"
+mv "$BENCH_STATE/pypto-image.tmp" "$BENCH_STATE/pypto-image"
+
+if ! docker image inspect "$VLLM_IMAGE" >/dev/null 2>&1; then
+    docker pull "$VLLM_IMAGE"
+fi
+printf 'PyPTO image %s (%s)\n' "$selected" "$runtime_id"
+printf 'TP4 source %s @ %s\n' "$PYPTO_REPO" "$PYPTO_REV"
+printf 'vLLM image %s\n' "$VLLM_IMAGE"
