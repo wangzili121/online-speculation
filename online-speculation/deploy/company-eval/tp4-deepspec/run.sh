@@ -192,7 +192,8 @@ start_pypto() {
             done
             opts+=(-e TP4_DEVICE_PREFLIGHT=1 -v "$(dirname "$PWD")/device_probe.py:/device_probe.py:ro")
         fi
-        for mount in /usr/local/Ascend/driver /usr/local/dcmi /etc/ascend_install.info /etc/hccn.conf /etc/vnpu.cfg; do
+        # Host device configuration uses physical IDs and can break low-level access after remapping.
+        for mount in /usr/local/Ascend/driver /usr/local/dcmi /etc/ascend_install.info; do
             [[ ! -e "$mount" ]] || opts+=(-v "$mount:$mount:ro")
         done
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
