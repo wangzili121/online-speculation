@@ -168,20 +168,29 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+pypto_devices=$NPU_DEVICES
+if [[ -n "$PYPTO_IMAGE" ]]; then
+    pypto_devices=0,1,2,3
+fi
 pypto_args=(--model-root "$MODEL_ROOT" --orthrus-head "${ORTHRUS_HEAD:-}"
-    --devices "$NPU_DEVICES" --tp 4 --ep 1 --dp 1 --speculative-method orthrus --mtp-draft-count 0
+    --devices "$pypto_devices" --tp 4 --ep 1 --dp 1 --speculative-method orthrus --mtp-draft-count 0
     --max-model-len 4096 --max-output-tokens 2048 --max-num-seqs 8 --max-num-batched-tokens 2048
     --mixed-prefill-chunk-tokens 0 --kv-page-tokens 128 --kv-admission-budget-tokens 0
     --no-enable-prefix-caching --startup-timeout-s 1500 --simpler-device-strace 0 --clock-alignment 0
     --host 127.0.0.1 --port "$PORT" --served-model-name qwen38-tp4)
 start_pypto() {
     if [[ -n "$PYPTO_IMAGE" ]]; then
-        local opts=() dev mount
+        local opts=() dev mount logical
         if [[ -n "$container" ]]; then
             opts+=(--name "$container" --label "qwen38.deepspec.run=$RUN_DIR")
-            for dev in /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc "${card_ids[@]/#//dev/davinci}"; do
+            for dev in /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc; do
                 opts+=(--device "$dev")
             done
+            for logical in "${!card_ids[@]}"; do
+                opts+=(--device "/dev/davinci${card_ids[$logical]}:/dev/davinci$logical")
+                printf 'PyPTO physical card %s maps to logical device %s\n' "${card_ids[$logical]}" "$logical"
+            done
+            opts+=(-e TP4_DEVICE_PREFLIGHT=1 -v "$(dirname "$PWD")/device_probe.py:/device_probe.py:ro")
         fi
         for mount in /usr/local/Ascend/driver /usr/local/dcmi /etc/ascend_install.info /etc/hccn.conf /etc/vnpu.cfg; do
             [[ ! -e "$mount" ]] || opts+=(-v "$mount:$mount:ro")
@@ -201,6 +210,9 @@ start_pypto() {
             export PYPTO_ORTHRUS_REDUCE_WORKERS=16 TP4_HOST_PROFILE=0 PYPTO_RUNTIME_LOG=warn
             export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/work/jit-cache SIMPLER_HOST_STRACE_ENABLE=0
             export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+            if [[ "${TP4_DEVICE_PREFLIGHT:-0}" == 1 ]]; then
+                "$PYTHON" /device_probe.py 0 1 2 3
+            fi
             exec bash "$@"
         ' _ "/serving/$PYPTO_SUBDIR/run.sh" "${pypto_args[@]}" "$@"
     fi
@@ -293,6 +305,7 @@ for arm in "${arms[@]}"; do
     done
     bench bench.py "$arm" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
         --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$CONCURRENCY" \
+        --orthrus-runtime-devices "$pypto_devices" \
         --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}"
     cleanup
 done

@@ -194,7 +194,8 @@ async def run(args):
             response.raise_for_status()
             health = response.json()
             cfg = health["config"]
-            expected = dict(tp=4, dp=1, ep=1, devices=list(map(int, args.cards.split(","))),
+            runtime_devices = args.orthrus_runtime_devices or args.cards
+            expected = dict(tp=4, dp=1, ep=1, devices=list(map(int, runtime_devices.split(","))),
                             max_model_len=CONTEXT, max_output_tokens=OUTPUT, max_num_seqs=8,
                             max_num_batched_tokens=2048, kv_page_tokens=128, prefix_cache=False,
                             speculative_method="orthrus", mtp_draft_count=0)
@@ -291,6 +292,7 @@ def main():
     parser.add_argument("--url", default="http://127.0.0.1:18761")
     parser.add_argument("--model-name", default="qwen38-tp4")
     parser.add_argument("--cards", default=os.environ.get("NPU_DEVICES", "4,5,6,7"))
+    parser.add_argument("--orthrus-runtime-devices", help="Logical device IDs reported by Orthrus inside its container")
     parser.add_argument("--ready-timeout", type=int, default=1800)
     parser.add_argument("--server-pid", type=int)
     parser.add_argument("--launch-identity", default="manual")

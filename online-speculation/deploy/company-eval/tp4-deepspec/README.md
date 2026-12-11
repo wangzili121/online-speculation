@@ -64,6 +64,8 @@ printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 
 脚本自动从 DeepSpec 公网快照获取三个 JSONL，也接受 `DATA_DIR` 中哈希一致的已有文件。同一个结果目录用相同参数重跑可以跳过已经完成的评测单元。可用 `ARM=mtp3` 或 `ARM=orthrus` 单独跑一边。两边的报告齐全时合并成 `summary.md` 和 `summary.csv`。用 `CONCURRENCY=1,2,3,4,5,6,7,8` 可覆盖所有并发值。
 
+`NPU_DEVICES` 始终填写宿主机物理卡号。PyPTO 容器将所选四张卡映射到内部的 0、1、2、3，加载模型前对四张卡各运行一次 AICore 探针。结果仍记录实际使用的物理卡。
+
 ## 结果
 
 - `summary.md` 记录双方端到端吞吐、相对增益和平均接受数。
