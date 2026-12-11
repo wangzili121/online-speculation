@@ -104,7 +104,7 @@ wait_for_cards() {
 
 # This keeps source, data and runtime preparation outside the timed region.
 if [[ "$arm_selection" != orthrus ]]; then
-    docker_id=$(docker image inspect --format '{{.Id}}' "$VLLM_IMAGE")
+    docker_id=$(vllm_image_id)
 fi
 bench -c 'import httpx'
 incoming="$RUN_DIR/fixture.pending.json"
@@ -257,7 +257,7 @@ root = Path(sys.argv[1])
 print(*sorted({p.resolve().parent for p in root.iterdir() if p.is_symlink()}), sep="\n")
 PY
     )
-    exec docker run "${opts[@]}" --entrypoint bash "$VLLM_IMAGE" -lc '
+    exec docker run "${opts[@]}" --entrypoint bash "$docker_id" -lc '
       export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/dcmi:${LD_LIBRARY_PATH:-}
       exec env -u ASCEND_RT_VISIBLE_DEVICES python -u -m vllm.entrypoints.openai.api_server "$@"
     ' _ --host 127.0.0.1 --port "$PORT" --model /models/qwen --served-model-name qwen38-tp4 \

@@ -7,4 +7,21 @@ PYPTO_SUBDIR=pypto-serving-qwen3.8-27B-tp4
 PYPTO_CORE_PIN=98752784548b777b2377a9084411c3716eb341d6
 SIMPLER_PIN=c1f89ea431f5306f78c0e4ab9573c829756d7f1e
 PTOAS_VERSION=0.65
-VLLM_IMAGE=${VLLM_IMAGE:-quay.io/ascend/vllm-ascend@sha256:f040ca190fe5c5864a5491b2cbe19e687966ae8609b8a68fccc2c1ad1d260cbe}
+VLLM_A2_TAG=v0.32.0rc1
+VLLM_A2_IMAGE_ID=sha256:d5492ecfdb3071ff2d4bae3f849245014c54b63035d9eefb35243869461ddae1
+VLLM_IMAGE=${VLLM_IMAGE:-quay.io/ascend/vllm-ascend:$VLLM_A2_TAG}
+
+vllm_image_id() {
+    local info platform image_id
+    info=$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' "$VLLM_IMAGE") || return
+    read -r platform image_id <<<"$info"
+    if [[ "$platform" != linux/arm64 || -z "$image_id" ]]; then
+        printf 'Expected linux/arm64 vLLM image, found %s\n' "$info" >&2
+        return 1
+    fi
+    if [[ "$VLLM_IMAGE" == */ascend/vllm-ascend:"$VLLM_A2_TAG" && "$image_id" != "$VLLM_A2_IMAGE_ID" ]]; then
+        printf 'Unexpected ARM64 image for %s: %s (expected %s)\n' "$VLLM_IMAGE" "$image_id" "$VLLM_A2_IMAGE_ID" >&2
+        return 1
+    fi
+    printf '%s\n' "$image_id"
+}

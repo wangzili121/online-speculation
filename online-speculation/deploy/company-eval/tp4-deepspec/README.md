@@ -40,7 +40,7 @@ PIP_INDEX_URL=https://pypi.org/simple bash setup.sh
 
 `setup.sh` 通过 HTTPS 将 PyPTO serving 的 `66f4f26` 拉到 `$WORK/tp4-deepspec/serving`。它依次检查本地 runtime 镜像和既有的 HW 环境评测镜像，核对 PyPTO `9875278`、Simpler `c1f89ea`、PTOAS `0.65` 和已安装的 runtime 扩展。找到兼容镜像就复用。缺少兼容镜像时调用同仓的 `runtime.sh`，从公网拉取 CANN 基础镜像并用 host 网络构建。评测启动时只读挂载新 serving 源码，运行时准备 K16 图。
 
-vLLM 镜像缺失时由 `setup.sh` 拉取。镜像内 vLLM 为 `0.32.0+empty`，Ascend 插件构建提交为 `e2e591b16`。截至 2026-12-11，官方最新稳定发布为 `v0.30.0.post2`，发布候选为 `v0.34.0rc1`。本轮按镜像摘要锁定对照。 [官方版本矩阵](https://docs.vllm.ai/projects/ascend/en/latest/community/versioning_policy.html)
+vLLM 默认使用官方 A2 Ubuntu 发布镜像 `quay.io/ascend/vllm-ascend:v0.32.0rc1`。`setup.sh` 拉取 ARM64 版本并核对镜像 ID，运行时用同一个 ID 启动。2026-12-11 确认此前的 nightly 摘要已无法从 Quay 拉取。若 Quay 下载慢，可以把 `VLLM_IMAGE` 改为官方文档列出的 `quay.nju.edu.cn/ascend/vllm-ascend:v0.32.0rc1`，脚本会校验相同的 ARM64 镜像 ID。 [官方 A2 镜像及镜像站](https://docs.vllm.ai/projects/ascend/en/v0.32.0rc/getting_started/installation.html#pull-the-image)
 
 已有 PyPTO 宿主环境可以通过 `PYPTO_ENV` 激活，同时用 `BENCH_PYTHON` 指向安装了 `transformers` 和 `httpx` 的 Python 3.10+。走宿主环境时清除 `PYPTO_IMAGE` 和 `BENCH_IMAGE` 的自定义值。 [TP4 runtime 要求](https://github.com/wangzili121/Qwen3.8-27B/tree/66f4f26a513da55d0f72be1b21b12df36a0ec47a/pypto-serving-qwen3.8-27B-tp4#run)
 

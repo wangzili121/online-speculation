@@ -85,8 +85,9 @@ printf '%s\n' "$runtime_id" >"$BENCH_STATE/pypto-image.tmp"
 mv "$BENCH_STATE/pypto-image.tmp" "$BENCH_STATE/pypto-image"
 
 if ! docker image inspect "$VLLM_IMAGE" >/dev/null 2>&1; then
-    docker pull "$VLLM_IMAGE"
+    docker pull --platform linux/arm64 "$VLLM_IMAGE"
 fi
+vllm_id=$(vllm_image_id)
 printf 'PyPTO image %s (%s)\n' "$selected" "$runtime_id"
 printf 'TP4 source %s @ %s\n' "$PYPTO_REPO" "$PYPTO_REV"
-printf 'vLLM image %s\n' "$VLLM_IMAGE"
+printf 'vLLM image %s (%s)\n' "$VLLM_IMAGE" "$vllm_id"
