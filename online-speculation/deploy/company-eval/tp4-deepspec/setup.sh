@@ -40,23 +40,33 @@ flock -n 9 || { printf 'TP4 setup is already running\n' >&2; exit 2; }
 if [[ ! -e "$PYPTO_REPO/.git" ]]; then
     git init -q "$PYPTO_REPO"
 fi
-if ! git -C "$PYPTO_REPO" cat-file -e "$PYPTO_REV^{commit}" 2>/dev/null; then
-    fetched=0
+fetch_revision() {
+    local revision=$1 attempt
+    if git -C "$PYPTO_REPO" cat-file -e "$revision^{commit}" 2>/dev/null; then
+        return 0
+    fi
     for attempt in 1 2 3; do
-        if git -C "$PYPTO_REPO" -c http.version=HTTP/1.1 fetch --depth 1 "$PYPTO_URL" "$PYPTO_REV"; then
-            fetched=1
-            break
+        if git -C "$PYPTO_REPO" -c http.version=HTTP/1.1 fetch --depth 1 "$PYPTO_URL" "$revision"; then
+            return 0
         fi
         sleep "$attempt"
     done
-    [[ "$fetched" == 1 ]]
-fi
+    return 1
+}
+fetch_revision "$PYPTO_REV"
+fetch_revision "$HEAD_CONVERTER_REV"
 git -C "$PYPTO_REPO" checkout -q --detach "$PYPTO_REV"
 actual=$(cat "$PYPTO_REPO/$PYPTO_SUBDIR/pypto.pin")
 if [[ "$actual" != "$PYPTO_CORE_PIN" ]]; then
     printf 'Serving source requires PyPTO %s, benchmark runtime is pinned to %s\n' "$actual" "$PYPTO_CORE_PIN" >&2
     exit 2
 fi
+
+mkdir -p "$HEAD_CONVERTER_DIR/serving/orthrus"
+for relative in serving/weight.py serving/orthrus/__init__.py serving/orthrus/checkpoint.py; do
+    git -C "$PYPTO_REPO" show "$HEAD_CONVERTER_REV:$HEAD_CONVERTER_SUBDIR/$relative" >"$HEAD_CONVERTER_DIR/$relative.tmp"
+    mv "$HEAD_CONVERTER_DIR/$relative.tmp" "$HEAD_CONVERTER_DIR/$relative"
+done
 
 selected=
 if [[ -n "${PYPTO_IMAGE:-}" ]]; then

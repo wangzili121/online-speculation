@@ -79,11 +79,15 @@ def main():
                 [{"role": "user", "content": prompt}], tokenize=False,
                 add_generation_prompt=True, enable_thinking=False)
             ids = tokenizer(chat, add_special_tokens=False)["input_ids"]
-            if not ids or len(ids) + OUTPUT > CONTEXT:
-                raise ValueError(f"{dataset}:{index}: prompt {len(ids)} + {OUTPUT} exceeds context {CONTEXT}")
+            if not ids:
+                raise ValueError(f"{dataset}:{index}: tokenized prompt is empty")
             rows[dataset].append({"id": f"{dataset}:{index}", "tokens": ids})
         sizes = [len(row["tokens"]) for row in rows[dataset]]
         print(f"{dataset}: {len(sizes)} prompts, input {min(sizes)}–{max(sizes)} tokens", flush=True)
+    required_context = max(len(row["tokens"]) for cohort in rows.values() for row in cohort) + OUTPUT
+    if required_context > CONTEXT:
+        raise ValueError(f"The full DeepSpec workload needs a service window of at least {required_context} tokens")
+    print(f"All prompts fit: required window {required_context}, serving window {CONTEXT}", flush=True)
     write_json(args.output, dict(revision=REVISION, seed=SEED, context=CONTEXT, max_tokens=OUTPUT,
                                  source_sha256={key: value[1] for key, value in DATASETS.items()}, model_files=model_files, eos=stop_ids, rows=rows))
 

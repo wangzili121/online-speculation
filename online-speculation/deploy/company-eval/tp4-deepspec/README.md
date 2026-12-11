@@ -28,7 +28,8 @@ cd "$REPO/online-speculation/deploy/company-eval/tp4-deepspec"
 
 export WORK=/workspace/models/wangzili/orthrus-eval-work
 export MODEL_ROOT=/workspace/models/wangzili/Qwen3.8-27B
-export ORTHRUS_HEAD="$WORK/heads/9019387c05413a69a5faad881726d922c921a783c2577b277524d5ec87922fef/embedded"
+export HEAD_PT=/workspace/models/wangzili/best_tpf_draft
+unset ORTHRUS_HEAD
 export DATA_DIR="$WORK/data"
 export NPU_DEVICES=4,5,6,7
 npu-smi info
@@ -36,17 +37,17 @@ npu-smi info
 PIP_INDEX_URL=https://pypi.org/simple bash setup.sh
 ```
 
-将 `NPU_DEVICES` 改成同组的四张空闲卡。`ORTHRUS_HEAD` 指已转换的梁博全层权重目录，里面有 `manifest.json` 和 `rank*.safetensors`。上面的路径取自此前黄区报告，同一个 full head 的 TP2 或 TP4 导出均可供 TP4 服务加载。若换过权重，填最新导出目录。原始 `best_tpf_draft` 如需转换，在之前的 company-eval 目录运行 `HEAD_PT=/workspace/models/wangzili/best_tpf_draft bash run.sh convert`。
+将 `NPU_DEVICES` 改成同组的四张空闲卡。`HEAD_PT` 指当前的四个梁博 TP4 deployment `.pt` 所在目录。启动时按四个文件的内容选取转换缓存。任何一份更新都会重新用既有转换器检查完整 rank、训练 step 和基模身份，再生成 TP4 服务可加载的分片。日志打印训练 step、转换目录和加载的 head SHA256，结果目录保存 `head-conversion.json`，含四份原始分片的 SHA256。已经转换并且确认版本的 head 也可以显式用 `ORTHRUS_HEAD` 指定。
 
-`setup.sh` 通过 HTTPS 将 PyPTO serving 的 `66f4f26` 拉到 `$WORK/tp4-deepspec/serving`。它依次检查本地 runtime 镜像和既有的 HW 环境评测镜像，核对 PyPTO `9875278`、Simpler `c1f89ea`、PTOAS `0.65` 和已安装的 runtime 扩展。找到兼容镜像就复用。缺少兼容镜像时调用同仓的 `runtime.sh`，从公网拉取 CANN 基础镜像并用 host 网络构建。评测启动时只读挂载新 serving 源码，运行时准备 K16 图。
+`setup.sh` 通过 HTTPS 将 PyPTO serving 的 `4f14ac9` 拉到 `$WORK/tp4-deepspec/serving`。本轮使用已优化的 4K M128 起草与验证路径，并带上该提交的 SSE 和请求唤醒优化。脚本检查本地镜像的 PyPTO `9875278`、Simpler `c1f89ea`、PTOAS `0.65` 和已安装的 runtime 扩展。找到兼容镜像就复用。缺少兼容镜像时调用同仓的 `runtime.sh`，从公网拉取 CANN 基础镜像并用 host 网络构建。评测启动时只读挂载新 serving 源码，运行时准备 K16 图。
 
 vLLM 默认使用官方 A2 Ubuntu 发布镜像 `quay.io/ascend/vllm-ascend:v0.32.0rc1`。`setup.sh` 拉取 ARM64 版本并核对镜像 ID，运行时用同一个 ID 启动。2026-12-11 确认此前的 nightly 摘要已无法从 Quay 拉取。若 Quay 下载慢，可以把 `VLLM_IMAGE` 改为官方文档列出的 `quay.nju.edu.cn/ascend/vllm-ascend:v0.32.0rc1`，脚本会校验相同的 ARM64 镜像 ID。 [官方 A2 镜像及镜像站](https://docs.vllm.ai/projects/ascend/en/v0.32.0rc/getting_started/installation.html#pull-the-image)
 
-已有 PyPTO 宿主环境可以通过 `PYPTO_ENV` 激活，同时用 `BENCH_PYTHON` 指向安装了 `transformers` 和 `httpx` 的 Python 3.10+。走宿主环境时清除 `PYPTO_IMAGE` 和 `BENCH_IMAGE` 的自定义值。 [TP4 runtime 要求](https://github.com/wangzili121/Qwen3.8-27B/tree/66f4f26a513da55d0f72be1b21b12df36a0ec47a/pypto-serving-qwen3.8-27B-tp4#run)
+已有 PyPTO 宿主环境可以通过 `PYPTO_ENV` 激活，显式设置已转换的 `ORTHRUS_HEAD`，再用 `BENCH_PYTHON` 指向安装了 `transformers` 和 `httpx` 的 Python 3.10+。走宿主环境时清除 `PYPTO_IMAGE` 和 `BENCH_IMAGE` 的自定义值。 [TP4 runtime 要求](https://github.com/wangzili121/Qwen3.8-27B/tree/4f14ac98cce4bbb4b590de0f5cfa5c369ffec484/pypto-serving-qwen3.8-27B-tp4#run)
 
 ## 短测与正式运行
 
-短测每个数据集取前 8 道、最多生成 64 token，先验最小和最大并发。首次启动仍要加载模型和准备设备图。
+短测每个数据集取前 8 道，先验最小和最大并发。两种模式均保留 DSpark 的每题 2048 新 token 预算及 EOS。使用新的结果目录，避免与旧的 64-token 短测混用。首次启动仍要加载模型和准备设备图。
 
 ```bash
 RUN_DIR="$WORK/results/tp4-deepspec-smoke-$(date +%Y%m%d-%H%M%S)" \

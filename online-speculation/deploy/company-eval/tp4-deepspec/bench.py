@@ -181,7 +181,7 @@ async def run(args):
     fixture = json.loads(data)
     if (fixture["revision"], fixture["context"], fixture["max_tokens"]) != (REVISION, CONTEXT, OUTPUT):
         raise ValueError("Expected the pinned DeepSpec fixture")
-    max_tokens = 64 if args.smoke else OUTPUT
+    max_tokens = fixture["max_tokens"]
     header = dict(fixture_sha256=digest(data), smoke=args.smoke, max_tokens=max_tokens,
                   context=CONTEXT, temperature=0, top_p=1, cards=args.cards,
                   model_files=fixture["model_files"], host=os.getenv("BENCH_HOST") or socket.gethostname())

@@ -32,15 +32,18 @@ DATA_DIR=${DATA_DIR:-"$RUN_DIR/data"}
 mkdir -p "$DATA_DIR"
 DATA_DIR=$(cd "$DATA_DIR" && pwd -P)
 if [[ "$arm_selection" != mtp3 ]]; then
-    : "${ORTHRUS_HEAD:?Set ORTHRUS_HEAD to the converted Orthrus head directory}"
     : "${PYPTO_REPO:?Set PYPTO_REPO to the Qwen3.8-27B checkout}"
-    ORTHRUS_HEAD=$(cd "$ORTHRUS_HEAD" && pwd -P)
     PYPTO_REPO=$(cd "$PYPTO_REPO" && pwd -P)
     GIT_REV=$(git -C "$PYPTO_REPO" rev-parse HEAD)
     if [[ "$GIT_REV" != "$PYPTO_REV" ]] || ! git -C "$PYPTO_REPO" diff --quiet HEAD -- "$PYPTO_SUBDIR"; then
         printf 'Expected a clean PyPTO serving tree at %s, found %s\n' "$PYPTO_REV" "$GIT_REV" >&2
         exit 2
     fi
+    if [[ -z "${ORTHRUS_HEAD:-}" ]]; then
+        ORTHRUS_HEAD=$(MODEL_ROOT="$MODEL_ROOT" PYPTO_IMAGE="$PYPTO_IMAGE" bash prepare-head.sh)
+    fi
+    ORTHRUS_HEAD=$(cd "$ORTHRUS_HEAD" && pwd -P)
+    printf 'Orthrus head: %s\n' "$ORTHRUS_HEAD"
 fi
 
 bench() {
@@ -138,6 +141,17 @@ for path in [head / f"rank{i}.safetensors" for i in range(tp)] + [head / "manife
 print(digest.hexdigest())
 PY
 )
+    printf 'Orthrus head SHA256: %s\n' "$head_hash"
+    if [[ -f "$ORTHRUS_HEAD/conversion.json" ]]; then
+        if [[ -f "$RUN_DIR/head-conversion.json" ]]; then
+            cmp "$ORTHRUS_HEAD/conversion.json" "$RUN_DIR/head-conversion.json" || {
+                printf 'The requested head differs from the one recorded in this RUN_DIR. Use a new RUN_DIR.\n' >&2
+                exit 2
+            }
+        else
+            cp -- "$ORTHRUS_HEAD/conversion.json" "$RUN_DIR/head-conversion.json"
+        fi
+    fi
 fi
 
 smoke_flag=()
