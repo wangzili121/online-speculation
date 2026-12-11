@@ -1,6 +1,6 @@
 # Orthrus K16 · 冻结权重子层消融
 
-复用一轮已完成的黄区 K16 评测的镜像、TP2 head、tokenized 请求和 greedy AR 输出。每组都重新跑请求。只替换容器内的两个 draft 内核源文件，改动保存在本次结果目录。Target 验证、正式 KV/GDN 状态、块宽和预训练权重沿用原路径。脚本适配 `cf702309` 的 PyPTO 起草图，遇到不匹配的源码锚点会在占卡前退出。
+复用一轮已完成的黄区 K16 评测的镜像、TP2 head、tokenized 请求和 greedy AR 输出。每组都重新跑请求。实验通过挂载在容器中替换两个 draft 内核源文件，复用本地已有镜像。Target 验证、正式 KV/GDN 状态、块宽和预训练权重沿用原路径。脚本适配 `cf702309` 的 PyPTO 起草图，遇到不匹配的源码锚点会在占卡前退出。
 
 | 组 | 跳过的 draft 计算（原模型 0-based 层号） |
 | --- | --- |
@@ -15,7 +15,7 @@
 
 ## 黄区执行
 
-从本实验分支进入 `k16-sublayers` 目录。设置 `K16_RUN` 为最新 **已完成 K16** 结果目录（含 `report.json`、`workload.json`，报告含 `ar_stream`）。设置 `HEAD_ROOT` 为该次运行的 **转换后 TP2 head**。若保存在原工作目录的 `heads` 缓存，可省略，由报告中的 SHA-256 自动选取。
+从本实验分支进入 `k16-sublayers` 目录。将 `K16_RUN` 指到梁博最新权重对应的已完成 **全层、TP2、并发 1、greedy K16** 结果目录。目录需要包含 `report.json` 和 `workload.json`，报告需要包含 `phases.ar_stream`。脚本从报告定位镜像，并在 `$WORK_ROOT/heads` 下按 SHA-256 查找同一次运行的转换后 head。若 head 另存，设置 `HEAD_ROOT` 指向含 `manifest.json` 和两份分片的目录。
 
 ```bash
 git clone --depth 1 --single-branch --branch codex/qwen38-k16-sublayer-ablation \
@@ -23,20 +23,24 @@ git clone --depth 1 --single-branch --branch codex/qwen38-k16-sublayer-ablation 
 cd orthrus-k16-ablation/online-speculation/deploy/company-eval/k16-sublayers
 export K16_RUN=/path/to/latest-eval/k16
 export MODEL_ROOT=/workspace/models/wangzili/Qwen3.8-27B
-export HEAD_ROOT=/path/to/converted/tp2/head
+export WORK_ROOT=/workspace/models/wangzili/orthrus-eval-work
 export NPU_DEVICES=4,5   # 换成已分配的卡号
+npu-smi info
 
-ARMS='base ffn-middle4' bash run.sh .. "$K16_RUN" \
+# 先验证四套设备图。每个数据集 1 条请求，每条最多 64 个输出 token。
+export ARMS='base ffn-middle4 gdn-middle3 full-middle1'
+bash run.sh .. "$K16_RUN" \
   --datasets gsm8k alpaca --per-dataset 1 --cap 64
 
+# 第一轮筛选。每个数据集 4 条请求，沿用原评测输出上限。
 bash run.sh .. "$K16_RUN" \
-  --datasets gsm8k alpaca livecodebench --per-dataset 4
+  --datasets alpaca livecodebench gsm8k --per-dataset 4
 ```
 
-第一条用两条短请求确认每组可以编译、输出一致、有真实起草轮次。第二条默认沿用原报告输出上限，取四条覆盖输出长度范围的已保存请求。测全部请求用 `--per-dataset 0`，在 `--datasets` 中列出所需数据集。默认复用原报告的 verifier 策略，可以用 `--one-pass` 给所有组固定同一个单次 K16 verifier。仅在原镜像没有保留时用 `EVAL_IMAGE` 显式指定同版本镜像。宿主机没有安装 Ascend Docker Runtime 时可沿用已有的 `NPU_MODE=manual` 配置。
+短测确认每组可以编译、输出一致、有真实起草轮次。第一轮每个数据集选取覆盖参考输出长度范围的四条请求。默认复用原报告的 verifier 策略。原镜像 ID 在当前机器不可用时，可用 `EVAL_IMAGE` 指向本机已有的同版本镜像。宿主机沿用手动设备映射时设置 `NPU_MODE=manual`。
 
 如果模型目录是包含宿主机绝对路径软链接的视图，将 `MODEL_ASSETS` 设为这些链接指向的模型根目录。该目录会以原路径只读挂入容器。
 
-终端打印结果路径。回传 `comparison.csv`、`status.csv` 即可，失败组补该组 `run.log` 末尾。汇总只使用完整且与 AR token 一致的组。表中有包含 prefill 的端到端吞吐、解码整轮时间、起草和验证时间、每轮接受与提交数，以及相对本次同卡原版 K16 的变化。
+终端打印结果路径。回传 `comparison.csv`、`status.csv` 即可，失败组补该组 `run.log` 末尾。汇总只使用完整且与 AR token 一致的组。先看包含 prefill 的 `e2e_tok_s` 和 `e2e_vs_base_pct`，再用 `decode_ms_per_token` 判断省下的整轮时间是否抵掉每轮有效提交数的降幅。这个字段只计算 decode，剔除 prefill 产出的首 token。
 
-建议先比较中间四层的四种裁剪。以相同请求的完整吞吐排序，检查省下的整轮时间是否抵掉有效提交数的降幅。四题筛选中的最好项，再扩大到其余弱项和数学强项。
+筛出稳定更快的一组后，将 `ARMS` 设为 `base` 加该组，用 `--per-dataset 0` 对请求全量复测。下一轮若 FFN 胜出，可比较 `ffn-early4`、`ffn-middle4` 和 `ffn-late4`。`layer-middle4` 可作为更激进的对照单独测。
