@@ -15,6 +15,10 @@
 
 ## 黄区执行
 
+梁博九数据集一次验完 K16 的原始评测可以用 `bash run-yellow-zone.sh` 直接定位。它按同一份参考报告的 SHA-256 找出结果目录，沿用其镜像和 TP2 head，为四组开启一次验证 K16。默认使用原来的 4、5 卡，短测通过后自动开始正式筛选。终端打印的结果目录下有 `smoke` 和 `screen` 两个子目录。
+
+## 手动指定其他 K16 评测
+
 从本实验分支进入 `k16-sublayers` 目录。将 `K16_RUN` 指到梁博最新权重对应的已完成 **全层、TP2、并发 1、greedy K16** 结果目录。目录需要包含 `report.json` 和 `workload.json`，报告需要包含 `phases.ar_stream`。脚本从报告定位镜像，并在 `$WORK_ROOT/heads` 下按 SHA-256 查找同一次运行的转换后 head。若 head 另存，设置 `HEAD_ROOT` 指向含 `manifest.json` 和两份分片的目录。
 
 ```bash
