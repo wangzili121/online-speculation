@@ -13,8 +13,14 @@ CONTEXT = 4096
 OUTPUT = 2048
 DATASETS = {
     "gsm8k": (500, "63330a20a17f416fdfca978ebcd5124f8da5546affb3a079b65a6e8daf42b41f"),
+    "math500": (500, "4f530d9d3126dca41c12a96e78ec0dd460b7202052ba86101c4da159cea33aac"),
+    "aime25": (30, "b8835996839caa1d982c5bb9ecaeca636424f0b8ed9f33a40b084feb1c1766d0"),
+    "humaneval": (164, "7aaed6a3987007ecee4851ee4572fde214aa2a36ae83fa21be9c5f443aa71675"),
+    "mbpp": (256, "019b981f7122e39ce58866cf93f4206511c72532cb537bbaf298753a0f128ba7"),
     "livecodebench": (500, "40ed536492f331ac27b3b68506072366ca1d3a304b92c31d822574e778c87318"),
     "mt-bench": (80, "df05defbcea350dff39f7d2996a7cba8a029e6e06069dfcdab11ceb998d743b0"),
+    "alpaca": (500, "c1f1623ac08e4c4f024604bb2689a024963eb7eb9dbbc29e57dda5a11d87e07b"),
+    "arena-hard-v2": (500, "e5fcce94ffb1a2ef2082b5c63ac36608f2b7faf00da13ecb94ce2adc649b7b91"),
 }
 
 
@@ -46,7 +52,7 @@ def read_source(cache, dataset, expected):
         cache.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     return [(index, json.loads(row)["turns"][0])
-            for index, row in enumerate(data.decode().splitlines()) if row.strip()]
+            for index, row in enumerate(data.decode().split("\n")) if row.strip()]
 
 
 def main():
@@ -54,6 +60,7 @@ def main():
     parser.add_argument("--model", required=True, type=Path)
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--limit", type=int, default=64, help="Eligible official prompts per dataset; zero uses all")
     args = parser.parse_args()
 
     from transformers import AutoTokenizer
@@ -66,14 +73,16 @@ def main():
         raise ValueError("The PyPTO EOS set would differ from the DeepSpec generation_config EOS set")
     model_files = {name: digest((args.model / name).read_bytes())
                    for name in ("config.json", "generation_config.json", "model.safetensors.index.json")}
-    rows = {}
+    if args.limit < 0:
+        parser.error("--limit must be nonnegative")
+    rows, excluded = {}, {}
     for dataset, (samples, expected) in DATASETS.items():
         source = read_source(args.data, dataset, expected)
         if len(source) < samples:
             raise ValueError(f"{dataset}: expected at least {samples} source rows")
         if len(source) > samples:
             random.Random(SEED).shuffle(source)
-        rows[dataset] = []
+        rows[dataset], excluded[dataset] = [], []
         for index, prompt in source[:samples]:
             chat = tokenizer.apply_chat_template(
                 [{"role": "user", "content": prompt}], tokenize=False,
@@ -81,15 +90,20 @@ def main():
             ids = tokenizer(chat, add_special_tokens=False)["input_ids"]
             if not ids:
                 raise ValueError(f"{dataset}:{index}: tokenized prompt is empty")
+            if len(ids) + OUTPUT > CONTEXT:
+                excluded[dataset].append(f"{dataset}:{index}")
+                continue
             rows[dataset].append({"id": f"{dataset}:{index}", "tokens": ids})
+        if args.limit:
+            rows[dataset] = rows[dataset][:args.limit]
         sizes = [len(row["tokens"]) for row in rows[dataset]]
-        print(f"{dataset}: {len(sizes)} prompts, input {min(sizes)}–{max(sizes)} tokens", flush=True)
+        print(f"{dataset}: {len(sizes)} prompts, input {min(sizes)}–{max(sizes)} tokens; {len(excluded[dataset])} over the context budget", flush=True)
     required_context = max(len(row["tokens"]) for cohort in rows.values() for row in cohort) + OUTPUT
     if required_context > CONTEXT:
         raise ValueError(f"The full DeepSpec workload needs a service window of at least {required_context} tokens")
     print(f"All prompts fit: required window {required_context}, serving window {CONTEXT}", flush=True)
     write_json(args.output, dict(revision=REVISION, seed=SEED, context=CONTEXT, max_tokens=OUTPUT,
-                                 source_sha256={key: value[1] for key, value in DATASETS.items()}, model_files=model_files, eos=stop_ids, rows=rows))
+                                 source_sha256={key: value[1] for key, value in DATASETS.items()}, model_files=model_files, eos=stop_ids, rows=rows, excluded=excluded, limit=args.limit))
 
 
 if __name__ == "__main__":

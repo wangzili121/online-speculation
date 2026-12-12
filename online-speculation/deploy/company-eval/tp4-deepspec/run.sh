@@ -15,11 +15,25 @@ BENCH_IMAGE=${BENCH_IMAGE-$PYPTO_IMAGE}
 PORT=${PORT:-18761}
 CONCURRENCY=${CONCURRENCY:-1,2,4,8}
 MODE=${1:-full}
+BENCH_SUITE=${BENCH_SUITE:-deepspec}
+BLUEPRINT_PROFILE=${BLUEPRINT_PROFILE:-short}
+EVAL_CONTEXT=4096
+STEP_BUDGET=2048
+KV_BUDGET=32768
+GPU_FRACTION=.75
+case "$BENCH_SUITE/$BLUEPRINT_PROFILE" in
+    deepspec/short|blueprint/short) ;;
+    blueprint/long) EVAL_CONTEXT=262144; STEP_BUDGET=4096; KV_BUDGET=262144; GPU_FRACTION=.85 ;;
+    *) printf 'Invalid benchmark suite/profile
+' >&2; exit 2 ;;
+esac
+export EVAL_CONTEXT
 arm_selection=${ARM:-both}
 case "$arm_selection" in
+    all) arms=(ar mtp3 orthrus) ;;
     both) arms=(mtp3 orthrus) ;;
-    mtp3|orthrus) arms=("$arm_selection") ;;
-    *) printf 'ARM must be both, mtp3 or orthrus\n' >&2; exit 2 ;;
+    ar|mtp3|orthrus) arms=("$arm_selection") ;;
+    *) printf 'ARM must be all, both, ar, mtp3 or orthrus\n' >&2; exit 2 ;;
 esac
 if [[ "$MODE" != full && "$MODE" != smoke ]] || (( $# > 1 )); then
     printf 'Usage: bash run.sh smoke|full\n' >&2
@@ -39,11 +53,13 @@ if [[ "$arm_selection" != mtp3 ]]; then
         printf 'Expected a clean PyPTO serving tree at %s, found %s\n' "$PYPTO_REV" "$GIT_REV" >&2
         exit 2
     fi
-    if [[ -z "${ORTHRUS_HEAD:-}" ]]; then
+    if [[ "$arm_selection" != ar && -z "${ORTHRUS_HEAD:-}" ]]; then
         ORTHRUS_HEAD=$(MODEL_ROOT="$MODEL_ROOT" PYPTO_IMAGE="$PYPTO_IMAGE" bash prepare-head.sh)
     fi
-    ORTHRUS_HEAD=$(cd "$ORTHRUS_HEAD" && pwd -P)
-    printf 'Orthrus head: %s\n' "$ORTHRUS_HEAD"
+    if [[ "$arm_selection" != ar ]]; then
+        ORTHRUS_HEAD=$(cd "$ORTHRUS_HEAD" && pwd -P)
+        printf 'Orthrus head: %s\n' "$ORTHRUS_HEAD"
+    fi
 fi
 
 bench() {
@@ -57,7 +73,7 @@ bench() {
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
         -v "$RUN_DIR:$RUN_DIR" -v "$DATA_DIR:$DATA_DIR" -w "$PWD")
-    if [[ "$arm_selection" != mtp3 ]]; then
+    if [[ -n "${ORTHRUS_HEAD:-}" && "$arm_selection" != mtp3 ]]; then
         opts+=(-v "$ORTHRUS_HEAD:$ORTHRUS_HEAD:ro")
     fi
     docker run "${opts[@]}" --entrypoint "${BENCH_IMAGE_PYTHON:-/opt/orthrus-runtime/bin/python}" \
@@ -111,14 +127,21 @@ if [[ "$arm_selection" != orthrus ]]; then
 fi
 bench -c 'import httpx'
 incoming="$RUN_DIR/fixture.pending.json"
-bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming"
+if [[ "$BENCH_SUITE" == deepspec ]]; then
+    bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}"
+else
+    read -r AIPERF_CLIENT <"$BENCH_STATE/aiperf/client"
+    bp_smoke=()
+    [[ "$MODE" != smoke ]] || bp_smoke=(--smoke)
+    bench blueprint-fixture.py --model "$MODEL_ROOT" --out "$incoming"         --profile "$BLUEPRINT_PROFILE" --concurrency "$CONCURRENCY" "${bp_smoke[@]}"
+fi
 if [[ -f "$RUN_DIR/fixture.json" ]]; then
     cmp "$incoming" "$RUN_DIR/fixture.json" || { printf 'Fixture differs from saved results\n' >&2; exit 2; }
     rm -- "$incoming"
 else
     mv -- "$incoming" "$RUN_DIR/fixture.json"
 fi
-if [[ "$arm_selection" != mtp3 ]]; then
+if [[ "$arm_selection" != mtp3 && "$arm_selection" != ar ]]; then
 head_hash=$(bench - "$ORTHRUS_HEAD" "$MODEL_ROOT" <<'PY'
 import hashlib, json, pathlib, sys
 head, model = map(pathlib.Path, sys.argv[1:])
@@ -186,13 +209,19 @@ pypto_devices=$NPU_DEVICES
 if [[ -n "$PYPTO_IMAGE" ]]; then
     pypto_devices=0,1,2,3
 fi
-pypto_args=(--model-root "$MODEL_ROOT" --orthrus-head "${ORTHRUS_HEAD:-}"
-    --devices "$pypto_devices" --tp 4 --ep 1 --dp 1 --speculative-method orthrus --mtp-draft-count 0
-    --max-model-len 4096 --max-output-tokens 2048 --max-num-seqs 8 --max-num-batched-tokens 2048
-    --mixed-prefill-chunk-tokens 0 --kv-page-tokens 128 --kv-admission-budget-tokens 0
-    --no-enable-prefix-caching --startup-timeout-s 1500 --simpler-device-strace 0 --clock-alignment 0
+pypto_args=(--model-root "$MODEL_ROOT"
+    --devices "$pypto_devices" --tp 4 --ep 1 --dp 1 --mtp-draft-count 0
+    --max-model-len "$EVAL_CONTEXT" --max-output-tokens 2048 --max-num-seqs 8 --max-num-batched-tokens "$STEP_BUDGET"
+    --mixed-prefill-chunk-tokens 0 --kv-page-tokens 128 --kv-admission-budget-tokens "$KV_BUDGET"
+    --no-enable-prefix-caching --startup-timeout-s 2400 --simpler-device-strace 0 --clock-alignment 0
     --host 127.0.0.1 --port "$PORT" --served-model-name qwen38-tp4)
 start_pypto() {
+    local spec="$1"
+    shift
+    local spec_args=(--speculative-method none)
+    if [[ "$spec" == orthrus ]]; then
+        spec_args=(--speculative-method orthrus --orthrus-head "$ORTHRUS_HEAD")
+    fi
     if [[ -n "$PYPTO_IMAGE" ]]; then
         local opts=() dev mount logical
         if [[ -n "$container" ]]; then
@@ -210,26 +239,29 @@ start_pypto() {
         for mount in /usr/local/Ascend/driver /usr/local/dcmi /etc/ascend_install.info; do
             [[ ! -e "$mount" ]] || opts+=(-v "$mount:$mount:ro")
         done
+        if [[ "$spec" == orthrus ]]; then
+            opts+=(-v "$ORTHRUS_HEAD:$ORTHRUS_HEAD:ro")
+        fi
+        opts+=(-e EVAL_CONTEXT -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
         exec docker run --rm --pull=never --network=host --runtime=runc --shm-size=16g \
             "${opts[@]}" -v "$PYPTO_REPO:/serving:ro" \
-            -v "$MODEL_ROOT:$MODEL_ROOT:ro" -v "$ORTHRUS_HEAD:$ORTHRUS_HEAD:ro" \
+            -v "$MODEL_ROOT:$MODEL_ROOT:ro" \
             -v "$RUN_DIR/pypto-work:/work" -w /work --entrypoint /bin/bash "$PYPTO_IMAGE" -c '
             set -eo pipefail
             source /opt/runtime-env.sh
             unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE
             export PYTHON=/opt/orthrus-runtime/bin/python TORCH_DEVICE_BACKEND_AUTOLOAD=0
             export ASCEND_PROCESS_LOG_PATH=/work/ascend-log ASCEND_GLOBAL_LOG_LEVEL=3
-            export PYPTO_ORTHRUS_DIRECT_COMMIT=1 PYPTO_ORTHRUS_PACKED_DRAFT=1
-            export PYPTO_ORTHRUS_PAIRED_VERIFY=1 PYPTO_ORTHRUS_FOUR_LANE=1 PYPTO_ORTHRUS_EIGHT_LANE=1
-            export PYPTO_ORTHRUS_REDUCE_WORKERS=16 TP4_HOST_PROFILE=0 PYPTO_RUNTIME_LOG=warn
+            source /orthrus-env.sh
+            export TP4_HOST_PROFILE=0 PYPTO_RUNTIME_LOG=warn
             export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/work/jit-cache SIMPLER_HOST_STRACE_ENABLE=0
             export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
             if [[ "${TP4_DEVICE_PREFLIGHT:-0}" == 1 ]]; then
                 "$PYTHON" /device_probe.py 0 1 2 3
             fi
             exec bash "$@"
-        ' _ "/serving/$PYPTO_SUBDIR/run.sh" "${pypto_args[@]}" "$@"
+        ' _ "/serving/$PYPTO_SUBDIR/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
     fi
     if [[ -n "${PYPTO_ENV:-}" ]]; then
         set +u
@@ -237,15 +269,14 @@ start_pypto() {
         set -u
     fi
     unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE
-    export PYPTO_ORTHRUS_DIRECT_COMMIT=1 PYPTO_ORTHRUS_PACKED_DRAFT=1
-    export PYPTO_ORTHRUS_PAIRED_VERIFY=1 PYPTO_ORTHRUS_FOUR_LANE=1 PYPTO_ORTHRUS_EIGHT_LANE=1
-    export PYPTO_ORTHRUS_REDUCE_WORKERS=16 TP4_HOST_PROFILE=0
+    source ./orthrus-env.sh
+    export TP4_HOST_PROFILE=0
     export PYPTO_RUNTIME_LOG=warn SIMPLER_HOST_STRACE_ENABLE=0 TORCH_DEVICE_BACKEND_AUTOLOAD=0
     export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
     mkdir -p "$RUN_DIR/pypto-work/ascend-log"
     cd "$RUN_DIR/pypto-work"
     export PYPTO_CACHE=1 PYPTO_CACHE_DIR="${PYPTO_CACHE_DIR:-$PWD/jit-cache}"
-    exec bash "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "${pypto_args[@]}" "$@"
+    exec bash "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
 }
 if [[ "$arm_selection" != mtp3 ]]; then
     pypto_id=host
@@ -253,7 +284,12 @@ if [[ "$arm_selection" != mtp3 ]]; then
         pypto_id=$(docker image inspect --format '{{.Id}}' "$PYPTO_IMAGE")
         bash setup.sh --check-runtime "$pypto_id" >"$RUN_DIR/pypto-runtime.log"
     fi
-    (start_pypto --check-config) >"$RUN_DIR/pypto-config.json"
+    if [[ "$arm_selection" != ar ]]; then
+        (start_pypto orthrus --check-config) >"$RUN_DIR/pypto-config.json"
+    fi
+    if [[ "$arm_selection" == all || "$arm_selection" == ar ]]; then
+        (start_pypto ar --check-config) >"$RUN_DIR/ar-config.json"
+    fi
 fi
 
 start_vllm() {
@@ -288,8 +324,8 @@ PY
       export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/dcmi:${LD_LIBRARY_PATH:-}
       exec env -u ASCEND_RT_VISIBLE_DEVICES python -u -m vllm.entrypoints.openai.api_server "$@"
     ' _ --host 127.0.0.1 --port "$PORT" --model /models/qwen --served-model-name qwen38-tp4 \
-        --tensor-parallel-size 4 --dtype bfloat16 --max-model-len 4096 --max-num-seqs 8 \
-        --max-num-batched-tokens 2048 --gpu-memory-utilization .75 --enable-chunked-prefill \
+        --tensor-parallel-size 4 --dtype bfloat16 --max-model-len "$EVAL_CONTEXT" --max-num-seqs 8 \
+        --max-num-batched-tokens "$STEP_BUDGET" --gpu-memory-utilization "$GPU_FRACTION" --enable-chunked-prefill \
         --no-enable-prefix-caching --limit-mm-per-prompt '{"image":0,"video":0}' \
         --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4,8,16,24,32]}' \
         --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
@@ -304,26 +340,66 @@ for arm in "${arms[@]}"; do
         (start_vllm) >>"$RUN_DIR/mtp3-server.log" 2>&1 &
     else
         [[ -z "$PYPTO_IMAGE" ]] || container="qwen38-deepspec-pypto-${PORT}-$$"
-        identity="$GIT_REV/$pypto_id/$head_hash/orthrus-k16/tp4"
-        (start_pypto) >>"$RUN_DIR/orthrus-server.log" 2>&1 &
+        identity="$GIT_REV/$pypto_id/${head_hash:-}/$arm/tp4"
+        (start_pypto "$arm") >>"$RUN_DIR/$arm-server.log" 2>&1 &
     fi
     server_pid=$!
-    for ((attempt=0; attempt<900; attempt++)); do
+    healthy=0
+    for ((attempt=0; attempt<1200; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || {
             printf '%s exited during startup. See %s/%s-server.log\n' "$arm" "$RUN_DIR" "$arm" >&2
             exit 1
         }
         if curl --noproxy '*' --silent --fail --max-time 2 "http://127.0.0.1:$PORT/health" >/dev/null; then
+            healthy=1
             break
         fi
         sleep 2
     done
-    bench bench.py "$arm" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
-        --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$CONCURRENCY" \
-        --orthrus-runtime-devices "$pypto_devices" \
-        --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}"
+    [[ "$healthy" == 1 ]] || { printf "%s health check timed out\n" "$arm" >&2; exit 1; }
+    if [[ "$BENCH_SUITE" == deepspec ]]; then
+        bench bench.py "$arm" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
+            --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$CONCURRENCY" \
+            --orthrus-runtime-devices "$pypto_devices" \
+            --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}"
+    else
+        if [[ ! -f "$RUN_DIR/$arm/plan.json" ]]; then
+            bench - "$RUN_DIR/$arm-deployment.json" "$arm" "$NPU_DEVICES" "$MODEL_ROOT" "$identity" "${head_hash:-}" <<'PYMETA'
+import json, hashlib, os, socket, sys
+from pathlib import Path
+result, arm, cards, model, software, head = sys.argv[1:]
+root = Path(model)
+def digest(file):
+    return hashlib.sha256((root / file).read_bytes()).hexdigest()
+data = dict(arm=arm, host=os.getenv("BENCH_HOST") or socket.gethostname(),
+            physical_cards=list(map(int, cards.split(","))), tp=4, dp=1, pd_mode="pd-hybrid",
+            model_index_sha256=digest("model.safetensors.index.json"),
+            tokenizer_sha256=digest("tokenizer.json"), software=software)
+if arm == "orthrus":
+    data["head_sha256"] = head
+Path(result).write_text(json.dumps(data, indent=2) + "\n")
+PYMETA
+            # AIPerf uses the public vLLM image for its Python interpreter only.
+            docker run --rm --pull=never --network=host --user "$(id -u):$(id -g)" --entrypoint "$AIPERF_CLIENT/bin/python" \
+                -e HOME=/tmp -e HF_HUB_OFFLINE=1 -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub" \
+                -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 \
+                -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf:ro" -v "$PWD:$PWD:ro" -v "$RUN_DIR:$RUN_DIR" \
+                "$VLLM_IMAGE" "$PWD/blueprint-replay.py" --execute --warmup-wave --metrics-path /metrics \
+                --aiperf "$AIPERF_CLIENT/bin/aiperf" --fixture "$RUN_DIR/fixture.json" \
+                --url "http://127.0.0.1:$PORT" --model qwen38-tp4 \
+                --tokenizer-repo-id co-agent-serving/Qwen3.8-27B --out "$RUN_DIR/$arm" \
+                --deployment-record "$RUN_DIR/$arm-deployment.json"
+        else
+            printf 'Existing Blueprint plan for %s. Use a fresh directory for a rerun.\n' "$arm" >&2
+            exit 2
+        fi
+    fi
     cleanup
 done
-if [[ -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
-    bench bench.py report --output "$RUN_DIR" --concurrency "$CONCURRENCY"
+if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
+    bench bench.py report --output "$RUN_DIR" --concurrency "$CONCURRENCY" "${smoke_flag[@]}"
+elif [[ "$BENCH_SUITE" == blueprint && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
+    bench blueprint-report.py --ar "$RUN_DIR/ar" --mtp3 "$RUN_DIR/mtp3" --orthrus "$RUN_DIR/orthrus" \
+        --require-complete-fixture --require-deployment-records --require-warmup-wave \
+        --out "$RUN_DIR/summary.json"
 fi

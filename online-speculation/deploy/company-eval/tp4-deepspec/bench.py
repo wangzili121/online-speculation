@@ -163,11 +163,12 @@ def percentile(values, fraction):
 
 def summarize(records, wall_s, stats):
     out = sum(row["completion_tokens"] for row in records)
+    rounds, proposed = stats.get("rounds", 0), stats.get("proposed", 0)
     result = dict(requests=len(records), output_tokens=out, wall_s=wall_s, tok_s=out / wall_s,
                   cap_hits=sum(row["finish"] == "length" for row in records), **stats,
-                  draft_accepted_per_round=stats["accepted"] / stats["rounds"],
-                  acceptance_length=1 + stats["accepted"] / stats["rounds"],
-                  acceptance_rate=stats["accepted"] / stats["proposed"])
+                  draft_accepted_per_round=stats["accepted"] / rounds if rounds else None,
+                  acceptance_length=1 + stats["accepted"] / rounds if rounds else None,
+                  acceptance_rate=stats["accepted"] / proposed if proposed else None)
     for metric in ("ttft_ms", "tpot_ms", "e2e_ms"):
         values = sorted(row[metric] for row in records if row[metric] is not None)
         result[f"{metric}_mean"] = statistics.mean(values) if values else None
@@ -181,7 +182,7 @@ async def run(args):
     fixture = json.loads(data)
     if (fixture["revision"], fixture["context"], fixture["max_tokens"]) != (REVISION, CONTEXT, OUTPUT):
         raise ValueError("Expected the pinned DeepSpec fixture")
-    max_tokens = fixture["max_tokens"]
+    max_tokens = 32 if args.smoke else fixture["max_tokens"]
     header = dict(fixture_sha256=digest(data), smoke=args.smoke, max_tokens=max_tokens,
                   context=CONTEXT, temperature=0, top_p=1, cards=args.cards,
                   model_files=fixture["model_files"], host=os.getenv("BENCH_HOST") or socket.gethostname())
@@ -189,7 +190,7 @@ async def run(args):
                                  limits=httpx.Limits(max_connections=8, max_keepalive_connections=8)) as client:
         model = await ready(client, args.server_pid, args.ready_timeout, args.model_name)
         health = None
-        if args.arm == "orthrus":
+        if args.arm in ("ar", "orthrus"):
             response = await client.get("/health")
             response.raise_for_status()
             health = response.json()
@@ -198,14 +199,12 @@ async def run(args):
             expected = dict(tp=4, dp=1, ep=1, devices=list(map(int, runtime_devices.split(","))),
                             max_model_len=CONTEXT, max_output_tokens=OUTPUT, max_num_seqs=8,
                             max_num_batched_tokens=2048, kv_page_tokens=128, prefix_cache=False,
-                            speculative_method="orthrus", mtp_draft_count=0)
+                            speculative_method="orthrus" if args.arm == "orthrus" else "none", mtp_draft_count=0)
             if any(cfg.get(key) != value for key, value in expected.items()):
                 raise ValueError(f"Unexpected effective PyPTO config: {cfg}")
-        for dataset, (samples, _) in DATASETS.items():
-            if len(fixture["rows"][dataset]) != samples:
-                raise ValueError(f"{dataset}: expected {samples} official sample IDs")
-            rows = fixture["rows"][dataset][:8 if args.smoke else samples]
+        for dataset in (("gsm8k", "livecodebench") if args.smoke else DATASETS):
             for concurrency in args.concurrency:
+                rows = fixture["rows"][dataset][:concurrency] if args.smoke else fixture["rows"][dataset]
                 path = args.output / args.arm / dataset / f"c{concurrency}.json"
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
                                   launch=args.launch_identity, **header)
@@ -217,23 +216,25 @@ async def run(args):
                 print(f"{args.arm} {dataset} c{concurrency} ({len(rows)} requests)", flush=True)
                 await cohort(client, args, rows[:max(2, concurrency)], concurrency,
                              min(64, max_tokens), fixture["eos"], progress=False)
-                before = await counters(client, args.arm)
+                before = await counters(client, args.arm) if args.arm != "ar" else {}
                 records, wall_s = await cohort(client, args, rows, concurrency, max_tokens,
                                                fixture["eos"], progress=True)
-                after = await counters(client, args.arm)
+                after = await counters(client, args.arm) if args.arm != "ar" else {}
                 stats = {key: after[key] - value for key, value in before.items()}
-                if (min(stats.values()) < 0 or not (0 < stats["rounds"] <= stats["proposed"])
+                if args.arm != "ar" and (min(stats.values()) < 0 or not (0 < stats["rounds"] <= stats["proposed"])
                         or not (0 <= stats["accepted"] <= stats["proposed"])):
                     raise ValueError(f"{args.arm}: invalid or inactive speculation counters {stats}")
                 summary = summarize(records, wall_s, stats)
                 write_json(path, dict(provenance=provenance, model=model, health=health,
                                       summary=summary, requests=records))
-                print(f"  {summary['tok_s']:.2f} tok/s, {summary['draft_accepted_per_round']:.2f} accepted/round", flush=True)
+                accepted = summary["draft_accepted_per_round"]
+                detail = f", {accepted:.2f} accepted/round" if accepted is not None else ""
+                print(f"  {summary['tok_s']:.2f} tok/s{detail}", flush=True)
 
 
-def report(output, concurrency):
+def report(output, concurrency, smoke):
     table = []
-    for dataset in DATASETS:
+    for dataset in (("gsm8k", "livecodebench") if smoke else DATASETS):
         for active in concurrency:
             base, orthrus = (json.loads((output / arm / dataset / f"c{active}.json").read_bytes())
                              for arm in ARMS)
@@ -257,6 +258,16 @@ def report(output, concurrency):
                        token_id_differences=sum(bool(a["output_ids_sha256"] and b["output_ids_sha256"]
                                                      and a["output_ids_sha256"] != b["output_ids_sha256"])
                                                 for a, b in zip(left, right)))
+            ar_path = output / "ar" / dataset / f"c{active}.json"
+            if ar_path.is_file():
+                ar = json.loads(ar_path.read_bytes())
+                if any(ar["provenance"][k] != base["provenance"][k] for k in common):
+                    raise ValueError(f"Unmatched AR settings for {dataset} c{active}")
+                if [x["id"] for x in ar["requests"]] != [x["id"] for x in left]:
+                    raise ValueError(f"Unmatched AR requests for {dataset} c{active}")
+                row.update({f"ar_{k}": v for k, v in ar["summary"].items()})
+                row["orthrus_vs_ar_pct"] = (row["orthrus_tok_s"] / row["ar_tok_s"] - 1) * 100
+            row["ar_display"] = f"{row['ar_tok_s']:.2f}" if "ar_tok_s" in row else "—"
             table.append(row)
     fields = list(dict.fromkeys(key for row in table for key in row))
     with (output / "summary.csv").open("w", newline="", encoding="utf-8") as handle:
@@ -264,10 +275,10 @@ def report(output, concurrency):
         writer.writeheader()
         writer.writerows(table)
     lines = ["# TP4 Qwen3.8-27B SSE", "",
-             "| 数据集 | 并发 | 请求 | MTP3 tok/s | Orthrus tok/s | Orthrus vs MTP3 | MTP3 接受/轮 | Orthrus 接受/轮 | 输出长度不同 |",
-             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+             "| 数据集 | 并发 | 请求 | AR tok/s | MTP3 tok/s | Orthrus tok/s | Orthrus vs MTP3 | MTP3 接受/轮 | Orthrus 接受/轮 | 输出长度不同 |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     lines.extend(
-        "| {dataset} | {concurrency} | {requests} | {mtp3_tok_s:.2f} | {orthrus_tok_s:.2f} | "
+        "| {dataset} | {concurrency} | {requests} | {ar_display} | {mtp3_tok_s:.2f} | {orthrus_tok_s:.2f} | "
         "{orthrus_vs_mtp3_pct:+.2f}% | {mtp3_draft_accepted_per_round:.2f} | "
         "{orthrus_draft_accepted_per_round:.2f} | {output_length_differences} |".format(**row)
         for row in table)
@@ -284,7 +295,7 @@ def parse_concurrency(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=(*ARMS, "report"))
+    parser.add_argument("action", choices=(*ARMS, "ar", "report"))
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--concurrency", type=parse_concurrency, default=(1, 2, 4, 8))
@@ -298,7 +309,7 @@ def main():
     parser.add_argument("--launch-identity", default="manual")
     args = parser.parse_args()
     if args.action == "report":
-        report(args.output, args.concurrency)
+        report(args.output, args.concurrency, args.smoke)
     else:
         if args.fixture is None:
             parser.error("--fixture is required for benchmarking")

@@ -1,75 +1,43 @@
-# Qwen3.8-27B TP4 性能对照
+# Qwen3.8-27B TP4 黄区性能对照
 
-在同四张 Ascend A2 上先后运行 vLLM-Ascend 原生 MTP3 和 PyPTO Orthrus K16。两边使用同一份 BF16 基模、相同的输入 token ID、greedy、EOS、流式 SSE、连续补位和 2048-token 调度步预算。关闭前缀缓存。默认并发 1、2、4、8，各一轮。Orthrus 加载离线 head 后冻结，使用已发布的双行组、四请求和八请求路径。vLLM 使用 FULL_DECODE_ONLY 和内置三候选 MTP。
+三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
 
-| 题集 | 正式请求数 | 已核对的输入长度 |
-| --- | ---: | ---: |
-| GSM8K | 500 | 52–216 token |
-| LiveCodeBench | 500 | 232–1853 token |
-| MT-Bench | 80 | 24–371 token |
+| 套件 | 正式请求 | 并发 | 输出和计时 |
+| --- | --- | --- | --- |
+| DeepSpec | 九个公开题集，各最多 64 道，固定种子与官方顺序。AIME25 最多 30 道 | 1、2、4、8 | 4K 总上下文，最多 2,048 新 token，自然 EOS，含 prefill 的端到端 SSE |
+| Blueprint 短档 | 128/256/512/1024 输入扫描，C1 和 C4 按 Blueprint 的基本形状，512/1024 补 C2/C8 | 1、2、4、8 | 固定输入 token ID，C1 输出 64，其余输出 128，AIPerf |
+| Blueprint 长档 | 8,192 和 32,768 输入，每档至少两波请求 | 1、2、4、8 | 输出固定 1,024，AIPerf，配置最大 262,144，PyPTO 共享 KV 准入预算 262,144 |
 
-题源、抽样顺序、首轮对话、non-thinking 模板、EOS 和 2048 新 token 上限来自 DSpark 公开评测。脚本锁定 seed 980406 和 JSONL 哈希。4096 是本次共用服务窗口，1080 条请求都能保留完整的 2048 输出预算。DSpark 论文用 temperature=1，当前 TP4 Orthrus HTTP 服务只支持 greedy，所以两端都设为 temperature=0。并发档和墙钟吞吐用于本次 serving 对照。 [DSpark 论文](https://arxiv.org/html/2607.05147v1#S4.SS1) · [DeepSpec 评测代码](https://github.com/deepseek-ai/DeepSpec/blob/005e03b81cec38b7da6399833d609ee89a2587f2/eval.py) · [抽样与模板](https://github.com/deepseek-ai/DeepSpec/blob/005e03b81cec38b7da6399833d609ee89a2587f2/deepspec/eval/base_evaluator.py#L514-L542)
+Blueprint 固定长度使用同一确定性代码 token 流，warmup 先执行一波，关闭前缀缓存。32K 的 C8 在 PyPTO 会触及共享 KV 准入限制，分析时应同时检查排队和延迟。这轮对 DSpark 采用公开题源、采样上限、non-thinking 和 2,048 输出预算，三组统一 greedy。DeepSpec 输出上限与输入共同纳入 4K，超预算请求 ID 写到 fixture。可设 `DATASET_LIMIT=0` 跑所有符合条件的官方抽样题。两个套件各测一轮。Blueprint 后续的 AgentX 多轮轨迹、热前缀与客户端 C16/C32 排队档单独验收。
 
-## 黄区准备
+[DeepSpec 原始设置](https://arxiv.org/html/2607.05147v1#S4.SS1) · [Serving Blueprint 固定长度协议](https://github.com/co-agent-serving/serving-blueprint/blob/5d28dc7e5252eb68d1f99378d14fb3ee9bb269e8/references/serving-benchmark/fixed-profile.md)
 
-进入个人仓的评测目录。私有 GitHub 仓使用宿主机现有的 HTTPS PAT 凭证。
+## 准备
+
+进入现有个人仓的评测目录，更新分支后使用已有 HTTPS PAT。模型、权重、大缓存和结果放在 /workspace/models/wangzili。
 
 ```bash
-export REPO=/home/wangzili/qwen38-orthrus-after-training/online-speculation-tp4-bench
-export BENCH_BRANCH=codex/qwen38-tp4-deepspec-bench
-if [ ! -d "$REPO/.git" ]; then
-  git -c http.version=HTTP/1.1 clone --depth 1 --single-branch --sparse \
-    -b "$BENCH_BRANCH" https://github.com/wangzili121/online-speculation.git "$REPO"
-else
-  git -C "$REPO" -c http.version=HTTP/1.1 pull --ff-only
-fi
-git -C "$REPO" sparse-checkout set online-speculation/deploy/company-eval
-cd "$REPO/online-speculation/deploy/company-eval/tp4-deepspec"
-
+cd /home/wangzili/qwen38-orthrus-after-training/online-speculation-tp4-bench/online-speculation/deploy/company-eval/tp4-deepspec
 export WORK=/workspace/models/wangzili/orthrus-eval-work
 export MODEL_ROOT=/workspace/models/wangzili/Qwen3.8-27B
 export HEAD_PT=/workspace/models/wangzili/best_tpf_draft
-unset ORTHRUS_HEAD
-export DATA_DIR="$WORK/data"
 export NPU_DEVICES=4,5,6,7
-npu-smi info
-
-PIP_INDEX_URL=https://pypi.org/simple bash setup.sh
+export PIP_INDEX_URL=https://pypi.org/simple
+bash setup.sh
+bash setup-aiperf.sh
 ```
 
-将 `NPU_DEVICES` 改成同组的四张空闲卡。`HEAD_PT` 指当前的四个梁博 TP4 deployment `.pt` 所在目录。启动时按四个文件的内容选取转换缓存。任何一份更新都会重新用既有转换器检查完整 rank、训练 step 和基模身份，再生成 TP4 服务可加载的分片。日志打印训练 step、转换目录和加载的 head SHA256，结果目录保存 `head-conversion.json`，含四份原始分片的 SHA256。已经转换并且确认版本的 head 也可以显式用 `ORTHRUS_HEAD` 指定。
+setup.sh 校验和复用兼容的运行时镜像，只有镜像缺失时才构建。setup-aiperf.sh 通过 host network 安装 agentx-harness 1.0.7，在可写缓存中保存客户端，并预置离线 tokenizer。服务运行时也使用 host network，四卡探针会核对 PyPTO 容器映射后的设备。启动前确认 NPU_DEVICES 对应四张空闲物理卡。
 
-`setup.sh` 通过 HTTPS 将 PyPTO serving 的 `4f14ac9` 拉到 `$WORK/tp4-deepspec/serving`。本轮使用已优化的 4K M128 起草与验证路径，并带上该提交的 SSE 和请求唤醒优化。脚本检查本地镜像的 PyPTO `9875278`、Simpler `c1f89ea`、PTOAS `0.65` 和已安装的 runtime 扩展。找到兼容镜像就复用。缺少兼容镜像时调用同仓的 `runtime.sh`，从公网拉取 CANN 基础镜像并用 host 网络构建。评测启动时只读挂载新 serving 源码，运行时准备 K16 图。
-
-vLLM 默认使用官方 A2 Ubuntu 发布镜像 `quay.io/ascend/vllm-ascend:v0.32.0rc1`。`setup.sh` 拉取 ARM64 版本并核对镜像 ID，运行时用同一个 ID 启动。2026-12-11 确认此前的 nightly 摘要已无法从 Quay 拉取。若 Quay 下载慢，可以把 `VLLM_IMAGE` 改为官方文档列出的 `quay.nju.edu.cn/ascend/vllm-ascend:v0.32.0rc1`，脚本会校验相同的 ARM64 镜像 ID。 [官方 A2 镜像及镜像站](https://docs.vllm.ai/projects/ascend/en/v0.32.0rc/getting_started/installation.html#pull-the-image)
-
-已有 PyPTO 宿主环境可以通过 `PYPTO_ENV` 激活，显式设置已转换的 `ORTHRUS_HEAD`，再用 `BENCH_PYTHON` 指向安装了 `transformers` 和 `httpx` 的 Python 3.10+。走宿主环境时清除 `PYPTO_IMAGE` 和 `BENCH_IMAGE` 的自定义值。 [TP4 runtime 要求](https://github.com/wangzili121/Qwen3.8-27B/tree/4f14ac98cce4bbb4b590de0f5cfa5c369ffec484/pypto-serving-qwen3.8-27B-tp4#run)
-
-## 短测与正式运行
-
-短测每个数据集取前 8 道，先验最小和最大并发。两种模式均保留 DSpark 的每题 2048 新 token 预算及 EOS。使用新的结果目录，避免与旧的 64-token 短测混用。首次启动仍要加载模型和准备设备图。
+## 运行
 
 ```bash
-RUN_DIR="$WORK/results/tp4-deepspec-smoke-$(date +%Y%m%d-%H%M%S)" \
-  CONCURRENCY=1,8 bash run.sh smoke
-```
-
-短测成功后正式运行。
-
-```bash
-export RUN_DIR="$WORK/results/tp4-deepspec-full-$(date +%Y%m%d-%H%M%S)"
+export RUN_DIR="$WORK/results/tp4-deepspec-blueprint-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN_DIR"
-nohup bash run.sh full >"$RUN_DIR/driver.log" 2>&1 </dev/null &
+nohup bash run-plan.sh all >"$RUN_DIR/driver.log" 2>&1 </dev/null &
 printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 ```
 
-脚本自动从 DeepSpec 公网快照获取三个 JSONL，也接受 `DATA_DIR` 中哈希一致的已有文件。同一个结果目录用相同参数重跑可以跳过已经完成的评测单元。可用 `ARM=mtp3` 或 `ARM=orthrus` 单独跑一边。两边的报告齐全时合并成 `summary.md` 和 `summary.csv`。用 `CONCURRENCY=1,2,3,4,5,6,7,8` 可覆盖所有并发值。
+all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，通过后才启动正式两套评测。也可传 smoke 或 full。可用 RUN_BLUEPRINT_LONG=0 单独略过长档。Blueprint 独立运行时请用新结果目录。DeepSpec 可用同配置及同结果目录重跑，从已记录数据集／并发单元续测。
 
-`NPU_DEVICES` 始终填写宿主机物理卡号。PyPTO 容器将所选四张卡映射到内部的 0、1、2、3，加载模型前对四张卡各运行一次 AICore 探针。结果仍记录实际使用的物理卡。
-
-## 结果
-
-- `summary.md` 记录双方端到端吞吐、相对增益和平均接受数。
-- `summary.csv` 还记录实际输出 token 数、触顶率计数、TTFT／TPOT 均值和分位数、输出差异、原始接受与提议计数，以及 PyPTO 路径的调用次数和计时。
-- 每个数据集和并发的 JSON 有逐请求结果、输出哈希、版本和模型标识。吞吐按实际生成 token 除以完整请求流墙钟，含 prefill，预热单独计时。TTFT 取首个输出事件，TPOT 取首末输出事件间隔除以其余输出 token 数。
-- `draft_accepted_per_round` 只统计接受的草稿 token，`acceptance_length` 采用含一枚主模型 token 的口径。跨后端记录生成差异和实际输出长度，LiveCodeBench 只用于 serving 负载。
+DeepSpec 的 summary.md、summary.csv 和逐题 JSON 位于 deepspec-short-full。Blueprint 的 summary.json、各臂 AIPerf JSON/CSV、逐请求记录及计数器快照位于 blueprint-short-full 和 blueprint-long-full。跨后端的 DeepSpec 输出长度、token 和文本差异保留在报告中。Blueprint 使用固定输出并检查三臂的实际 token 数和请求成功数。
