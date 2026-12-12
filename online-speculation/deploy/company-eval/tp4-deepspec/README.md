@@ -23,7 +23,7 @@ AgentX 首次自动下载约 570 MB 原始轨迹并缓存。评测各臂离线�
 
 ## 准备
 
-进入现有个人仓的评测目录，更新分支后使用已有 HTTPS PAT。模型、权重、大缓存和结果放在 /workspace/models/wangzili。
+进入现有个人仓的评测目录，更新分支后使用已有 HTTPS PAT。模型、权重、大缓存和结果放在 /workspace/models/wangzili。DeepSpec 默认复用 orthrus-eval-work/data 下的九份 JSONL，宿主机核对 SHA-256 后才启动服务。缺文件时从同一公开版本补齐。
 
 ```bash
 cd /home/wangzili/qwen38-orthrus-after-training/online-speculation-tp4-bench/online-speculation/deploy/company-eval/tp4-deepspec

@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import json
 import random
-import urllib.request
+import sys
 from pathlib import Path
 
 REVISION = "005e03b81cec38b7da6399833d609ee89a2587f2"
@@ -35,33 +35,54 @@ def write_json(path, value):
     tmp.replace(path)
 
 
-def read_source(cache, dataset, expected):
-    path = cache / f"{dataset}.jsonl"
-    previous = cache / f"deepspec-{dataset}.jsonl"
-    if not path.exists() and previous.exists():
-        path = previous
-    if path.exists():
-        data = path.read_bytes()
-    else:
-        url = f"https://raw.githubusercontent.com/deepseek-ai/DeepSpec/{REVISION}/eval_datasets/{dataset}.jsonl"
-        with urllib.request.urlopen(url, timeout=60) as response:
-            data = response.read()
+def source_path(cache, dataset):
+    canonical = cache / f"deepspec-{dataset}.jsonl"
+    alternate = cache / f"{dataset}.jsonl"
+    return alternate if not canonical.is_file() and alternate.is_file() else canonical
+
+
+def verified_source(cache, dataset, expected):
+    path = source_path(cache, dataset)
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing {path}. Run prepare.py --sources-only on the host first.")
+    data = path.read_bytes()
     if digest(data) != expected:
         raise ValueError(f"DeepSpec checksum failed for {path}")
-    if not path.exists():
+    return data
+
+
+def prepare_sources(cache):
+    if any(not source_path(cache, dataset).is_file() for dataset in DATASETS):
+        # Use the same pinned archive and host HTTPS path as company-eval.
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from prepare_data import download_deepspec
+
         cache.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        download_deepspec(cache)
+    for dataset, (_, expected) in DATASETS.items():
+        verified_source(cache, dataset, expected)
+    print(f"Verified {len(DATASETS)} DeepSpec datasets in {cache}", flush=True)
+
+
+def read_source(cache, dataset, expected):
+    data = verified_source(cache, dataset, expected)
     return [(index, json.loads(row)["turns"][0])
             for index, row in enumerate(data.decode().split("\n")) if row.strip()]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", required=True, type=Path)
+    parser.add_argument("--model", type=Path)
     parser.add_argument("--data", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--sources-only", action="store_true", help="Prepare and verify the dataset cache on the host")
     parser.add_argument("--limit", type=int, default=64, help="Eligible official prompts per dataset; zero uses all")
     args = parser.parse_args()
+    if args.sources_only:
+        prepare_sources(args.data)
+        return
+    if args.model is None or args.output is None:
+        parser.error("--model and --output are required for fixture generation")
 
     from transformers import AutoTokenizer
 

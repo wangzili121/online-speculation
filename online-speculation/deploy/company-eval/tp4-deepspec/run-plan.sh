@@ -14,7 +14,7 @@ root=$(cd "$RUN_DIR" && pwd -P)
 exec 7>"$root/.plan.lock"
 flock -n 7
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
-export DATA_DIR=${DATA_DIR:-$BENCH_STATE/data}
+export DATA_DIR=${DATA_DIR:-${WORK:-/workspace/models/wangzili/orthrus-eval-work}/data}
 export ARM=all
 export ORTHRUS_HEAD
 ORTHRUS_HEAD=$(bash prepare-head.sh)

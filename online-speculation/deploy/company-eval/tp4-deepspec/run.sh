@@ -64,9 +64,12 @@ fi
 mkdir -p "$RUN_DIR"
 RUN_DIR=$(cd "$RUN_DIR" && pwd -P)
 MODEL_ROOT=$(cd "$MODEL_ROOT" && pwd -P)
-DATA_DIR=${DATA_DIR:-"$RUN_DIR/data"}
+DATA_DIR=${DATA_DIR:-${WORK:-/workspace/models/wangzili/orthrus-eval-work}/data}
 mkdir -p "$DATA_DIR"
 DATA_DIR=$(cd "$DATA_DIR" && pwd -P)
+if [[ "$BENCH_SUITE" == deepspec ]]; then
+    "$BENCH_PYTHON" prepare.py --data "$DATA_DIR" --sources-only
+fi
 if [[ "$arm_selection" != mtp3 ]]; then
     : "${PYPTO_REPO:?Set PYPTO_REPO to the Qwen3.8-27B checkout}"
     PYPTO_REPO=$(cd "$PYPTO_REPO" && pwd -P)
