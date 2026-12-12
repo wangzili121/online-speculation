@@ -14,6 +14,10 @@ PYPTO_IMAGE=${PYPTO_IMAGE:-}
 BENCH_IMAGE=${BENCH_IMAGE-$PYPTO_IMAGE}
 PORT=${PORT:-18761}
 CONCURRENCY=${CONCURRENCY:-1,2,4,8}
+if [[ ! "$CONCURRENCY" =~ ^[1-8](,[1-8])*$ ]]; then
+    printf 'Choose supported client concurrencies from 1 to 8\n' >&2
+    exit 2
+fi
 MODE=${1:-full}
 BENCH_SUITE=${BENCH_SUITE:-deepspec}
 BLUEPRINT_PROFILE=${BLUEPRINT_PROFILE:-short}
@@ -21,9 +25,27 @@ EVAL_CONTEXT=4096
 STEP_BUDGET=2048
 KV_BUDGET=32768
 GPU_FRACTION=.75
+MAX_OUTPUT=2048
+prefix_flag=--no-enable-prefix-caching
+vllm_prefix_metrics=()
 case "$BENCH_SUITE/$BLUEPRINT_PROFILE" in
     deepspec/short|blueprint/short) ;;
-    blueprint/long) EVAL_CONTEXT=262144; STEP_BUDGET=4096; KV_BUDGET=262144; GPU_FRACTION=.85 ;;
+    blueprint/long|blueprint/cold|blueprint/warm|blueprint/decode|agentx/*)
+        EVAL_CONTEXT=262144
+        STEP_BUDGET=4096
+        KV_BUDGET=262144
+        GPU_FRACTION=.85
+        if [[ "$BLUEPRINT_PROFILE" == decode ]]; then
+            MAX_OUTPUT=4096
+        fi
+        if [[ "$BLUEPRINT_PROFILE" == warm || "$BENCH_SUITE" == agentx ]]; then
+            prefix_flag=--enable-prefix-caching
+            vllm_prefix_metrics=(--enable-prompt-tokens-details)
+        fi
+        if [[ "$BENCH_SUITE" == agentx ]]; then
+            MAX_OUTPUT=$((EVAL_CONTEXT - 1))
+        fi
+        ;;
     *) printf 'Invalid benchmark suite/profile
 ' >&2; exit 2 ;;
 esac
@@ -127,19 +149,34 @@ if [[ "$arm_selection" != orthrus ]]; then
 fi
 bench -c 'import httpx'
 incoming="$RUN_DIR/fixture.pending.json"
-if [[ "$BENCH_SUITE" == deepspec ]]; then
-    bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}"
-else
+if [[ "$BENCH_SUITE" == agentx ]]; then
+    [[ -s "$BENCH_STATE/aiperf/trace.json" ]] || { printf 'Run bash setup-aiperf.sh agentx first\n' >&2; exit 2; }
+    if [[ "$arm_selection" != mtp3 ]]; then
+        [[ -n "$PYPTO_IMAGE" ]] || { printf 'AgentX requires the PyPTO benchmark container\n' >&2; exit 2; }
+        overlay="$RUN_DIR/agentx-overlay"
+        mkdir -p "$overlay/serving"
+        for module in api.py engine.py distributed.py; do
+            cp "$PYPTO_REPO/$PYPTO_SUBDIR/serving/$module" "$overlay/serving/$module"
+        done
+        git -C "$overlay" apply "$PWD/agentx-chat-ignore-eos.patch"
+    fi
     read -r AIPERF_CLIENT <"$BENCH_STATE/aiperf/client"
-    bp_smoke=()
-    [[ "$MODE" != smoke ]] || bp_smoke=(--smoke)
-    bench blueprint-fixture.py --model "$MODEL_ROOT" --out "$incoming"         --profile "$BLUEPRINT_PROFILE" --concurrency "$CONCURRENCY" "${bp_smoke[@]}"
-fi
-if [[ -f "$RUN_DIR/fixture.json" ]]; then
-    cmp "$incoming" "$RUN_DIR/fixture.json" || { printf 'Fixture differs from saved results\n' >&2; exit 2; }
-    rm -- "$incoming"
 else
-    mv -- "$incoming" "$RUN_DIR/fixture.json"
+    if [[ "$BENCH_SUITE" == deepspec ]]; then
+        bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}"
+    else
+        read -r AIPERF_CLIENT <"$BENCH_STATE/aiperf/client"
+        bp_smoke=()
+        [[ "$MODE" != smoke ]] || bp_smoke=(--smoke)
+        bench blueprint-fixture.py --model "$MODEL_ROOT" --out "$incoming" \
+            --profile "$BLUEPRINT_PROFILE" --concurrency "$CONCURRENCY" "${bp_smoke[@]}"
+    fi
+    if [[ -f "$RUN_DIR/fixture.json" ]]; then
+        cmp "$incoming" "$RUN_DIR/fixture.json" || { printf 'Fixture differs from saved results\n' >&2; exit 2; }
+        rm -- "$incoming"
+    else
+        mv -- "$incoming" "$RUN_DIR/fixture.json"
+    fi
 fi
 if [[ "$arm_selection" != mtp3 && "$arm_selection" != ar ]]; then
 head_hash=$(bench - "$ORTHRUS_HEAD" "$MODEL_ROOT" <<'PY'
@@ -211,9 +248,9 @@ if [[ -n "$PYPTO_IMAGE" ]]; then
 fi
 pypto_args=(--model-root "$MODEL_ROOT"
     --devices "$pypto_devices" --tp 4 --ep 1 --dp 1 --mtp-draft-count 0
-    --max-model-len "$EVAL_CONTEXT" --max-output-tokens 2048 --max-num-seqs 8 --max-num-batched-tokens "$STEP_BUDGET"
+    --max-model-len "$EVAL_CONTEXT" --max-output-tokens "$MAX_OUTPUT" --max-num-seqs 8 --max-num-batched-tokens "$STEP_BUDGET"
     --mixed-prefill-chunk-tokens 0 --kv-page-tokens 128 --kv-admission-budget-tokens "$KV_BUDGET"
-    --no-enable-prefix-caching --startup-timeout-s 2400 --simpler-device-strace 0 --clock-alignment 0
+    "$prefix_flag" --startup-timeout-s 2400 --simpler-device-strace 0 --clock-alignment 0
     --host 127.0.0.1 --port "$PORT" --served-model-name qwen38-tp4)
 start_pypto() {
     local spec="$1"
@@ -239,6 +276,11 @@ start_pypto() {
         for mount in /usr/local/Ascend/driver /usr/local/dcmi /etc/ascend_install.info; do
             [[ ! -e "$mount" ]] || opts+=(-v "$mount:$mount:ro")
         done
+        if [[ -n "${overlay:-}" ]]; then
+            for mount in "$overlay"/serving/*.py; do
+                opts+=(-v "$mount:/serving/$PYPTO_SUBDIR/serving/${mount##*/}:ro")
+            done
+        fi
         if [[ "$spec" == orthrus ]]; then
             opts+=(-v "$ORTHRUS_HEAD:$ORTHRUS_HEAD:ro")
         fi
@@ -326,11 +368,12 @@ PY
     ' _ --host 127.0.0.1 --port "$PORT" --model /models/qwen --served-model-name qwen38-tp4 \
         --tensor-parallel-size 4 --dtype bfloat16 --max-model-len "$EVAL_CONTEXT" --max-num-seqs 8 \
         --max-num-batched-tokens "$STEP_BUDGET" --gpu-memory-utilization "$GPU_FRACTION" --enable-chunked-prefill \
-        --no-enable-prefix-caching --limit-mm-per-prompt '{"image":0,"video":0}' \
+        "$prefix_flag" "${vllm_prefix_metrics[@]}" --limit-mm-per-prompt '{"image":0,"video":0}' \
         --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4,8,16,24,32]}' \
         --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
 }
 
+failures=()
 for arm in "${arms[@]}"; do
     wait_for_cards
     printf '\nStarting %s on physical cards %s\n' "$arm" "$NPU_DEVICES"
@@ -341,6 +384,9 @@ for arm in "${arms[@]}"; do
     else
         [[ -z "$PYPTO_IMAGE" ]] || container="qwen38-deepspec-pypto-${PORT}-$$"
         identity="$GIT_REV/$pypto_id/${head_hash:-}/$arm/tp4"
+        if [[ -n "${overlay:-}" ]]; then
+            identity="$identity/agentx-chat-$(sha256sum agentx-chat-ignore-eos.patch | cut -d ' ' -f1)"
+        fi
         (start_pypto "$arm") >>"$RUN_DIR/$arm-server.log" 2>&1 &
     fi
     server_pid=$!
@@ -363,32 +409,51 @@ for arm in "${arms[@]}"; do
             --orthrus-runtime-devices "$pypto_devices" \
             --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}"
     else
-        if [[ ! -f "$RUN_DIR/$arm/plan.json" ]]; then
-            bench - "$RUN_DIR/$arm-deployment.json" "$arm" "$NPU_DEVICES" "$MODEL_ROOT" "$identity" "${head_hash:-}" <<'PYMETA'
+        if [[ ! -d "$RUN_DIR/$arm" ]]; then
+            bench - "$RUN_DIR/$arm-deployment.json" "$arm" "$NPU_DEVICES" "$MODEL_ROOT" "$identity" "${head_hash:-}" "$EVAL_CONTEXT" "$prefix_flag" "$STEP_BUDGET" "$KV_BUDGET" <<'PYMETA'
 import json, hashlib, os, socket, sys
 from pathlib import Path
-result, arm, cards, model, software, head = sys.argv[1:]
+result, arm, cards, model, software, head, context, prefix, step, kv = sys.argv[1:]
 root = Path(model)
 def digest(file):
     return hashlib.sha256((root / file).read_bytes()).hexdigest()
 data = dict(arm=arm, host=os.getenv("BENCH_HOST") or socket.gethostname(),
             physical_cards=list(map(int, cards.split(","))), tp=4, dp=1, pd_mode="pd-hybrid",
             model_index_sha256=digest("model.safetensors.index.json"),
-            tokenizer_sha256=digest("tokenizer.json"), software=software)
+            tokenizer_sha256=digest("tokenizer.json"), software=software,
+            model_context=int(context), max_active=8, prefix_cache=prefix == "--enable-prefix-caching",
+            step_budget=int(step), pypto_kv_admission_tokens=int(kv) if arm != "mtp3" else None)
 if arm == "orthrus":
     data["head_sha256"] = head
 Path(result).write_text(json.dumps(data, indent=2) + "\n")
 PYMETA
-            # AIPerf uses the public vLLM image for its Python interpreter only.
-            docker run --rm --pull=never --network=host --user "$(id -u):$(id -g)" --entrypoint "$AIPERF_CLIENT/bin/python" \
-                -e HOME=/tmp -e HF_HUB_OFFLINE=1 -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub" \
-                -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 \
-                -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf:ro" -v "$PWD:$PWD:ro" -v "$RUN_DIR:$RUN_DIR" \
-                "$VLLM_IMAGE" "$PWD/blueprint-replay.py" --execute --warmup-wave --metrics-path /metrics \
-                --aiperf "$AIPERF_CLIENT/bin/aiperf" --fixture "$RUN_DIR/fixture.json" \
-                --url "http://127.0.0.1:$PORT" --model qwen38-tp4 \
-                --tokenizer-repo-id co-agent-serving/Qwen3.8-27B --out "$RUN_DIR/$arm" \
-                --deployment-record "$RUN_DIR/$arm-deployment.json"
+            # The client container has no NPU devices.
+            client_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
+                --entrypoint "$AIPERF_CLIENT/bin/python"
+                -e HOME=/tmp -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
+                -e "HF_HOME=$BENCH_STATE/aiperf" -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub"
+                -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1
+                -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf" -v "$PWD:$PWD:ro"
+                -v "$RUN_DIR:$RUN_DIR")
+            client_args=(--aiperf "$AIPERF_CLIENT/bin/aiperf" --url "http://127.0.0.1:$PORT" --out "$RUN_DIR/$arm")
+            if [[ "$BENCH_SUITE" == agentx ]]; then
+                client_opts+=(
+                    -e AIPERF_DATASET_CONFIGURATION_TIMEOUT=1800
+                    -e AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=1800
+                    -e "AIPERF_DATASET_MMAP_CACHE_DIR=$BENCH_STATE/aiperf/mmap"
+                )
+                duration=900
+                [[ "$MODE" == full ]] || duration=60
+                docker run "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint-agentx.py" \
+                    "${client_args[@]}" --trace "$BENCH_STATE/aiperf/trace.json" --concurrency "$CONCURRENCY" \
+                    --deployment "$RUN_DIR/$arm-deployment.json" --duration "$duration" || failures+=("$arm")
+            else
+                docker run "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint-replay.py" \
+                    "${client_args[@]}" --execute --warmup-wave --metrics-path /metrics \
+                    --fixture "$RUN_DIR/fixture.json" --model qwen38-tp4 \
+                    --tokenizer-repo-id co-agent-serving/Qwen3.8-27B \
+                    --deployment-record "$RUN_DIR/$arm-deployment.json" || failures+=("$arm")
+            fi
         else
             printf 'Existing Blueprint plan for %s. Use a fresh directory for a rerun.\n' "$arm" >&2
             exit 2
@@ -398,8 +463,14 @@ PYMETA
 done
 if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     bench bench.py report --output "$RUN_DIR" --concurrency "$CONCURRENCY" "${smoke_flag[@]}"
+elif [[ "$BENCH_SUITE" == agentx && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
+    bench blueprint-agentx.py --summarize "$RUN_DIR"
 elif [[ "$BENCH_SUITE" == blueprint && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     bench blueprint-report.py --ar "$RUN_DIR/ar" --mtp3 "$RUN_DIR/mtp3" --orthrus "$RUN_DIR/orthrus" \
         --require-complete-fixture --require-deployment-records --require-warmup-wave \
         --out "$RUN_DIR/summary.json"
+fi
+if (( ${#failures[@]} )); then
+    printf 'Failed benchmark arms: %s\n' "${failures[*]}" >&2
+    exit 1
 fi

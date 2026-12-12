@@ -3,6 +3,11 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 source ./pins.sh
 : "${MODEL_ROOT:?Set MODEL_ROOT}"
+mode=${1:-client}
+if [[ "$mode" != client && "$mode" != agentx ]]; then
+    printf 'Usage: bash setup-aiperf.sh [agentx]\n' >&2
+    exit 2
+fi
 state="$BENCH_STATE/aiperf"
 mkdir -p "$state"
 exec 9>"$state/setup.lock"
@@ -33,3 +38,18 @@ done
 printf '%s' "$revision" >"$tokenizer/refs/main"
 printf '%s\n' "$client" >"$state/client"
 printf 'AIPerf client %s\n' "$client"
+
+if [[ "$mode" == agentx ]]; then
+    trace_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
+        -e HOME=/tmp -e "HF_HOME=$state" -e "HF_HUB_CACHE=$state/hub"
+        -e HF_HUB_DISABLE_XET=1 -e HF_ENDPOINT
+        -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
+        -e https_proxy -e http_proxy -e no_proxy -e all_proxy
+        -v "$state:$state" -v "$PWD:$PWD:ro" --entrypoint "$client/bin/python")
+    trace_args=("$image" "$PWD/blueprint-agentx.py" --prepare "$state/trace.json")
+    if [[ ! -s "$state/trace.json" ]] || ! docker run "${trace_opts[@]}" \
+        -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1 "${trace_args[@]}"; then
+        docker run "${trace_opts[@]}" "${trace_args[@]}"
+    fi
+    printf 'AgentX trace receipt %s\n' "$state/trace.json"
+fi

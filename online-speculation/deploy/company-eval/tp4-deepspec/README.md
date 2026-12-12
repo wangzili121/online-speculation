@@ -6,11 +6,20 @@
 | --- | --- | --- | --- |
 | DeepSpec | 九个公开题集，各最多 64 道，固定种子与官方顺序。AIME25 最多 30 道 | 1、2、4、8 | 4K 总上下文，最多 2,048 新 token，自然 EOS，含 prefill 的端到端 SSE |
 | Blueprint 短档 | 128/256/512/1024 输入扫描，C1 和 C4 按 Blueprint 的基本形状，512/1024 补 C2/C8 | 1、2、4、8 | 固定输入 token ID，C1 输出 64，其余输出 128，AIPerf |
-| Blueprint 长档 | 8,192 和 32,768 输入，每档至少两波请求 | 1、2、4、8 | 输出固定 1,024，AIPerf，配置最大 262,144，PyPTO 共享 KV 准入预算 262,144 |
+| Blueprint 长档 | 8,192 和 32,768 输入，每档至少两波请求 | 1、2、4、8 | 输出固定 1,024，前缀缓存关 |
+| Blueprint 冷长 Prefill | 131,072 输入 | 1、2、4、8 | 输出 1，前缀缓存关 |
+| Blueprint 热前缀 | 65,536 + 1,024 和 258,048 + 2,048 | 1、2、4、8 | 先用独立请求种入前缀，输出 256，以服务端实际命中校验 |
+| Blueprint Decode 边界 | 32,768、131,072 输入，各配短、长输出 | 1、2、4、8 | 输出 128 或 4,096，前缀缓存关 |
+| Blueprint AgentX | SemiAnalysis 2026-06-21 Weka 256K 公共轨迹，393 个根会话 | 1、2、4、8 个活跃会话树 | Chat SSE，保留请求依赖和等待，每臂每档正式窗口 900 秒 |
 
-Blueprint 固定长度使用同一确定性代码 token 流，warmup 先执行一波，关闭前缀缓存。32K 的 C8 在 PyPTO 会触及共享 KV 准入限制，分析时应同时检查排队和延迟。这轮对 DSpark 采用公开题源、采样上限、non-thinking 和 2,048 输出预算，三组统一 greedy。DeepSpec 输出上限与输入共同纳入 4K，超预算请求 ID 写到 fixture。可设 `DATASET_LIMIT=0` 跑所有符合条件的官方抽样题。两个套件各测一轮。Blueprint 后续的 AgentX 多轮轨迹、热前缀与客户端 C16/C32 排队档单独验收。
+固定长度档使用确定性的合成代码 token，由 AIPerf 计时。除热前缀的独立种入外，各档先跑一波预热。所有正式诊断继承 AgentX 的并发档位，默认每档至少两波且至少四条正式请求。服务本身最多同时执行八个请求，因此本轮最高 C8。长输入的客户端并发高于共享 KV 允许的活跃数时会排队，报告按端到端记录。
 
-[DeepSpec 原始设置](https://arxiv.org/html/2607.05147v1#S4.SS1) · [Serving Blueprint 固定长度协议](https://github.com/co-agent-serving/serving-blueprint/blob/5d28dc7e5252eb68d1f99378d14fb3ee9bb269e8/references/serving-benchmark/fixed-profile.md)
+三组长档的最大上下文均为 262,144，PyPTO 共享准入预算也是 262,144 token。冷 Prefill 采用可容纳的 131,072 档。热前缀的高档将前缀调整为 258,048，给增量和输出留出余量。真实题集使用 DeepSpec 公开题源和 2,048 输出预算，三组统一 greedy 和 non-thinking。
+
+AgentX 首次自动下载约 570 MB 原始轨迹并缓存。评测各臂离线读取已核对的同一版本，按 262,144 上下文筛选，使用统一种子、greedy 和忽略 EOS。PyPTO AgentX 单独加载 Chat API 的 ignore_eos 参数透传补丁。正式窗口之外另有模型启动、轨迹准备、预热和收尾。提交有效性由 AIPerf 判断，结果保存错误、取消、上下文溢出、命中率和逐请求记录。会话树并发和 NPU 活跃请求数属于不同计量。
+
+[DeepSpec 原始设置](https://arxiv.org/html/2607.05147v1#S4.SS1) · [Serving Blueprint 工作流](https://github.com/co-agent-serving/serving-blueprint/blob/5d28dc7e5252eb68d1f99378d14fb3ee9bb269e8/workflows/serving-benchmark.md) · [AgentX 轨迹版本](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126-256k/tree/8fecd2fc56694469f758f0afbbb6335ad3043740)
+
 
 ## 准备
 
@@ -38,6 +47,6 @@ nohup bash run-plan.sh all >"$RUN_DIR/driver.log" 2>&1 </dev/null &
 printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 ```
 
-all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，通过后才启动正式两套评测。也可传 smoke 或 full。可用 RUN_BLUEPRINT_LONG=0 单独略过长档。Blueprint 独立运行时请用新结果目录。DeepSpec 可用同配置及同结果目录重跑，从已记录数据集／并发单元续测。
+all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入四档正式窗口。已有 DeepSpec 和 19 档短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR 和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
 
-DeepSpec 的 summary.md、summary.csv 和逐题 JSON 位于 deepspec-short-full。Blueprint 的 summary.json、各臂 AIPerf JSON/CSV、逐请求记录及计数器快照位于 blueprint-short-full 和 blueprint-long-full。跨后端的 DeepSpec 输出长度、token 和文本差异保留在报告中。Blueprint 使用固定输出并检查三臂的实际 token 数和请求成功数。
+DeepSpec 的 summary.md、summary.csv 和逐题 JSON 位于 deepspec-short-full。Blueprint 的 summary.json、各臂 AIPerf JSON/CSV、逐请求记录及计数器快照位于各自的 blueprint-* 目录。AgentX 的 summary.json 位于 agentx-trace-full。跨后端的 DeepSpec 输出长度、token 和文本差异保留在报告中。

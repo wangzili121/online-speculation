@@ -1,0 +1,52 @@
+--- a/serving/api.py
++++ b/serving/api.py
+@@ -132,6 +132,7 @@
+     stream: bool = False
+     stop: str | list[str] | None = None
+     stream_options: StreamOptions | None = None
++    ignore_eos: bool = False
+     enable_thinking: bool | None = None
+     reasoning_effort: ReasoningEffort | None = None
+     chat_template_kwargs: ChatTemplateOptions | None = None
+@@ -440,7 +441,7 @@
+         job = engine.submit_chat([message.model_dump(exclude_none=True) for message in body.messages],
+                                  body.max_completion_tokens, stop_strings(body.stop),
+                                  enable_thinking=thinking, reasoning_effort=effort,
+-                                 cache_namespace=namespace)
++                                 ignore_eos=body.ignore_eos, cache_namespace=namespace)
+     except ValueError as exc:
+         raise HTTPException(400, str(exc)) from exc
+     except QueueFullError as exc:
+--- a/serving/engine.py
++++ b/serving/engine.py
+@@ -129,13 +129,13 @@
+     def submit_chat(self, messages: list[dict[str, str]], max_tokens: int,
+                     stop_strings: tuple[str, ...] = (), *,
+                     enable_thinking: bool = False, reasoning_effort: str = "xhigh",
+-                    cache_namespace: str = "default") -> RequestState:
++                    ignore_eos: bool = False, cache_namespace: str = "default") -> RequestState:
+         encoded = self.tokenizer.apply_chat_template(
+             messages, tokenize=True, add_generation_prompt=True,
+             enable_thinking=enable_thinking, reasoning_effort=reasoning_effort)
+         prompt_ids = encoded["input_ids"] if hasattr(encoded, "keys") else encoded
+         return self.submit_tokens(prompt_ids, max_tokens, stop_strings,
+-                                  cache_namespace=cache_namespace)
++                                  ignore_eos=ignore_eos, cache_namespace=cache_namespace)
+
+     def snapshot(self) -> dict:
+         with self.lock:
+--- a/serving/distributed.py
++++ b/serving/distributed.py
+@@ -184,10 +184,10 @@
+     def submit_chat(self, messages: list[dict[str, str]], max_tokens: int,
+                     stop_strings: tuple[str, ...] = (), *,
+                     enable_thinking: bool = False, reasoning_effort: str = "xhigh",
+-                    cache_namespace: str = "default"):
++                    ignore_eos: bool = False, cache_namespace: str = "default"):
+         return self._dispatch("submit_chat", messages, max_tokens, stop_strings,
+                               enable_thinking=enable_thinking, reasoning_effort=reasoning_effort,
+-                              cache_namespace=cache_namespace)
++                              ignore_eos=ignore_eos, cache_namespace=cache_namespace)
+
+     def snapshot(self) -> dict:
+         replicas = [replica.snapshot() for replica in self.replicas]

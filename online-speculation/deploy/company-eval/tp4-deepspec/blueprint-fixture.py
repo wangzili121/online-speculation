@@ -7,17 +7,41 @@ import random
 from prepare import write_json
 
 
+def profile_cases(profile, concurrency, smoke):
+    if smoke:
+        return [(128, 24, active, 0) for active in concurrency]
+    if profile == "short":
+        return [
+            (length, 64 if active == 1 else 128, active, 0)
+            for length in (128, 256, 512, 1024)
+            for active in concurrency
+            if (active == 1 or (active == 4 and length >= 256) or length >= 512)
+        ]
+    if profile == "long":
+        return [(length, 1024, active, 0)
+                for length in (8192, 32768) for active in concurrency]
+    if profile == "cold":
+        return [(131072, 1, active, 0) for active in concurrency]
+    if profile == "warm":
+        return [(prefix + delta, 256, active, prefix)
+                for prefix, delta in ((65536, 1024), (258048, 2048))
+                for active in concurrency]
+    return [(length, output, active, 0)
+            for length in (32768, 131072) for output in (128, 4096)
+            for active in concurrency]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--profile", choices=("short", "long"), required=True)
+    parser.add_argument("--profile", choices=("short", "long", "cold", "warm", "decode"), required=True)
     parser.add_argument("--concurrency", default="1,2,4,8")
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
     concurrency = tuple(map(int, args.concurrency.split(",")))
-    if not concurrency or len(set(concurrency)) != len(concurrency) or any(c < 1 or c > 32 for c in concurrency):
-        parser.error("Choose distinct client concurrencies in [1, 32]")
+    if not concurrency or len(set(concurrency)) != len(concurrency) or any(c < 1 or c > 8 for c in concurrency):
+        parser.error("Choose distinct client concurrencies in [1, 8]")
 
     from transformers import AutoTokenizer
 
@@ -30,31 +54,29 @@ def main():
     if len(corpus) < 8:
         raise ValueError("Tokenizer produced too few corpus tokens")
     context = 4096 if args.profile == "short" else 262144
-    lengths = (128, 256, 512, 1024) if args.profile == "short" else (8192, 32768)
-    if args.smoke:
-        lengths = (lengths[0],)
     cells = []
-    for length in lengths:
-        for active in concurrency:
-            # Run the Blueprint short C1/C4 scans and two narrower cross-concurrency sweeps.
-            if not args.smoke and args.profile == "short" and (
-                (active == 4 and length == 128) or (active not in (1, 4) and length < 512)
-            ):
-                continue
-            output = 24 if args.smoke else (64 if active == 1 else 128) if context == 4096 else 1024
-            count = active if args.smoke else max(4, 2 * active)
-            label = f"isl{length}-osl{output}-c{active}"
-            rng = random.Random(20110001 + length)
-            prompts = []
-            for _ in range(count):
-                ids = rng.sample(corpus, 8)
-                ids.extend((corpus * (1 + length // len(corpus)))[:length - len(ids)])
-                prompts.append(ids)
-            if len({tuple(ids) for ids in prompts}) != count:
-                raise RuntimeError(f"Duplicate synthetic inputs in {label}")
-            cells.append(dict(label=label, concurrency=active, output=output, prompts=prompts))
+    for length, output, active, prefix_length in profile_cases(args.profile, concurrency, args.smoke):
+        count = active if args.smoke else max(4, 2 * active)
+        label = f"isl{length}-osl{output}-c{active}"
+        rng = random.Random(20110001 + length + (active * context if prefix_length else 0))
+
+        def tokens(size):
+            ids = rng.sample(corpus, 8)
+            ids.extend((corpus * (1 + size // len(corpus)))[:size - len(ids)])
+            return ids
+
+        prefix = tokens(prefix_length) if prefix_length else []
+        prompts = [prefix + tokens(length - prefix_length) for _ in range(count)]
+        if len({tuple(ids[:8] if not prefix else ids[prefix_length:prefix_length + 8])
+                for ids in prompts}) != count:
+            raise ValueError(f"Duplicate synthetic inputs in {label}")
+        cell = dict(label=label, concurrency=active, output=output, prompts=prompts)
+        if prefix:
+            cell.update(prefix_tokens=prefix_length, warmup_prompt=prefix)
+        cells.append(cell)
     write_json(args.out, dict(context=context, output=2048, ignore_eos=True, temperature=0,
                                blueprint_commit="5d28dc7", profile=args.profile, cells=cells))
+
 
 
 if __name__ == "__main__":

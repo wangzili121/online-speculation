@@ -2,12 +2,12 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 source ./pins.sh
-: "${RUN_DIR:?Set RUN_DIR to a new plan directory}"
+: "${RUN_DIR:?Set RUN_DIR to a plan directory}"
 : "${MODEL_ROOT:?Set MODEL_ROOT}"
 mode=${1:-all}
 case "$mode" in
-    smoke|full|all) ;;
-    *) printf 'Usage: bash run-plan.sh smoke|full|all\n' >&2; exit 2 ;;
+    smoke|full|all|extended) ;;
+    *) printf 'Usage: bash run-plan.sh smoke|full|all|extended\n' >&2; exit 2 ;;
 esac
 mkdir -p "$RUN_DIR"
 root=$(cd "$RUN_DIR" && pwd -P)
@@ -18,19 +18,73 @@ export DATA_DIR=${DATA_DIR:-$BENCH_STATE/data}
 export ARM=all
 export ORTHRUS_HEAD
 ORTHRUS_HEAD=$(bash prepare-head.sh)
-run() {
-    local suite=$1 profile=$2 stage=$3 concurrency=$4
-    RUN_DIR="$root/$suite-$profile-$stage" BENCH_SUITE="$suite" BLUEPRINT_PROFILE="$profile" \
-        CONCURRENCY="$concurrency" bash run.sh "$stage"
-}
-if [[ "$mode" != full ]]; then
-    run deepspec short smoke 1,8
-    run blueprint short smoke 1,8
+if [[ -s "$root/head-conversion.json" ]]; then
+    cmp "$ORTHRUS_HEAD/conversion.json" "$root/head-conversion.json" || {
+        printf 'The weights changed since this plan started. Choose a fresh RUN_DIR.\n' >&2
+        exit 2
+    }
+else
+    cp "$ORTHRUS_HEAD/conversion.json" "$root/head-conversion.json"
 fi
-if [[ "$mode" != smoke ]]; then
-    run deepspec short full "${CONCURRENCY:-1,2,4,8}"
-    run blueprint short full "${CONCURRENCY:-1,2,4,8}"
-    if [[ "${RUN_BLUEPRINT_LONG:-1}" == 1 ]]; then
-        run blueprint long full "${CONCURRENCY:-1,2,4,8}"
+status="$root/status.tsv"
+[[ -f "$status" ]] || printf 'stage\tstatus\tresult\n' >"$status"
+failed=0
+
+note() {
+    printf '%s\t%s\t%s\n' "$@" | tee -a "$status"
+}
+
+run() {
+    local suite=$1 profile=$2 stage=$3 concurrency=$4 name dest
+    name="$suite-$profile-$stage"
+    dest="$root/$name"
+    if awk -F '\t' -v name="$name" '$1 == name && $2 == "PASS" { ok=1 } END { exit !ok }' "$status"; then
+        return 0
+    fi
+    if [[ -d "$dest" ]]; then
+        dest=$(mktemp -d "$root/$name-retry.XXXXXX")
+    fi
+    note "$name" RUNNING "$dest"
+    if RUN_DIR="$dest" BENCH_SUITE="$suite" BLUEPRINT_PROFILE="$profile" \
+        CONCURRENCY="$concurrency" bash run.sh "$stage"; then
+        note "$name" PASS "$dest"
+    else
+        note "$name" FAILED "$dest"
+        failed=1
+        return 1
+    fi
+}
+
+matrix=${CONCURRENCY:-1,2,4,8}
+if [[ "$mode" == all || "$mode" == smoke ]]; then
+    deepspec_ready=0
+    blueprint_ready=0
+    if run deepspec short smoke 1,8; then deepspec_ready=1; fi
+    if run blueprint short smoke 1,8; then blueprint_ready=1; fi
+else
+    deepspec_ready=1
+    blueprint_ready=1
+fi
+if [[ "$mode" == all || "$mode" == full ]]; then
+    if (( deepspec_ready )); then run deepspec short full "$matrix" || true; fi
+    if (( blueprint_ready )); then
+        run blueprint short full "$matrix" || true
+        if [[ "${RUN_BLUEPRINT_LONG:-1}" == 1 ]]; then
+            run blueprint long full "$matrix" || true
+        fi
     fi
 fi
+if [[ "$mode" != smoke ]] && (( blueprint_ready )); then
+    for profile in cold warm decode; do
+        run blueprint "$profile" full "$matrix" || true
+    done
+    if bash setup-aiperf.sh agentx >>"$root/agentx-data.log" 2>&1; then
+        if run agentx trace smoke 1; then
+            run agentx trace full "$matrix" || true
+        fi
+    else
+        note agentx-data FAILED "$root/agentx-data.log"
+        failed=1
+    fi
+fi
+exit "$failed"

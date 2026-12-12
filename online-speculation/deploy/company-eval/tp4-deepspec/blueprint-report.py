@@ -83,10 +83,20 @@ def read_case(root, label, plan, slo, warmup_wave):
         raise ValueError(f"Unrecorded warmup protocol: {cell}")
     if warmup_wave:
         raw = (cell / "warmup-inputs.json").read_bytes()
-        prefix = requests[:plan["concurrency"]]
+        warmup_rows = json.loads(raw)["data"]
+        prefix = plan.get("prefix_tokens")
+        if prefix is None:
+            expected_rows = requests[:plan["concurrency"]]
+        else:
+            seed = requests[0]["payloads"][0]["prompt"][:prefix]
+            expected_rows = [dict(session_id="seed", payloads=[
+                dict(requests[0]["payloads"][0], prompt=seed, max_tokens=1)
+            ])]
+            if any(row["payloads"][0]["prompt"][:prefix] != seed for row in requests):
+                raise ValueError(f"Requests lack the recorded common prefix: {cell}")
         if (sha256(raw).hexdigest() != warmup["payload_sha256"]
-                or json.loads(raw)["data"] != prefix or warmup["requests"] != len(prefix)):
-            raise ValueError(f"Warmup payload differs from the first wave: {cell}")
+                or warmup_rows != expected_rows or warmup["requests"] != len(expected_rows)):
+            raise ValueError(f"Warmup payload differs from the benchmark plan: {cell}")
     for row in requests:
         for entry in row["payloads"]:
             entry.pop("model")
@@ -169,7 +179,7 @@ def main():
         records, requests_by_arm = {}, {}
         for arm, root in roots.items():
             plan = plans[arm]["cells"][label]
-            if any(plan[key] != expected[key] for key in ("requests", "concurrency", "output")):
+            if any(plan.get(key) != expected.get(key) for key in ("requests", "concurrency", "output", "prefix_tokens")):
                 parser.error(f"Request count, concurrency or output cap differs in {label}")
             requests_by_arm[arm], records[arm] = read_case(root, label, plan, slo, warmup_wave)
             if requests_by_arm[arm] != requests_by_arm["ar"]:

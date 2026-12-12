@@ -39,7 +39,16 @@ def run_cell(root, item, fixture, directory, log_name):
               and not metrics.get("was_cancelled", False)
               and type(output) in (int, float) and 0 < output <= item["requests"] * item["output"]
               and (not fixture["ignore_eos"] or output == item["requests"] * item["output"]))
+    cache_read = metrics.get("total_usage_prompt_cache_read_tokens", {}).get("avg")
+    prefix = item.get("prefix_tokens")
+    # A backend may reuse one less cache block at a recurrent-state boundary.
+    # The measured group still needs to have used the seeded long prefix.
+    if prefix is not None:
+        passed = passed and isinstance(cache_read, (int, float)) and (
+            cache_read >= item["requests"] * (prefix - 256)
+        )
     receipt = dict(passed=passed, returncode=run.returncode, completed=completed,
+                   cache_read_tokens=cache_read, seeded_prefix_tokens=prefix,
                    input_tokens=input_tokens, output_tokens=output, errors=errors)
     return receipt
 
@@ -136,22 +145,37 @@ def main():
             "--input-file", str(inputs), "--dataset-sampling-strategy", "sequential",
             "--concurrency", str(concurrency), "--request-count", str(len(rows)),
             "--no-server-metrics", "--no-gpu-telemetry", "--export-level", "records",
-            "--record-processors", "1",
+            "--record-processors", "1", "--request-timeout-seconds", "3600",
+            "--wait-for-model-timeout", "0",
             "--random-seed", "20261211", "--artifact-dir", str((root / "aiperf").resolve()),
         ]
         plan[label] = dict(command=command, requests=len(rows), concurrency=concurrency,
                            output=output, input_tokens=sum(map(len, cell["prompts"])),
                            payload_sha256=sha256(inputs.read_bytes()).hexdigest())
+        prefix = cell.get("prefix_tokens")
+        if prefix is not None:
+            seed = cell.get("warmup_prompt")
+            if not args.warmup_wave or len(seed) != prefix or any(row[:prefix] != seed for row in cell["prompts"]):
+                raise ValueError(f"Invalid shared prefix or missing warmup in {label}")
+            plan[label]["prefix_tokens"] = prefix
         if args.warmup_wave:
+            warmup_rows = rows[:concurrency]
+            warmup_output = output
+            if prefix is not None:
+                warmup_rows = [dict(session_id="seed", payloads=[
+                    dict(rows[0]["payloads"][0], prompt=seed, max_tokens=1)
+                ])]
+                warmup_output = 1
             warmup_inputs = root / "warmup-inputs.json"
-            warmup_inputs.write_text(json.dumps({"data": rows[:concurrency]}) + "\n")
+            warmup_inputs.write_text(json.dumps({"data": warmup_rows}) + "\n")
             warmup_command = command.copy()
             warmup_command[warmup_command.index("--input-file") + 1] = str(warmup_inputs.resolve())
-            warmup_command[warmup_command.index("--request-count") + 1] = str(concurrency)
+            warmup_command[warmup_command.index("--request-count") + 1] = str(len(warmup_rows))
+            warmup_command[warmup_command.index("--concurrency") + 1] = str(len(warmup_rows))
             warmup_command[-1] = str((root / "warmup").resolve())
             plan[label]["warmup"] = dict(
-                command=warmup_command, requests=concurrency, output=output,
-                input_tokens=sum(map(len, cell["prompts"][:concurrency])),
+                command=warmup_command, requests=len(warmup_rows), output=warmup_output,
+                input_tokens=sum(len(row["payloads"][0]["prompt"]) for row in warmup_rows),
                 payload_sha256=sha256(warmup_inputs.read_bytes()).hexdigest(),
             )
     (args.out / "plan.json").write_text(json.dumps(dict(fixture_sha256=sha256(source).hexdigest(),
@@ -167,7 +191,8 @@ def main():
                 warmup_receipt = run_cell(root, warmup, fixture, "warmup", "warmup.log")
                 if not warmup_receipt["passed"]:
                     write_validation(root, dict(passed=False, warmup=warmup_receipt))
-                    parser.exit(1, f"AIPerf warmup failed in {label}\n")
+                    failures.append(label)
+                    continue
             snapshot_metrics(args, root, "before")
             receipt = run_cell(root, item, fixture, "aiperf", "client.log")
             if warmup is not None:
