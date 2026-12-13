@@ -48,6 +48,17 @@ nohup bash run-plan.sh all >"$RUN_DIR/driver.log" 2>&1 </dev/null &
 printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 ```
 
-all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入三档正式窗口。已有 DeepSpec 和 短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR 和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
+all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入三档正式窗口。已有 DeepSpec 和短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR 和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
+
+八卡空闲时可分别运行两套 TP4，模型和数据缓存共用。每套使用独立 RUN_DIR，启动器默认各阶段自动选择端口。三组服务在各自的四张卡上依次运行。并行成绩会受到同机负载影响，报告时记录另一套压测同时运行。
+
+```bash
+ROOT="$WORK/results/tp4-parallel-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$ROOT/deepspec" "$ROOT/blueprint"
+BENCH_PLAN=deepspec NPU_DEVICES=4,5,6,7 PORT=auto RUN_DIR="$ROOT/deepspec" \
+  nohup bash run-plan.sh all >"$ROOT/deepspec/driver.log" 2>&1 </dev/null &
+BENCH_PLAN=blueprint NPU_DEVICES=0,1,2,3 PORT=auto RUN_DIR="$ROOT/blueprint" \
+  nohup bash run-plan.sh all >"$ROOT/blueprint/driver.log" 2>&1 </dev/null &
+```
 
 DeepSpec 自然结束和等长实验各有 summary.md、summary.csv 和逐题 JSON，分别位于 deepspec-short-full 和 deepspec-matched-full。等长实验记录串行 AR 参考报告的哈希。Blueprint 的 summary.json、各臂 AIPerf JSON/CSV、逐请求记录及计数器快照位于各自的 blueprint-* 目录。AgentX 的 summary.json 位于 agentx-trace-full。跨后端的 DeepSpec 输出长度、token 和文本差异保留在报告中。

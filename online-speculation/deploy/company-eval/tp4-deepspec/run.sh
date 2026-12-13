@@ -12,7 +12,7 @@ if [[ -z "${PYPTO_IMAGE:-}" && -z "${PYPTO_ENV:-}" && -s "$BENCH_STATE/pypto-ima
 fi
 PYPTO_IMAGE=${PYPTO_IMAGE:-}
 BENCH_IMAGE=${BENCH_IMAGE-$PYPTO_IMAGE}
-PORT=${PORT:-18761}
+PORT=${PORT:-auto}
 CONCURRENCY=${CONCURRENCY:-1,4,8}
 if [[ ! "$CONCURRENCY" =~ ^[1-8](,[1-8])*$ ]]; then
     printf 'Choose supported client concurrencies from 1 to 8\n' >&2
@@ -118,19 +118,32 @@ exec 9>"$RUN_DIR/.lock"
 flock -n 9 || { printf 'This result directory is already running\n' >&2; exit 2; }
 npu_smi=$(command -v npu-smi || true)
 [[ -n "$npu_smi" ]] || npu_smi=/usr/local/sbin/npu-smi
-readarray -t card_ids < <(bench - "$NPU_DEVICES" "$PORT" <<'PY'
+endpoint=$(bench - "$NPU_DEVICES" "$PORT" <<'PY'
 import socket, sys
 cards = sys.argv[1].split(",")
 if len(cards) != 4 or len(set(cards)) != 4 or any(x not in "01234567" or len(x) != 1 for x in cards):
     raise SystemExit("NPU_DEVICES must identify four distinct physical cards 0–7")
+value = sys.argv[2]
+if value != "auto" and (not value.isascii() or not value.isdecimal() or not 1024 <= int(value) <= 65535):
+    raise SystemExit("PORT must be auto or an integer in [1024, 65535]")
 with socket.socket() as sock:
-    sock.bind(("127.0.0.1", int(sys.argv[2])))
-print(*cards, sep="\n")
+    # An immediately preceding service can leave connections in TIME_WAIT.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("127.0.0.1", 0 if value == "auto" else int(value)))
+    except OSError as exc:
+        raise SystemExit(f"Cannot bind benchmark port {value}: {exc}. Set PORT=auto or use a free port.")
+    print(sock.getsockname()[1], *cards)
 PY
 )
-[[ "${#card_ids[@]}" == 4 ]] || exit 2
+read -r -a endpoint_fields <<<"$endpoint"
+PORT=${endpoint_fields[0]}
+card_ids=("${endpoint_fields[@]:1}")
 lock_dir=${NPU_LOCK_DIR:-/tmp/qwen38-tp4-deepspec-${UID}}
 mkdir -p "$lock_dir"
+exec {port_lock}>"$lock_dir/port${PORT}.lock"
+flock -n "$port_lock" || { printf 'Port %s is reserved by another benchmark\n' "$PORT" >&2; exit 2; }
+printf 'Benchmark endpoint 127.0.0.1:%s on physical cards %s\n' "$PORT" "$NPU_DEVICES"
 for card in "${card_ids[@]}"; do
     exec {card_lock}>"$lock_dir/npu${card}.lock"
     flock -n "$card_lock" || { printf 'Card %s is reserved by another benchmark\n' "$card" >&2; exit 2; }

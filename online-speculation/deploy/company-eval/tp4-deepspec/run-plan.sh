@@ -9,6 +9,15 @@ case "$mode" in
     smoke|full|all|extended) ;;
     *) printf 'Usage: bash run-plan.sh smoke|full|all|extended\n' >&2; exit 2 ;;
 esac
+plan=${BENCH_PLAN:-all}
+case "$plan" in
+    all|deepspec|blueprint) ;;
+    *) printf 'BENCH_PLAN must be all, deepspec or blueprint\n' >&2; exit 2 ;;
+esac
+if [[ "$mode/$plan" == extended/deepspec ]]; then
+    printf 'extended applies to Blueprint only\n' >&2
+    exit 2
+fi
 mkdir -p "$RUN_DIR"
 root=$(cd "$RUN_DIR" && pwd -P)
 exec 7>"$root/.plan.lock"
@@ -58,14 +67,13 @@ run() {
 matrix=${CONCURRENCY:-1,4,8}
 natural_matrix=$matrix
 if [[ ",$matrix," != *,1,* ]]; then natural_matrix="1,$matrix"; fi
-if [[ "$mode" == all || "$mode" == smoke ]]; then
-    deepspec_ready=0
-    blueprint_ready=0
-    if run deepspec short smoke 1,8; then deepspec_ready=1; fi
-    if run blueprint short smoke 1,8; then blueprint_ready=1; fi
-else
-    deepspec_ready=1
-    blueprint_ready=1
+deepspec_ready=0
+blueprint_ready=0
+if [[ "$plan" != blueprint && "$mode" != extended ]]; then
+    if [[ "$mode" == full ]] || run deepspec short smoke 1,8; then deepspec_ready=1; fi
+fi
+if [[ "$plan" != deepspec ]]; then
+    if [[ "$mode" == full || "$mode" == extended ]] || run blueprint short smoke 1,8; then blueprint_ready=1; fi
 fi
 if [[ "$mode" == all || "$mode" == full ]]; then
     if (( deepspec_ready )) && run deepspec short full "$natural_matrix"; then
