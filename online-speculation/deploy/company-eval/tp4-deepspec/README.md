@@ -17,7 +17,7 @@
 
 Orthrus 长档开启八路起草和验证的只读 GDN，并复用词表投影。三组长档的最大上下文均为 262,144，PyPTO 共享准入预算也是 262,144 token。冷 Prefill 采用可容纳的 131,072 档。热前缀的高档将前缀调整为 258,048，给增量和输出留出余量。真实题集使用 DeepSpec 公开题源和 2,048 输出预算，三组统一 greedy 和 non-thinking。
 
-AgentX 首次自动下载约 570 MB 原始轨迹并缓存。评测各臂离线读取已核对的同一版本，按 262,144 上下文筛选，使用统一种子、greedy 和忽略 EOS。PyPTO AgentX 单独加载 Chat API 的 ignore_eos 参数透传补丁。正式窗口之外另有模型启动、轨迹准备、预热和收尾。提交有效性由 AIPerf 判断，结果保存错误、取消、上下文溢出、命中率和逐请求记录。会话树并发和 NPU 活跃请求数属于不同计量。
+AgentX 首次自动下载约 570 MB 原始轨迹并缓存。若数据文件传输遇到代理证书错误，准备脚本会仅对固定版本的公开 JSONL 重取并核对 SHA-256，随后断网验证缓存可读。评测各臂离线读取已核对的同一版本，按 262,144 上下文筛选，使用统一种子、greedy 和忽略 EOS。PyPTO AgentX 单独加载 Chat API 的 ignore_eos 参数透传补丁。正式窗口之外另有模型启动、轨迹准备、预热和收尾。提交有效性由 AIPerf 判断，结果保存错误、取消、上下文溢出、命中率和逐请求记录。会话树并发和 NPU 活跃请求数属于不同计量。
 
 [DeepSpec 原始设置](https://arxiv.org/html/2607.05147v1#S4.SS1) · [Serving Blueprint 工作流](https://github.com/co-agent-serving/serving-blueprint/blob/5d28dc7e5252eb68d1f99378d14fb3ee9bb269e8/workflows/serving-benchmark.md) · [AgentX 轨迹版本](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126-256k/tree/8fecd2fc56694469f758f0afbbb6335ad3043740)
 

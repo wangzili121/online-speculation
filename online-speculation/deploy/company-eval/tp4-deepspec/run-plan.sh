@@ -98,6 +98,7 @@ if [[ "$mode" != smoke ]] && (( blueprint_ready )); then
         fi
     else
         note agentx-data FAILED "$root/agentx-data.log"
+        tail -n 12 "$root/agentx-data.log" >&2
         failed=1
     fi
 fi
