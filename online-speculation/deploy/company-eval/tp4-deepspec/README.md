@@ -1,6 +1,6 @@
 # Qwen3.8-27B TP4 黄区性能对照
 
-三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 5653b1c，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
+三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 81e1ffc，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
 
 | 套件 | 正式请求 | 并发 | 输出和计时 |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@
 | Blueprint Decode 边界 | 32,768、131,072 输入，各配短、长输出 | 1、4、8 | 输出 128 或 4,096，前缀缓存关 |
 | Blueprint AgentX | SemiAnalysis 2026-06-21 Weka 256K 公共轨迹，393 个根会话 | 1、4、8 个活跃会话树 | Chat SSE，保留请求依赖和等待，每臂每档正式窗口 900 秒 |
 
-4K 的 Orthrus 测试采用实测配置中的 FFN 权重分块，每卡约多用 5.31 GiB。长档沿用 256K 的 AR 对齐路线。固定长度档使用确定性的合成代码 token，由 AIPerf 计时。除热前缀的独立种入外，各档先跑一波预热。所有正式诊断继承 AgentX 的并发档位，默认每档至少两波且至少四条正式请求。服务本身最多同时执行八个请求，因此本轮最高 C8。长输入的客户端并发高于共享 KV 允许的活跃数时会排队，报告按端到端记录。
+4K 的 Orthrus 按发布实测配置启用中等长度双路 prefill 和 FFN 权重分块，每卡约多用 5.31 GiB。长档沿用 256K 的 AR 对齐路线。固定长度档使用确定性的合成代码 token，由 AIPerf 计时。除热前缀的独立种入外，各档先跑一波预热。所有正式诊断继承 AgentX 的并发档位，默认每档至少两波且至少四条正式请求。服务本身最多同时执行八个请求，因此本轮最高 C8。长输入的客户端并发高于共享 KV 允许的活跃数时会排队，报告按端到端记录。
 
 Orthrus 长档开启八路起草和验证的只读 GDN，并复用词表投影。三组长档的最大上下文均为 262,144，PyPTO 共享准入预算也是 262,144 token。冷 Prefill 采用可容纳的 131,072 档。热前缀的高档将前缀调整为 258,048，给增量和输出留出余量。真实题集使用 DeepSpec 公开题源和 2,048 输出预算，三组统一 greedy 和 non-thinking。
 
@@ -37,7 +37,7 @@ bash setup.sh
 bash setup-aiperf.sh
 ```
 
-setup.sh 校验和复用兼容的运行时镜像，只有镜像缺失时才构建。setup-aiperf.sh 通过 host network 将 agentx-harness 1.0.7 和 Transformers 5.24.1 装入独立环境，并在断网容器里预先验证实际 tokenizer。服务运行时也使用 host network，四卡探针会核对 PyPTO 容器映射后的设备。256K 配置的 PyPTO 容器使用 32 GiB 共享内存上限，为 KV 初始化上传留出空间。启动前确认 NPU_DEVICES 对应四张空闲物理卡。
+setup.sh 按提交分别保存 serving checkout，并校验和复用兼容的运行时镜像，只有镜像缺失时才构建。setup-aiperf.sh 通过 host network 将 agentx-harness 1.0.7 和 Transformers 5.24.1 装入独立环境，并在断网容器里预先验证实际 tokenizer。服务运行时也使用 host network，四卡探针会核对 PyPTO 容器映射后的设备。256K 配置的 PyPTO 容器使用 32 GiB 共享内存上限，为 KV 初始化上传留出空间。启动前确认 NPU_DEVICES 对应四张空闲物理卡。
 
 ## 运行
 
@@ -48,7 +48,7 @@ nohup bash run-plan.sh all >"$RUN_DIR/driver.log" 2>&1 </dev/null &
 printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 ```
 
-all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入三档正式窗口。已有 DeepSpec 和短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR 和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
+all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入三档正式窗口。已有 DeepSpec 和短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR、相同 serving 提交和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
 
 八卡空闲时可分别运行两套 TP4，模型和数据缓存共用。每套使用独立 RUN_DIR，启动器默认各阶段自动选择端口。三组服务在各自的四张卡上依次运行。并行成绩会受到同机负载影响，报告时记录另一套压测同时运行。
 

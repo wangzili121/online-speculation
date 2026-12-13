@@ -313,7 +313,7 @@ start_pypto() {
         if [[ "$spec" == orthrus ]]; then
             opts+=(-v "$ORTHRUS_HEAD:$ORTHRUS_HEAD:ro")
         fi
-        opts+=(-e EVAL_CONTEXT -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
+        opts+=(-e EVAL_CONTEXT -e "TP4_EVAL_ARM=$spec" -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
         exec docker run --rm --pull=never --network=host --runtime=runc --shm-size="$pypto_shm_size" \
             "${opts[@]}" -v "$PYPTO_REPO:/serving:ro" \
@@ -324,7 +324,7 @@ start_pypto() {
             unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE
             export PYTHON=/opt/orthrus-runtime/bin/python TORCH_DEVICE_BACKEND_AUTOLOAD=0
             export ASCEND_PROCESS_LOG_PATH=/work/ascend-log ASCEND_GLOBAL_LOG_LEVEL=3
-            source /orthrus-env.sh
+            source /orthrus-env.sh "$TP4_EVAL_ARM"
             export TP4_HOST_PROFILE=0 PYPTO_RUNTIME_LOG=warn
             export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/work/jit-cache SIMPLER_HOST_STRACE_ENABLE=0
             export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
@@ -340,7 +340,7 @@ start_pypto() {
         set -u
     fi
     unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE
-    source ./orthrus-env.sh
+    source ./orthrus-env.sh "$spec"
     export TP4_HOST_PROFILE=0
     export PYPTO_RUNTIME_LOG=warn SIMPLER_HOST_STRACE_ENABLE=0 TORCH_DEVICE_BACKEND_AUTOLOAD=0
     export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1

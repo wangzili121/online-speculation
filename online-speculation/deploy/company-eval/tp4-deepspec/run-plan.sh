@@ -22,6 +22,18 @@ mkdir -p "$RUN_DIR"
 root=$(cd "$RUN_DIR" && pwd -P)
 exec 7>"$root/.plan.lock"
 flock -n 7
+revision_record="$root/serving-revision"
+if [[ -f "$revision_record" ]]; then
+    if [[ $(<"$revision_record") != "$PYPTO_REV" ]]; then
+        printf 'Serving revision changed. Choose a fresh RUN_DIR.\n' >&2
+        exit 2
+    fi
+elif [[ -s "$root/status.tsv" ]]; then
+    printf 'Saved results predate serving revision tracking. Choose a fresh RUN_DIR.\n' >&2
+    exit 2
+else
+    printf '%s\n' "$PYPTO_REV" >"$revision_record"
+fi
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 export DATA_DIR=${DATA_DIR:-${WORK:-/workspace/models/wangzili/orthrus-eval-work}/data}
 export ARM=all
