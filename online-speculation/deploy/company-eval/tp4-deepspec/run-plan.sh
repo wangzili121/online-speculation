@@ -55,7 +55,7 @@ run() {
     fi
 }
 
-matrix=${CONCURRENCY:-1,2,4,8}
+matrix=${CONCURRENCY:-1,4,8}
 natural_matrix=$matrix
 if [[ ",$matrix," != *,1,* ]]; then natural_matrix="1,$matrix"; fi
 if [[ "$mode" == all || "$mode" == smoke ]]; then

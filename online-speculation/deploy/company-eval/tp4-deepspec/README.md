@@ -4,14 +4,14 @@
 
 | 套件 | 正式请求 | 并发 | 输出和计时 |
 | --- | --- | --- | --- |
-| DeepSpec 自然结束 | 九个公开题集，各最多 64 道，固定种子与官方顺序。AIME25 最多 30 道 | 1、2、4、8 | 4K 总上下文，最多 2,048 新 token，自然 EOS，含 prefill 的端到端 SSE |
-| DeepSpec 等长 | 同一批逐题输入和串行 AR 的实际输出长度 | 1、2、4、8 | 三组忽略 EOS，逐题验证输出 token 数 |
-| Blueprint 短档 | 128/256/512/1024 输入扫描，C1 和 C4 按 Blueprint 的基本形状，512/1024 补 C2/C8 | 1、2、4、8 | 固定输入 token ID，C1 输出 64，其余输出 128，AIPerf |
-| Blueprint 长档 | 8,192 和 32,768 输入，每档至少两波请求 | 1、2、4、8 | 输出固定 1,024，前缀缓存关 |
-| Blueprint 冷长 Prefill | 131,072 输入 | 1、2、4、8 | 输出 1，前缀缓存关 |
-| Blueprint 热前缀 | 65,536 + 1,024 和 258,048 + 2,048 | 1、2、4、8 | 先用独立请求种入前缀，输出 256，以服务端实际命中校验 |
-| Blueprint Decode 边界 | 32,768、131,072 输入，各配短、长输出 | 1、2、4、8 | 输出 128 或 4,096，前缀缓存关 |
-| Blueprint AgentX | SemiAnalysis 2026-06-21 Weka 256K 公共轨迹，393 个根会话 | 1、2、4、8 个活跃会话树 | Chat SSE，保留请求依赖和等待，每臂每档正式窗口 900 秒 |
+| DeepSpec 自然结束 | 九个公开题集，各最多 64 道，固定种子与官方顺序。AIME25 最多 30 道 | 1、4、8 | 4K 总上下文，最多 2,048 新 token，自然 EOS，含 prefill 的端到端 SSE |
+| DeepSpec 等长 | 同一批逐题输入和串行 AR 的实际输出长度 | 1、4、8 | 三组忽略 EOS，逐题验证输出 token 数 |
+| Blueprint 短档 | 128/256/512/1024 输入扫描，C1 和 C4 按 Blueprint 的基本形状，512/1024 补 C8 | 1、4、8 | 固定输入 token ID，C1 输出 64，其余输出 128，AIPerf |
+| Blueprint 长档 | 8,192 和 32,768 输入，每档至少两波请求 | 1、4、8 | 输出固定 1,024，前缀缓存关 |
+| Blueprint 冷长 Prefill | 131,072 输入 | 1、4、8 | 输出 1，前缀缓存关 |
+| Blueprint 热前缀 | 65,536 + 1,024 和 258,048 + 2,048 | 1、4、8 | 先用独立请求种入前缀，输出 256，以服务端实际命中校验 |
+| Blueprint Decode 边界 | 32,768、131,072 输入，各配短、长输出 | 1、4、8 | 输出 128 或 4,096，前缀缓存关 |
+| Blueprint AgentX | SemiAnalysis 2026-06-21 Weka 256K 公共轨迹，393 个根会话 | 1、4、8 个活跃会话树 | Chat SSE，保留请求依赖和等待，每臂每档正式窗口 900 秒 |
 
 4K 的 Orthrus 测试采用实测配置中的 FFN 权重分块，每卡约多用 5.31 GiB。长档沿用 256K 的 AR 对齐路线。固定长度档使用确定性的合成代码 token，由 AIPerf 计时。除热前缀的独立种入外，各档先跑一波预热。所有正式诊断继承 AgentX 的并发档位，默认每档至少两波且至少四条正式请求。服务本身最多同时执行八个请求，因此本轮最高 C8。长输入的客户端并发高于共享 KV 允许的活跃数时会排队，报告按端到端记录。
 
@@ -48,6 +48,6 @@ nohup bash run-plan.sh all >"$RUN_DIR/driver.log" 2>&1 </dev/null &
 printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 ```
 
-all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入四档正式窗口。已有 DeepSpec 和 19 档短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR 和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
+all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入三档正式窗口。已有 DeepSpec 和 短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR 和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
 
 DeepSpec 自然结束和等长实验各有 summary.md、summary.csv 和逐题 JSON，分别位于 deepspec-short-full 和 deepspec-matched-full。等长实验记录串行 AR 参考报告的哈希。Blueprint 的 summary.json、各臂 AIPerf JSON/CSV、逐请求记录及计数器快照位于各自的 blueprint-* 目录。AgentX 的 summary.json 位于 agentx-trace-full。跨后端的 DeepSpec 输出长度、token 和文本差异保留在报告中。

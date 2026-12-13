@@ -13,7 +13,7 @@ fi
 PYPTO_IMAGE=${PYPTO_IMAGE:-}
 BENCH_IMAGE=${BENCH_IMAGE-$PYPTO_IMAGE}
 PORT=${PORT:-18761}
-CONCURRENCY=${CONCURRENCY:-1,2,4,8}
+CONCURRENCY=${CONCURRENCY:-1,4,8}
 if [[ ! "$CONCURRENCY" =~ ^[1-8](,[1-8])*$ ]]; then
     printf 'Choose supported client concurrencies from 1 to 8\n' >&2
     exit 2
