@@ -25,6 +25,7 @@ EVAL_CONTEXT=4096
 STEP_BUDGET=2048
 KV_BUDGET=32768
 GPU_FRACTION=.75
+pypto_shm_size=16g
 MAX_OUTPUT=2048
 prefix_flag=--no-enable-prefix-caching
 vllm_prefix_metrics=()
@@ -35,6 +36,9 @@ case "$BENCH_SUITE/$BLUEPRINT_PROFILE" in
         STEP_BUDGET=4096
         KV_BUDGET=262144
         GPU_FRACTION=.85
+        # A 256K AR KV tensor spans slightly more than 16 GiB per rank
+        # during the distributed worker's host-to-device staging copy.
+        pypto_shm_size=32g
         if [[ "$BLUEPRINT_PROFILE" == decode ]]; then
             MAX_OUTPUT=4096
         fi
@@ -311,7 +315,7 @@ start_pypto() {
         fi
         opts+=(-e EVAL_CONTEXT -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
-        exec docker run --rm --pull=never --network=host --runtime=runc --shm-size=16g \
+        exec docker run --rm --pull=never --network=host --runtime=runc --shm-size="$pypto_shm_size" \
             "${opts[@]}" -v "$PYPTO_REPO:/serving:ro" \
             -v "$MODEL_ROOT:$MODEL_ROOT:ro" \
             -v "$RUN_DIR/pypto-work:/work" -w /work --entrypoint /bin/bash "$PYPTO_IMAGE" -c '
@@ -417,10 +421,14 @@ for arm in "${arms[@]}"; do
     server_pid=$!
     healthy=0
     for ((attempt=0; attempt<1200; attempt++)); do
-        kill -0 "$server_pid" 2>/dev/null || {
-            printf '%s exited during startup. See %s/%s-server.log\n' "$arm" "$RUN_DIR" "$arm" >&2
+        if ! kill -0 "$server_pid" 2>/dev/null; then
+            server_status=0
+            wait "$server_pid" || server_status=$?
+            printf '%s exited during startup (exit %s). See %s/%s-server.log\n' \
+                "$arm" "$server_status" "$RUN_DIR" "$arm" >&2
+            tail -n 16 "$RUN_DIR/$arm-server.log" >&2
             exit 1
-        }
+        fi
         if curl --noproxy '*' --silent --fail --max-time 2 "http://127.0.0.1:$PORT/health" >/dev/null; then
             healthy=1
             break
