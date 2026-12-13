@@ -69,7 +69,7 @@ if [[ "$arm_selection" == orthrus-m64 ]]; then
     fi
     use_m64=1
 elif [[ "$BENCH_SUITE" == deepspec && "${DEEPSPEC_M64:-0}" == 1 && ",$CONCURRENCY," == *,8,* &&
-        "$arm_selection" =~ ^(all|both)$ ]]; then
+        "$arm_selection" =~ ^(all|both|orthrus)$ ]]; then
     use_m64=1
     arms+=(orthrus-m64)
 fi
@@ -88,6 +88,15 @@ if [[ "$BENCH_SUITE/$BLUEPRINT_PROFILE" == deepspec/matched ]]; then
     : "${LENGTH_REFERENCE:?Provide the natural DeepSpec result directory}"
     LENGTH_REFERENCE=$(cd "$LENGTH_REFERENCE" && pwd -P)
     length_args=(--length-reference "$LENGTH_REFERENCE")
+fi
+reuse_baseline=0
+if [[ "$BENCH_SUITE" == deepspec && "$MODE" == full && -n "${DEEPSPEC_BASELINE_RUN:-}" ]]; then
+    if [[ "$arm_selection" != all ]]; then
+        printf 'DeepSpec baseline reuse requires ARM=all. Use run-plan.sh.\n' >&2
+        exit 2
+    fi
+    DEEPSPEC_BASELINE_RUN=$(cd -- "$DEEPSPEC_BASELINE_RUN" && pwd -P)
+    reuse_baseline=1
 fi
 if [[ "$BENCH_SUITE" == deepspec ]]; then
     "$BENCH_PYTHON" prepare.py --data "$DATA_DIR" --sources-only
@@ -125,6 +134,9 @@ bench() {
     fi
     if (( ${#length_args[@]} )); then
         opts+=(-v "$LENGTH_REFERENCE:$LENGTH_REFERENCE:ro")
+    fi
+    if (( reuse_baseline )) && [[ "$1" == reuse-baseline.py ]]; then
+        opts+=(-v "$DEEPSPEC_BASELINE_RUN:$DEEPSPEC_BASELINE_RUN:ro")
     fi
     docker run "${opts[@]}" --entrypoint "${BENCH_IMAGE_PYTHON:-/opt/orthrus-runtime/bin/python}" \
         "$BENCH_IMAGE" "$@"
@@ -209,6 +221,17 @@ if [[ "$BENCH_SUITE" == deepspec ]]; then
         rm -- "$incoming"
     else
         mv -- "$incoming" "$RUN_DIR/fixture.json"
+    fi
+    if (( reuse_baseline )); then
+        baseline=$(bench reuse-baseline.py "$DEEPSPEC_BASELINE_RUN" --output "$RUN_DIR" \
+            --fixture "$RUN_DIR/fixture.json" --cards "$NPU_DEVICES" --concurrency "$CONCURRENCY" \
+            --mtp-launch "$VLLM_IMAGE/$docker_id/mtp3/tp4" "${length_args[@]}")
+        case "$baseline" in
+            reuse) arms=(orthrus) ;;
+            run-mtp3) arms=(mtp3 orthrus) ;;
+            *) printf 'Unexpected DeepSpec reuse decision %s\n' "$baseline" >&2; exit 2 ;;
+        esac
+        if (( use_m64 )); then arms+=(orthrus-m64); fi
     fi
 else
     : "${BLUEPRINT_PLAN:?Use bash run-plan.sh to initialize the Blueprint plan}"
@@ -401,7 +424,7 @@ if [[ "$arm_selection" != mtp3 ]]; then
             (start_pypto orthrus-m64 --check-config) >"$RUN_DIR/orthrus-m64-config.json"
         fi
     fi
-    if [[ "$arm_selection" == all || "$arm_selection" == ar ]]; then
+    if (( ! reuse_baseline )) && [[ "$arm_selection" == all || "$arm_selection" == ar ]]; then
         (start_pypto ar --check-config) >"$RUN_DIR/ar-config.json"
     fi
 fi

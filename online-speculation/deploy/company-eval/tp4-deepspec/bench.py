@@ -208,16 +208,20 @@ def matched_rows(reference, rows, dataset, fixture_hash, model_files, cards):
     return matched, digest(raw)
 
 
+def result_header(data, fixture, smoke, cards, fixed):
+    return dict(fixture_sha256=digest(data), smoke=smoke, max_tokens=32 if smoke else fixture["max_tokens"],
+                context=CONTEXT, temperature=0, top_p=1, cards=cards,
+                output_policy="fixed_ar_length" if fixed else "natural",
+                model_files=fixture["model_files"], host=os.getenv("BENCH_HOST") or socket.gethostname())
+
+
 async def run(args):
     data = args.fixture.read_bytes()
     fixture = json.loads(data)
     if (fixture["revision"], fixture["context"], fixture["max_tokens"]) != (REVISION, CONTEXT, OUTPUT):
         raise ValueError("Expected the pinned DeepSpec fixture")
-    max_tokens = 32 if args.smoke else fixture["max_tokens"]
-    header = dict(fixture_sha256=digest(data), smoke=args.smoke, max_tokens=max_tokens,
-                  context=CONTEXT, temperature=0, top_p=1, cards=args.cards,
-                  output_policy="fixed_ar_length" if args.length_reference else "natural",
-                  model_files=fixture["model_files"], host=os.getenv("BENCH_HOST") or socket.gethostname())
+    header = result_header(data, fixture, args.smoke, args.cards, args.length_reference is not None)
+    max_tokens = header["max_tokens"]
     m64_dispatches = 0
     async with httpx.AsyncClient(base_url=args.url, trust_env=False, timeout=httpx.Timeout(240),
                                  limits=httpx.Limits(max_connections=8, max_keepalive_connections=8)) as client:
@@ -342,9 +346,17 @@ def report(output, concurrency, smoke, include_m64=False):
         writer.writeheader()
         writer.writerows(table)
     output_policy = "按串行 AR 的逐题输出长度生成，忽略 EOS" if base["provenance"]["output_policy"] == "fixed_ar_length" else "自然 EOS"
-    lines = ["# TP4 Qwen3.8-27B SSE", "", output_policy, "",
+    lines = ["# TP4 Qwen3.8-27B SSE", "", output_policy, ""]
+    reuse_path = output / "baseline-reuse.json"
+    if reuse_path.is_file():
+        reuse = json.loads(reuse_path.read_bytes())
+        if reuse["mtp3"] == "reused":
+            lines.extend([f"基线复用目录 `{reuse['source']}`。", ""])
+        ar_note = "AR 吞吐来自历史记录。" if reuse["ar"] == "historical" else "等长组沿用自然结束的逐题 AR 长度。"
+        lines.extend([ar_note, ""])
+    lines.extend([
              "| 数据集 | 并发 | 请求 | AR tok/s | MTP3 tok/s | Orthrus tok/s | Orthrus vs MTP3 | MTP3 接受/轮 | Orthrus 接受/轮 | 输出长度不同 |",
-             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
     lines.extend(
         "| {dataset} | {concurrency} | {requests} | {ar_display} | {mtp3_tok_s:.2f} | {orthrus_tok_s:.2f} | "
         "{orthrus_vs_mtp3_pct:+.2f}% | {mtp3_draft_accepted_per_round:.2f} | "

@@ -61,6 +61,8 @@ printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 
 all 依次执行 DeepSpec 和 Blueprint。单独运行 Blueprint 时设置 `BENCH_PLAN=blueprint`。如需先验证三条 Chat 服务链路，执行 `bash run-plan.sh smoke`，再用同一个 RUN_DIR 执行 `bash run-plan.sh all`。阶段和目录写入顶层 status.tsv。以同一提交、权重和合同重试时会跳过已通过的阶段，新的尝试目录也写入 status.tsv。旧版 Blueprint 结果使用独立目录保留。
 
+只更新 Orthrus 时，可将 `DEEPSPEC_BASELINE_RUN` 指向旧 DeepSpec 计划目录或该目录下的 `driver.log`，并设置新 `RUN_DIR`。自然结束阶段读取旧 `deepspec-short-full` 的逐题 AR 和 MTP3 JSON。原阶段即使还没完成 Orthrus，只要所选并发的基线齐全，就可以复用。脚本校验题目、模型文件标识、卡序、主机及 vLLM 镜像。等长阶段沿用自然结束的逐题 AR 长度，运行两档新 Orthrus。只有缺少可比的等长 MTP3 数据时，才补跑等长 MTP3。各阶段的 `baseline-reuse.json` 记录来源。只跑正式 DeepSpec 可执行 `BENCH_PLAN=deepspec bash run-plan.sh full`。
+
 八卡空闲时可分别运行两套 TP4，模型和数据缓存共用。每套使用独立 RUN_DIR，启动器默认各阶段自动选择端口。三组服务在各自的四张卡上依次运行。并行成绩会受到同机负载影响，报告时记录另一套压测同时运行。
 
 ```bash

@@ -16,6 +16,17 @@ case "$plan" in
 esac
 mkdir -p "$RUN_DIR"
 root=$(cd "$RUN_DIR" && pwd -P)
+if [[ "$plan" != blueprint && -n "${DEEPSPEC_BASELINE_RUN:-}" ]]; then
+    if [[ -f "$DEEPSPEC_BASELINE_RUN" && "${DEEPSPEC_BASELINE_RUN##*/}" == driver.log ]]; then
+        DEEPSPEC_BASELINE_RUN=$(dirname -- "$DEEPSPEC_BASELINE_RUN")
+    fi
+    DEEPSPEC_BASELINE_RUN=$(cd -- "$DEEPSPEC_BASELINE_RUN" && pwd -P)
+    if [[ "$root/" == "$DEEPSPEC_BASELINE_RUN/"* ]]; then
+        printf 'Choose a fresh RUN_DIR outside the baseline plan.\n' >&2
+        exit 2
+    fi
+    export DEEPSPEC_BASELINE_RUN
+fi
 exec 7>"$root/.plan.lock"
 flock -n 7
 revision_record="$root/serving-revision"
@@ -53,7 +64,10 @@ note() {
 }
 
 run() {
-    local suite=$1 profile=$2 stage=$3 concurrency=$4 name dest
+    local suite=$1 profile=$2 stage=$3 concurrency=$4 name dest arm=$ARM
+    if [[ "$suite/$stage" == deepspec/smoke && -n "${DEEPSPEC_BASELINE_RUN:-}" ]]; then
+        arm=orthrus
+    fi
     name="$suite-$profile-$stage"
     dest="$root/$name"
     if awk -F '\t' -v name="$name" '$1 == name && $2 == "PASS" { ok=1 } END { exit !ok }' "$status"; then
@@ -64,7 +78,7 @@ run() {
     fi
     note "$name" RUNNING "$dest"
     if RUN_DIR="$dest" BENCH_SUITE="$suite" BLUEPRINT_PROFILE="$profile" \
-        CONCURRENCY="$concurrency" bash run.sh "$stage"; then
+        CONCURRENCY="$concurrency" ARM="$arm" bash run.sh "$stage"; then
         note "$name" PASS "$dest"
     else
         note "$name" FAILED "$dest"
@@ -88,8 +102,11 @@ fi
 if [[ "$plan" != blueprint ]]; then
     deepspec_record="$root/deepspec-matrix"
     config="$matrix/$DEEPSPEC_M64"
+    if [[ -n "${DEEPSPEC_BASELINE_RUN:-}" ]]; then
+        config="$config/$DEEPSPEC_BASELINE_RUN"
+    fi
     if [[ -s "$deepspec_record" && $(<"$deepspec_record") != "$config" ]]; then
-        printf 'DeepSpec concurrency or verifier plan changed. Choose a fresh RUN_DIR.\n' >&2
+        printf 'DeepSpec concurrency, verifier or baseline source changed. Choose a fresh RUN_DIR.\n' >&2
         exit 2
     fi
     printf '%s\n' "$config" >"$deepspec_record"
