@@ -310,6 +310,9 @@ start_pypto() {
     local spec="$1"
     shift
     local server_source="$PYPTO_REPO/$PYPTO_SUBDIR" container_source="/serving/$PYPTO_SUBDIR" m64=0
+    local jit_cache="${PYPTO_CACHE_DIR:-$RUN_DIR/pypto-work/jit-cache}"
+    mkdir -p "$jit_cache"
+    jit_cache=$(cd "$jit_cache" && pwd -P)
     local spec_args=(--speculative-method none)
     if [[ "$spec" == orthrus* ]]; then
         if [[ -n "${orthrus_source:-}" ]]; then
@@ -347,7 +350,7 @@ start_pypto() {
                 opts+=(-v "$server_source:$container_source:ro")
             fi
         fi
-        opts+=(-e "TP4_EVAL_M64_VERIFY=$m64")
+        opts+=(-e "TP4_EVAL_M64_VERIFY=$m64" -v "$jit_cache:/eval-jit-cache")
         opts+=(-e EVAL_CONTEXT -e "TP4_EVAL_ARM=$spec" -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
         exec docker run --rm --pull=never --network=host --runtime=runc --shm-size="$pypto_shm_size" \
@@ -361,7 +364,7 @@ start_pypto() {
             export ASCEND_PROCESS_LOG_PATH=/work/ascend-log ASCEND_GLOBAL_LOG_LEVEL=3
             source /orthrus-env.sh "$TP4_EVAL_ARM"
             export TP4_HOST_PROFILE=0 PYPTO_RUNTIME_LOG=warn
-            export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/work/jit-cache SIMPLER_HOST_STRACE_ENABLE=0
+            export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/eval-jit-cache SIMPLER_HOST_STRACE_ENABLE=0
             export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
             if [[ "${TP4_DEVICE_PREFLIGHT:-0}" == 1 ]]; then
                 "$PYTHON" /device_probe.py 0 1 2 3
@@ -381,7 +384,7 @@ start_pypto() {
     export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
     mkdir -p "$RUN_DIR/pypto-work/ascend-log"
     cd "$RUN_DIR/pypto-work"
-    export PYPTO_CACHE=1 PYPTO_CACHE_DIR="${PYPTO_CACHE_DIR:-$PWD/jit-cache}"
+    export PYPTO_CACHE=1 PYPTO_CACHE_DIR="$jit_cache"
     export TP4_EVAL_M64_VERIFY="$m64"
     exec bash "$server_source/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
 }

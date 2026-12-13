@@ -91,6 +91,7 @@ if [[ "$plan" != blueprint ]]; then
         exit 2
     fi
     printf '%s\n' "$config" >"$deepspec_record"
+    export PYPTO_CACHE_DIR="${PYPTO_CACHE_DIR:-$root/pypto-jit-cache}"
     natural_matrix=$matrix
     if [[ ",$matrix," != *,1,* ]]; then natural_matrix="1,$matrix"; fi
     if [[ "$mode" == smoke ]]; then
