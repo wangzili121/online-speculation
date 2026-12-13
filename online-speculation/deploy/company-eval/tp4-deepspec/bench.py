@@ -71,12 +71,16 @@ async def counters(client, arm):
 
 async def completion(client, args, row, max_tokens, eos):
     tokens = row["tokens"]
+    fixed_length = "fixed_output_tokens" in row
+    if fixed_length:
+        max_tokens = min(max_tokens, row["fixed_output_tokens"])
     payload = dict(model=args.model_name, prompt=tokens, max_tokens=max_tokens,
-                   temperature=0, top_p=1, ignore_eos=False, stream=True,
+                   temperature=0, top_p=1, ignore_eos=fixed_length, stream=True,
                    stream_options={"include_usage": True})
     if args.arm == "mtp3":
-        payload.update(return_token_ids=True, top_k=-1, repetition_penalty=1.0,
-                       stop_token_ids=eos)
+        payload.update(return_token_ids=True, top_k=-1, repetition_penalty=1.0)
+        if not fixed_length:
+            payload["stop_token_ids"] = eos
     ids, pieces = [], []
     first = last = done = reason = usage = None
     started = perf_counter_ns()
@@ -115,10 +119,12 @@ async def completion(client, args, row, max_tokens, eos):
     count = usage["completion_tokens"]
     if reason not in ("stop", "length") or not 0 < count <= max_tokens or (reason == "length" and count != max_tokens):
         raise ValueError(f"{row['id']}: invalid finish state {reason} / {count}")
+    if fixed_length and count != max_tokens:
+        raise ValueError(f"{row['id']}: expected exactly {max_tokens} output tokens, got {count}")
     # A server may omit a hidden stop token from token IDs but still count it in usage.
     if first is None or len(ids) > count or (args.arm == "orthrus" and len(ids) != count):
         raise ValueError(f"{row['id']}: invalid token stream and usage {len(ids)} / {count}")
-    normalized = ids[:-1] if ids and ids[-1] in eos else ids
+    normalized = ids[:-1] if not fixed_length and ids and ids[-1] in eos else ids
     return dict(id=row["id"], completion_tokens=count, prompt_tokens=len(tokens), finish=reason,
                 ttft_ms=(first - started) / 1e6,
                 tpot_ms=(last - first) / (count - 1) / 1e6 if count > 1 else None,
@@ -169,12 +175,32 @@ def summarize(records, wall_s, stats):
                   draft_accepted_per_round=stats["accepted"] / rounds if rounds else None,
                   acceptance_length=1 + stats["accepted"] / rounds if rounds else None,
                   acceptance_rate=stats["accepted"] / proposed if proposed else None)
-    for metric in ("ttft_ms", "tpot_ms", "e2e_ms"):
+    for metric in ("completion_tokens", "ttft_ms", "tpot_ms", "e2e_ms"):
         values = sorted(row[metric] for row in records if row[metric] is not None)
         result[f"{metric}_mean"] = statistics.mean(values) if values else None
         for fraction in (.5, .95):
             result[f"{metric}_p{int(fraction * 100)}"] = percentile(values, fraction)
     return result
+
+
+def matched_rows(reference, rows, dataset, fixture_hash, model_files, cards):
+    raw = (reference / "ar" / dataset / "c1.json").read_bytes()
+    baseline = json.loads(raw)
+    expected = dict(arm="ar", dataset=dataset, concurrency=1, smoke=False, fixture_sha256=fixture_hash,
+                    model_files=model_files, cards=cards, max_tokens=OUTPUT, temperature=0, top_p=1,
+                    output_policy="natural")
+    if any(baseline["provenance"].get(key) != value for key, value in expected.items()):
+        raise ValueError(f"{dataset}: reference is not the matching serial AR run")
+    records = baseline["requests"]
+    if [row["id"] for row in rows] != [item["id"] for item in records]:
+        raise ValueError(f"{dataset}: reference request IDs or order differs")
+    matched = []
+    for row, record in zip(rows, records, strict=True):
+        length = record["completion_tokens"]
+        if record["prompt_tokens"] != len(row["tokens"]) or type(length) is not int or not 1 <= length <= OUTPUT:
+            raise ValueError(f"{row['id']}: invalid AR reference token counts")
+        matched.append(dict(row, fixed_output_tokens=length))
+    return matched, digest(raw)
 
 
 async def run(args):
@@ -185,6 +211,7 @@ async def run(args):
     max_tokens = 32 if args.smoke else fixture["max_tokens"]
     header = dict(fixture_sha256=digest(data), smoke=args.smoke, max_tokens=max_tokens,
                   context=CONTEXT, temperature=0, top_p=1, cards=args.cards,
+                  output_policy="fixed_ar_length" if args.length_reference else "natural",
                   model_files=fixture["model_files"], host=os.getenv("BENCH_HOST") or socket.gethostname())
     async with httpx.AsyncClient(base_url=args.url, trust_env=False, timeout=httpx.Timeout(240),
                                  limits=httpx.Limits(max_connections=8, max_keepalive_connections=8)) as client:
@@ -203,11 +230,17 @@ async def run(args):
             if any(cfg.get(key) != value for key, value in expected.items()):
                 raise ValueError(f"Unexpected effective PyPTO config: {cfg}")
         for dataset in (("gsm8k", "livecodebench") if args.smoke else DATASETS):
+            reference_hash = None
+            dataset_rows = fixture["rows"][dataset]
+            if args.length_reference:
+                dataset_rows, reference_hash = matched_rows(
+                    args.length_reference, dataset_rows, dataset, header["fixture_sha256"], fixture["model_files"], args.cards
+                )
             for concurrency in args.concurrency:
-                rows = fixture["rows"][dataset][:concurrency] if args.smoke else fixture["rows"][dataset]
+                rows = dataset_rows[:concurrency] if args.smoke else dataset_rows
                 path = args.output / args.arm / dataset / f"c{concurrency}.json"
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
-                                  launch=args.launch_identity, **header)
+                                  launch=args.launch_identity, length_reference_sha256=reference_hash, **header)
                 if path.exists():
                     if json.loads(path.read_bytes())["provenance"] != provenance:
                         raise ValueError(f"Saved configuration conflicts with {path}")
@@ -239,7 +272,8 @@ def report(output, concurrency, smoke):
             base, orthrus = (json.loads((output / arm / dataset / f"c{active}.json").read_bytes())
                              for arm in ARMS)
             common = ("fixture_sha256", "dataset", "concurrency", "smoke", "context",
-                      "max_tokens", "temperature", "top_p", "cards", "model_files", "host")
+                      "max_tokens", "temperature", "top_p", "cards", "model_files", "host",
+                      "output_policy", "length_reference_sha256")
             if any(base["provenance"][k] != orthrus["provenance"][k] for k in common):
                 raise ValueError(f"Unmatched settings for {dataset} c{active}")
             left, right = base["requests"], orthrus["requests"]
@@ -274,7 +308,8 @@ def report(output, concurrency, smoke):
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(table)
-    lines = ["# TP4 Qwen3.8-27B SSE", "",
+    output_policy = "按串行 AR 的逐题输出长度生成，忽略 EOS" if base["provenance"]["output_policy"] == "fixed_ar_length" else "自然 EOS"
+    lines = ["# TP4 Qwen3.8-27B SSE", "", output_policy, "",
              "| 数据集 | 并发 | 请求 | AR tok/s | MTP3 tok/s | Orthrus tok/s | Orthrus vs MTP3 | MTP3 接受/轮 | Orthrus 接受/轮 | 输出长度不同 |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     lines.extend(
@@ -297,6 +332,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=(*ARMS, "ar", "report"))
     parser.add_argument("--fixture", type=Path)
+    parser.add_argument("--length-reference", type=Path, help="Natural DeepSpec result directory with serial AR outputs")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--concurrency", type=parse_concurrency, default=(1, 2, 4, 8))
     parser.add_argument("--smoke", action="store_true")

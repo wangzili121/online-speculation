@@ -1,10 +1,11 @@
 # Qwen3.8-27B TP4 黄区性能对照
 
-三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 10db5fa，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
+三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 5653b1c，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
 
 | 套件 | 正式请求 | 并发 | 输出和计时 |
 | --- | --- | --- | --- |
-| DeepSpec | 九个公开题集，各最多 64 道，固定种子与官方顺序。AIME25 最多 30 道 | 1、2、4、8 | 4K 总上下文，最多 2,048 新 token，自然 EOS，含 prefill 的端到端 SSE |
+| DeepSpec 自然结束 | 九个公开题集，各最多 64 道，固定种子与官方顺序。AIME25 最多 30 道 | 1、2、4、8 | 4K 总上下文，最多 2,048 新 token，自然 EOS，含 prefill 的端到端 SSE |
+| DeepSpec 等长 | 同一批逐题输入和串行 AR 的实际输出长度 | 1、2、4、8 | 三组忽略 EOS，逐题验证输出 token 数 |
 | Blueprint 短档 | 128/256/512/1024 输入扫描，C1 和 C4 按 Blueprint 的基本形状，512/1024 补 C2/C8 | 1、2、4、8 | 固定输入 token ID，C1 输出 64，其余输出 128，AIPerf |
 | Blueprint 长档 | 8,192 和 32,768 输入，每档至少两波请求 | 1、2、4、8 | 输出固定 1,024，前缀缓存关 |
 | Blueprint 冷长 Prefill | 131,072 输入 | 1、2、4、8 | 输出 1，前缀缓存关 |
@@ -12,7 +13,7 @@
 | Blueprint Decode 边界 | 32,768、131,072 输入，各配短、长输出 | 1、2、4、8 | 输出 128 或 4,096，前缀缓存关 |
 | Blueprint AgentX | SemiAnalysis 2026-06-21 Weka 256K 公共轨迹，393 个根会话 | 1、2、4、8 个活跃会话树 | Chat SSE，保留请求依赖和等待，每臂每档正式窗口 900 秒 |
 
-固定长度档使用确定性的合成代码 token，由 AIPerf 计时。除热前缀的独立种入外，各档先跑一波预热。所有正式诊断继承 AgentX 的并发档位，默认每档至少两波且至少四条正式请求。服务本身最多同时执行八个请求，因此本轮最高 C8。长输入的客户端并发高于共享 KV 允许的活跃数时会排队，报告按端到端记录。
+4K 的 Orthrus 测试采用实测配置中的 FFN 权重分块，每卡约多用 5.31 GiB。长档沿用 256K 的 AR 对齐路线。固定长度档使用确定性的合成代码 token，由 AIPerf 计时。除热前缀的独立种入外，各档先跑一波预热。所有正式诊断继承 AgentX 的并发档位，默认每档至少两波且至少四条正式请求。服务本身最多同时执行八个请求，因此本轮最高 C8。长输入的客户端并发高于共享 KV 允许的活跃数时会排队，报告按端到端记录。
 
 Orthrus 长档开启八路起草和验证的只读 GDN，并复用词表投影。三组长档的最大上下文均为 262,144，PyPTO 共享准入预算也是 262,144 token。冷 Prefill 采用可容纳的 131,072 档。热前缀的高档将前缀调整为 258,048，给增量和输出留出余量。真实题集使用 DeepSpec 公开题源和 2,048 输出预算，三组统一 greedy 和 non-thinking。
 
@@ -36,7 +37,7 @@ bash setup.sh
 bash setup-aiperf.sh
 ```
 
-setup.sh 校验和复用兼容的运行时镜像，只有镜像缺失时才构建。setup-aiperf.sh 通过 host network 安装 agentx-harness 1.0.7，在可写缓存中保存客户端，并预置离线 tokenizer。服务运行时也使用 host network，四卡探针会核对 PyPTO 容器映射后的设备。启动前确认 NPU_DEVICES 对应四张空闲物理卡。
+setup.sh 校验和复用兼容的运行时镜像，只有镜像缺失时才构建。setup-aiperf.sh 通过 host network 将 agentx-harness 1.0.7 和 Transformers 5.24.1 装入独立环境，并在断网容器里预先验证实际 tokenizer。服务运行时也使用 host network，四卡探针会核对 PyPTO 容器映射后的设备。启动前确认 NPU_DEVICES 对应四张空闲物理卡。
 
 ## 运行
 
@@ -49,4 +50,4 @@ printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 
 all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入四档正式窗口。已有 DeepSpec 和 19 档短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR 和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
 
-DeepSpec 的 summary.md、summary.csv 和逐题 JSON 位于 deepspec-short-full。Blueprint 的 summary.json、各臂 AIPerf JSON/CSV、逐请求记录及计数器快照位于各自的 blueprint-* 目录。AgentX 的 summary.json 位于 agentx-trace-full。跨后端的 DeepSpec 输出长度、token 和文本差异保留在报告中。
+DeepSpec 自然结束和等长实验各有 summary.md、summary.csv 和逐题 JSON，分别位于 deepspec-short-full 和 deepspec-matched-full。等长实验记录串行 AR 参考报告的哈希。Blueprint 的 summary.json、各臂 AIPerf JSON/CSV、逐请求记录及计数器快照位于各自的 blueprint-* 目录。AgentX 的 summary.json 位于 agentx-trace-full。跨后端的 DeepSpec 输出长度、token 和文本差异保留在报告中。

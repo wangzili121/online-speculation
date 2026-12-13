@@ -56,6 +56,8 @@ run() {
 }
 
 matrix=${CONCURRENCY:-1,2,4,8}
+natural_matrix=$matrix
+if [[ ",$matrix," != *,1,* ]]; then natural_matrix="1,$matrix"; fi
 if [[ "$mode" == all || "$mode" == smoke ]]; then
     deepspec_ready=0
     blueprint_ready=0
@@ -66,7 +68,11 @@ else
     blueprint_ready=1
 fi
 if [[ "$mode" == all || "$mode" == full ]]; then
-    if (( deepspec_ready )); then run deepspec short full "$matrix" || true; fi
+    if (( deepspec_ready )) && run deepspec short full "$natural_matrix"; then
+        LENGTH_REFERENCE=$(awk -F '\t' '$1 == "deepspec-short-full" && $2 == "PASS" { path=$3 } END { print path }' "$status")
+        export LENGTH_REFERENCE
+        run deepspec matched full "$matrix" || true
+    fi
     if (( blueprint_ready )); then
         run blueprint short full "$matrix" || true
         if [[ "${RUN_BLUEPRINT_LONG:-1}" == 1 ]]; then

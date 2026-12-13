@@ -13,20 +13,19 @@ mkdir -p "$state"
 exec 9>"$state/setup.lock"
 flock 9
 image=$(vllm_image_id)
-client="$state/client-${image#sha256:}"
+client="$state/client-isolated-${image#sha256:}"
 docker run --rm --pull=never --network=host --user "$(id -u):$(id -g)" \
-    -e HOME=/tmp -e "PIP_INDEX_URL=${PIP_INDEX_URL:-https://pypi.org/simple}" \
+    -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e "PIP_INDEX_URL=${PIP_INDEX_URL:-https://pypi.org/simple}" \
     -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY \
     -e https_proxy -e http_proxy -e no_proxy -e all_proxy \
     -v "$state:$state" --entrypoint bash "$image" -ec '
     if [[ ! -f "$1/.ready" ]]; then
-        python -m venv --system-site-packages "$1"
-        "$1/bin/python" -m pip install --disable-pip-version-check --timeout 30 --retries 3 "agentx-harness==1.0.7"
+        python -m venv "$1"
+        "$1/bin/python" -m pip install --disable-pip-version-check --timeout 30 --retries 3 "agentx-harness==1.0.7" "transformers==5.24.1"
     fi
-    "$1/bin/python" -c "import importlib.metadata as m; assert m.version(\"agentx-harness\") == \"1.0.7\""
+    "$1/bin/python" -c "import importlib.metadata as m; assert m.version(\"agentx-harness\") == \"1.0.7\" and m.version(\"transformers\") == \"5.24.1\""
     "$1/bin/aiperf" profile --help >/dev/null
     "$1/bin/python" -m pip freeze >"$1/packages.txt"
-    touch "$1/.ready"
 ' _ "$client"
 tokenizer="$state/hub/models--co-agent-serving--Qwen3.8-27B"
 revision=$(sha256sum "$MODEL_ROOT/tokenizer.json" | cut -d ' ' -f1)
@@ -36,12 +35,22 @@ for file in config.json tokenizer.json tokenizer_config.json; do
     cp -L -- "$MODEL_ROOT/$file" "$snapshot/$file"
 done
 printf '%s' "$revision" >"$tokenizer/refs/main"
+docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
+    -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 \
+    -e "HF_HUB_CACHE=$state/hub" -v "$state:$state" \
+    --entrypoint "$client/bin/python" "$image" -c '
+from aiperf.common.tokenizer import Tokenizer
+tokenizer = Tokenizer.from_pretrained("co-agent-serving/Qwen3.8-27B")
+assert tokenizer.encode("def test():")
+print("AIPerf Qwen tokenizer offline preflight passed")
+'
+touch "$client/.ready"
 printf '%s\n' "$client" >"$state/client"
 printf 'AIPerf client %s\n' "$client"
 
 if [[ "$mode" == agentx ]]; then
     trace_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
-        -e HOME=/tmp -e "HF_HOME=$state" -e "HF_HUB_CACHE=$state/hub"
+        -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e "HF_HOME=$state" -e "HF_HUB_CACHE=$state/hub"
         -e HF_HUB_DISABLE_XET=1 -e HF_ENDPOINT
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy

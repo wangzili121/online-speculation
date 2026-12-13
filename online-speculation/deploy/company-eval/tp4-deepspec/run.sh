@@ -29,7 +29,7 @@ MAX_OUTPUT=2048
 prefix_flag=--no-enable-prefix-caching
 vllm_prefix_metrics=()
 case "$BENCH_SUITE/$BLUEPRINT_PROFILE" in
-    deepspec/short|blueprint/short) ;;
+    deepspec/short|deepspec/matched|blueprint/short) ;;
     blueprint/long|blueprint/cold|blueprint/warm|blueprint/decode|agentx/*)
         EVAL_CONTEXT=262144
         STEP_BUDGET=4096
@@ -67,6 +67,12 @@ MODEL_ROOT=$(cd "$MODEL_ROOT" && pwd -P)
 DATA_DIR=${DATA_DIR:-${WORK:-/workspace/models/wangzili/orthrus-eval-work}/data}
 mkdir -p "$DATA_DIR"
 DATA_DIR=$(cd "$DATA_DIR" && pwd -P)
+length_args=()
+if [[ "$BENCH_SUITE/$BLUEPRINT_PROFILE" == deepspec/matched ]]; then
+    : "${LENGTH_REFERENCE:?Provide the natural DeepSpec result directory}"
+    LENGTH_REFERENCE=$(cd "$LENGTH_REFERENCE" && pwd -P)
+    length_args=(--length-reference "$LENGTH_REFERENCE")
+fi
 if [[ "$BENCH_SUITE" == deepspec ]]; then
     "$BENCH_PYTHON" prepare.py --data "$DATA_DIR" --sources-only
 fi
@@ -100,6 +106,9 @@ bench() {
         -v "$RUN_DIR:$RUN_DIR" -v "$DATA_DIR:$DATA_DIR" -w "$PWD")
     if [[ -n "${ORTHRUS_HEAD:-}" && "$arm_selection" != mtp3 ]]; then
         opts+=(-v "$ORTHRUS_HEAD:$ORTHRUS_HEAD:ro")
+    fi
+    if (( ${#length_args[@]} )); then
+        opts+=(-v "$LENGTH_REFERENCE:$LENGTH_REFERENCE:ro")
     fi
     docker run "${opts[@]}" --entrypoint "${BENCH_IMAGE_PYTHON:-/opt/orthrus-runtime/bin/python}" \
         "$BENCH_IMAGE" "$@"
@@ -410,7 +419,7 @@ for arm in "${arms[@]}"; do
         bench bench.py "$arm" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
             --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$CONCURRENCY" \
             --orthrus-runtime-devices "$pypto_devices" \
-            --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}"
+            --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}" "${length_args[@]}"
     else
         if [[ ! -d "$RUN_DIR/$arm" ]]; then
             bench - "$RUN_DIR/$arm-deployment.json" "$arm" "$NPU_DEVICES" "$MODEL_ROOT" "$identity" "${head_hash:-}" "$EVAL_CONTEXT" "$prefix_flag" "$STEP_BUDGET" "$KV_BUDGET" <<'PYMETA'
@@ -433,7 +442,7 @@ PYMETA
             # The client container has no NPU devices.
             client_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
                 --entrypoint "$AIPERF_CLIENT/bin/python"
-                -e HOME=/tmp -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
+                -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
                 -e "HF_HOME=$BENCH_STATE/aiperf" -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub"
                 -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1
                 -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf" -v "$PWD:$PWD:ro"
