@@ -350,7 +350,8 @@ start_pypto() {
                 opts+=(-v "$server_source:$container_source:ro")
             fi
         fi
-        opts+=(-e "TP4_EVAL_M64_VERIFY=$m64" -v "$jit_cache:/eval-jit-cache")
+        opts+=(-e "TP4_EVAL_M64_VERIFY=$m64" -e "TP4_LONG_FUSED_VOCAB=${TP4_LONG_FUSED_VOCAB:-0}"
+            -v "$jit_cache:/eval-jit-cache")
         opts+=(-e EVAL_CONTEXT -e "TP4_EVAL_ARM=$spec" -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
         exec docker run --rm --pull=never --network=host --runtime=runc --shm-size="$pypto_shm_size" \
@@ -462,6 +463,9 @@ for arm in "${arms[@]}"; do
         fi
         if [[ -n "${overlay:-}" ]]; then
             identity="$identity/agentx-chat-$(sha256sum agentx-chat-ignore-eos.patch | cut -d ' ' -f1)"
+        fi
+        if [[ "$arm" == orthrus && "$EVAL_CONTEXT" == 262144 ]]; then
+            identity="$identity/narrow-tail-and-fused-vocab-${TP4_LONG_FUSED_VOCAB:-0}"
         fi
         (start_pypto "$arm") >>"$RUN_DIR/$arm-server.log" 2>&1 &
     fi

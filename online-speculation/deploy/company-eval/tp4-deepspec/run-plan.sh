@@ -75,12 +75,14 @@ run() {
 
 matrix=${CONCURRENCY:-1,4,8}
 if [[ "$plan" != deepspec ]]; then
+    export TP4_LONG_FUSED_VOCAB="${TP4_LONG_FUSED_VOCAB:-0}"
     export BLUEPRINT_PLAN="$root/blueprint-plan.json"
     if [[ ! -f "$BLUEPRINT_PLAN" ]] && grep -Eq '^(blueprint|agentx)-' "$status"; then
         printf 'Saved results use a different Blueprint protocol. Choose a fresh RUN_DIR.\n' >&2
         exit 2
     fi
-    "${BENCH_PYTHON:-python3}" blueprint.py plan --out "$BLUEPRINT_PLAN" --concurrency "$matrix"
+    "${BENCH_PYTHON:-python3}" blueprint.py plan --out "$BLUEPRINT_PLAN" \
+        --concurrency "$matrix" --long-fused-vocab "$TP4_LONG_FUSED_VOCAB"
 fi
 
 if [[ "$plan" != blueprint ]]; then

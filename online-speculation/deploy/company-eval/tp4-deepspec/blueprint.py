@@ -70,7 +70,8 @@ def plan(args):
     contract = dict(
         blueprint_revision=REVISION, result_class="exploratory", goal="compare against same-card vLLM-Ascend MTP3",
         acceptance_thresholds=None, pd_mode="pd-hybrid", tp=4, max_active=MAX_ACTIVE, max_context=CONTEXT,
-        short_service_context=4096, endpoint="chat", streaming=True, prompt_corpus="coding",
+        short_service_context=4096, long_orthrus_fused_vocab=bool(args.long_fused_vocab),
+        endpoint="chat", streaming=True, prompt_corpus="coding",
         chat_extras=CHAT, request_timeout_seconds=3600, repeats=1,
         agentx_concurrency=matrix, agentx_dataset=AGENTX_DATASET,
         agentx_duration_seconds=AGENTX_DURATION, agentx_seed=20260707, diagnostic_request_multiplier=8,
@@ -183,6 +184,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--concurrency", default="1,4,8")
+    parser.add_argument("--long-fused-vocab", type=int, choices=(0, 1), default=0)
     parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--deployment", type=Path)
     parser.add_argument("--aiperf")

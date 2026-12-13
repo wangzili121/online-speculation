@@ -1,6 +1,6 @@
 # Qwen3.8-27B TP4 黄区性能对照
 
-三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 e69577f，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
+三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 5037927，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
 
 ## 实验计划
 
@@ -9,6 +9,8 @@ DeepSpec 保留九个公开题集的自然结束和逐题等长对照。AR、vLL
 DeepSpec C8 默认加测同一份 K16 head 的物理 M64 verifier。八路起草继续使用 K16，送验前最多保留 7 个候选，八条请求、每条 8 个物理行；不足五条活跃请求时用原有较窄批次路由。两档使用同一份 AR 和 MTP3 基线。在各自的自然结束和等长报告中，记录八路接受超过 7 个候选的请求轮次、沿全宽组同一锚点估算的截短损失、M64 调用数、相对吞吐及输出差异。M64 只适用于锁定的 native 4K 图，Blueprint 仍使用其独立配置。
 
 短测会检查两个 Orthrus 档的实际路由和端到端输出，正式请求均使用 head 的真实起草候选。M64 从评测仓中的 PyPTO 源码按锁定工具链编译。同一个 DeepSpec 计划的短测、自然结束和等长阶段共享 JIT 缓存。将 `DEEPSPEC_M64=0` 写入新计划可单跑完整 K16。
+
+长上下文使用 `5037927` 的四路 query 共享历史 KV 验证路径。Orthrus 长档同时启用适用时的 M32 预填充短尾。长档词表融合默认关闭，可在新结果目录以 `TP4_LONG_FUSED_VOCAB=1` 跑单项对照。开关写入 Blueprint 计划和部署版本记录。
 
 Blueprint 锁定 `d7bb51f`。固定档直接由 AIPerf 生成 `coding` 语料，通过 Chat SSE 发送，保留仓库的 seed、输入输出长度、请求数和顺序。三组都用 greedy、关闭 thinking、忽略 EOS，返回实际 prompt、completion 及缓存 token 计数。同一档用同四张物理卡和同一基模，重新启动各个服务。先过一条 Chat SSE 预检，然后执行下列阶段。
 

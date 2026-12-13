@@ -41,13 +41,16 @@ def compile_narrow_target(config):
 
 
 class NarrowTarget:
-    def __init__(self, runner):
+    def __init__(self):
+        # Device workers inherit staged host inputs when they start.
         self.inputs = tuple(torch.empty((RANKS, *shape), dtype=dtype).share_memory_()
                             for shape, dtype in INPUTS)
-        self.writer = PackedInputs(self.inputs, runner.rope, chunk=CHUNK)
         shape, dtype = CANDIDATES
         self.candidates = torch.empty((RANKS, *shape), dtype=dtype).share_memory_()
         self.rows = self.candidates.numpy().transpose(1, 2, 0, 3)
+
+    def load_workspace(self, runner):
+        self.writer = PackedInputs(self.inputs, runner.rope, chunk=CHUNK)
         self.logits = runner._zeros(*LOGITS)
 
     def verify(self, provider, runtime, lanes, targets, tables, live_count):
