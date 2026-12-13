@@ -55,17 +55,17 @@ if [[ "$mode" == agentx ]]; then
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$state:$state" -v "$PWD:$PWD:ro" --entrypoint "$client/bin/python")
-    trace_args=("$image" "$PWD/blueprint-agentx.py" --prepare "$state/trace.json")
+    trace_args=("$image" "$PWD/blueprint-agentx.py" --prepare "$state/trace-weka-full.json")
     verify_trace_offline() {
         docker run "${trace_opts[@]}" --network=none \
             -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1 "${trace_args[@]}"
     }
     seed_verified_trace() (
         set -e
-        local repo=semianalysisai/cc-traces-weka-062126-256k
-        local revision=8fecd2fc56694469f758f0afbbb6335ad3043740
-        local digest=e39cd2ff3eba21d4a3664be51da743ac3d2149a1933898cafc7bfeac8147eeef
-        local hub="$state/hub/datasets--semianalysisai--cc-traces-weka-062126-256k"
+        local repo=semianalysisai/cc-traces-weka-062126
+        local revision=23f152f6f0f9399a85901b89a6458def0ef16729
+        local digest=29b6a19e751ff5230771519aab755f80a0f43a4ba9cf96b72d3a6a437ec99276
+        local hub="$state/hub/datasets--semianalysisai--cc-traces-weka-062126"
         local blob="$hub/blobs/$digest" snapshot="$hub/snapshots/$revision"
         mkdir -p "$hub/blobs" "$snapshot"
         if [[ ! -f "$blob" ]] || ! printf '%s  %s\n' "$digest" "$blob" | sha256sum --check --status; then
@@ -82,7 +82,7 @@ if [[ "$mode" == agentx ]]; then
         fi
         ln -sfn "../../blobs/$digest" "$snapshot/traces.jsonl"
     )
-    if [[ ! -s "$state/trace.json" ]] || ! verify_trace_offline; then
+    if [[ ! -s "$state/trace-weka-full.json" ]] || ! verify_trace_offline; then
         prep_log=$(mktemp "$state/.trace-download.XXXXXXXX")
         trap 'rm -f -- "$prep_log"' EXIT
         if docker run "${trace_opts[@]}" --network=host "${trace_args[@]}" >"$prep_log" 2>&1; then
@@ -96,5 +96,5 @@ if [[ "$mode" == agentx ]]; then
         fi
         verify_trace_offline
     fi
-    printf 'AgentX trace receipt %s\n' "$state/trace.json"
+    printf 'AgentX trace receipt %s\n' "$state/trace-weka-full.json"
 fi

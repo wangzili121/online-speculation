@@ -1,26 +1,31 @@
 # Qwen3.8-27B TP4 黄区性能对照
 
-三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 81e1ffc，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
+三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 07de9a6，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
 
-| 套件 | 正式请求 | 并发 | 输出和计时 |
-| --- | --- | --- | --- |
-| DeepSpec 自然结束 | 九个公开题集，各最多 64 道，固定种子与官方顺序。AIME25 最多 30 道 | 1、4、8 | 4K 总上下文，最多 2,048 新 token，自然 EOS，含 prefill 的端到端 SSE |
-| DeepSpec 等长 | 同一批逐题输入和串行 AR 的实际输出长度 | 1、4、8 | 三组忽略 EOS，逐题验证输出 token 数 |
-| Blueprint 短档 | 128/256/512/1024 输入扫描，C1 和 C4 按 Blueprint 的基本形状，512/1024 补 C8 | 1、4、8 | 固定输入 token ID，C1 输出 64，其余输出 128，AIPerf |
-| Blueprint 长档 | 8,192 和 32,768 输入，每档至少两波请求 | 1、4、8 | 输出固定 1,024，前缀缓存关 |
-| Blueprint 冷长 Prefill | 131,072 输入 | 1、4、8 | 输出 1，前缀缓存关 |
-| Blueprint 热前缀 | 65,536 + 1,024 和 258,048 + 2,048 | 1、4、8 | 先用独立请求种入前缀，输出 256，以服务端实际命中校验 |
-| Blueprint Decode 边界 | 32,768、131,072 输入，各配短、长输出 | 1、4、8 | 输出 128 或 4,096，前缀缓存关 |
-| Blueprint AgentX | SemiAnalysis 2026-06-21 Weka 256K 公共轨迹，393 个根会话 | 1、4、8 个活跃会话树 | Chat SSE，保留请求依赖和等待，每臂每档正式窗口 900 秒 |
+## 实验计划
 
-4K 的 Orthrus 按发布实测配置启用中等长度双路 prefill 和 FFN 权重分块，每卡约多用 5.31 GiB。长档沿用 256K 的 AR 对齐路线。固定长度档使用确定性的合成代码 token，由 AIPerf 计时。除热前缀的独立种入外，各档先跑一波预热。所有正式诊断继承 AgentX 的并发档位，默认每档至少两波且至少四条正式请求。服务本身最多同时执行八个请求，因此本轮最高 C8。长输入的客户端并发高于共享 KV 允许的活跃数时会排队，报告按端到端记录。
+DeepSpec 保留九个公开题集的自然结束和逐题等长对照。三组同题、greedy、并发 1／4／8，使用 4,096 总上下文和 2,048 输出上限。等长组使用串行 AR 实际输出长度，并逐题检查输出 token 数。
 
-Orthrus 长档开启八路起草和验证的只读 GDN，并复用词表投影。三组长档的最大上下文均为 262,144，PyPTO 共享准入预算也是 262,144 token。冷 Prefill 采用可容纳的 131,072 档。热前缀的高档将前缀调整为 258,048，给增量和输出留出余量。真实题集使用 DeepSpec 公开题源和 2,048 输出预算，三组统一 greedy 和 non-thinking。
+Blueprint 锁定 `d7bb51f`。固定档直接由 AIPerf 生成 `coding` 语料，通过 Chat SSE 发送，保留仓库的 seed、输入输出长度、请求数和顺序。三组都用 greedy、关闭 thinking、忽略 EOS，返回实际 prompt、completion 及缓存 token 计数。同一档用同四张物理卡和同一基模，重新启动各个服务。先过一条 Chat SSE 预检，然后执行下列阶段。
 
-AgentX 首次自动下载约 570 MB 原始轨迹并缓存。若数据文件传输遇到代理证书错误，准备脚本会仅对固定版本的公开 JSONL 重取并核对 SHA-256，随后断网验证缓存可读。评测各臂离线读取已核对的同一版本，按 262,144 上下文筛选，使用统一种子、greedy 和忽略 EOS。PyPTO AgentX 单独加载 Chat API 的 ignore_eos 参数透传补丁。正式窗口之外另有模型启动、轨迹准备、预热和收尾。提交有效性由 AIPerf 判断，结果保存错误、取消、上下文溢出、命中率和逐请求记录。会话树并发和 NPU 活跃请求数属于不同计量。
+| 阶段 | 输入 token | 输出上限 | 并发 | 每臂每档正式请求 | 本次状态 |
+| --- | ---: | ---: | --- | ---: | --- |
+| 短档单请求 | 128、256、512、1,024 | 64 | C1 | 4 | 运行 |
+| 短档多请求 | 256、512、1,024 | 128 | C4 | 8 | 运行 |
+| 低负载长档 | 8,192 | 1,024 | C16 | 32 | 跳过，三组共用活跃请求上限 C8 |
+| 普通负载长档 | 32,768 | 1,024 | C32 | 64 | 跳过，三组共用活跃请求上限 C8 |
+| AgentX 多轮轨迹 | 从官方完整 Weka 轨迹按 262,144 上下文筛选 | 由轨迹给定 | C1／C4／C8 会话树 | 每档 1,800 秒正式窗口 | 运行 |
+| 冷长 Prefill | 131,072 | 1 | 继承 AgentX | 8／32／64 | 运行，服务端前缀缓存关闭 |
+| 冷长 Prefill | 524,288 | 1 | 继承 AgentX | 8／32／64 | 跳过，超出 262,144 上下文 |
+| 热前缀 | 65,536 + 1,024 | 256 | 继承 AgentX | 8／32／64 | 运行，按官方参数预热 1 条并核对正式请求的缓存命中 |
+| 热前缀 | 262,144 + 2,048 | 256 | 继承 AgentX | 8／32／64 | 跳过，超出 262,144 上下文 |
+| Decode 边界 | 32,768、131,072 | 各配 128、4,096 | 继承 AgentX | 8／32／64 | 运行 |
 
-[DeepSpec 原始设置](https://arxiv.org/html/2607.05147v1#S4.SS1) · [Serving Blueprint 工作流](https://github.com/co-agent-serving/serving-blueprint/blob/5d28dc7e5252eb68d1f99378d14fb3ee9bb269e8/workflows/serving-benchmark.md) · [AgentX 轨迹版本](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126-256k/tree/8fecd2fc56694469f758f0afbbb6335ad3043740)
+AgentX 首次下载约 1.85 GB 原始公开轨迹。客户端使用官方 `inferencex-agentx-mvp` 场景、缓存隔离方式、默认预热和排空，每臂每档正式窗口 30 分钟。若数据文件传输遇到代理证书错误，准备脚本会仅对固定版本的公开 JSONL 重取并核对 SHA-256，随后断网验证缓存可读。
 
+`blueprint-plan.json` 保存完整矩阵、跳过原因与执行合同。固定短档通过有效性检查后进入 AgentX。AgentX 通过有效性检查后再跑三个专项。正式窗口以外还有模型准备、预热和收尾。由于尚未约定性能达标阈值，结果标记为 exploratory。
+
+[Blueprint 固定长度与默认命令](https://github.com/co-agent-serving/serving-blueprint/blob/d7bb51fb2843921db2b48702cfaa9ce08bfc1dfe/validation/performance/serving-benchmark/fixed-profile.md) · [Blueprint AgentX 轨迹规范](https://github.com/co-agent-serving/serving-blueprint/blob/d7bb51fb2843921db2b48702cfaa9ce08bfc1dfe/validation/performance/serving-benchmark/agentx-trace.md) · [AgentX 数据版本](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126/tree/23f152f6f0f9399a85901b89a6458def0ef16729)
 
 ## 准备
 
@@ -48,7 +53,7 @@ nohup bash run-plan.sh all >"$RUN_DIR/driver.log" 2>&1 </dev/null &
 printf 'PID %s\n结果目录 %s\n' "$!" "$RUN_DIR"
 ```
 
-all 先做 DeepSpec 和短 Blueprint 的 C1/C8 功能预检，再依次执行正式 DeepSpec、固定长度矩阵和专项诊断。AgentX 先过 C1 探索短测，再进入三档正式窗口。已有 DeepSpec 和短／长固定长度结果时，可在新目录用 extended 只补专项诊断和 AgentX。每个阶段的结果目录和状态写入顶层 status.tsv，独立阶段失败后其余阶段继续。使用同一个 RUN_DIR、相同 serving 提交和原权重重跑该计划会跳过已通过的阶段，新的尝试目录也写入 status.tsv。
+all 依次执行 DeepSpec 和 Blueprint。单独运行 Blueprint 时设置 `BENCH_PLAN=blueprint`。如需先验证三条 Chat 服务链路，执行 `bash run-plan.sh smoke`，再用同一个 RUN_DIR 执行 `bash run-plan.sh all`。阶段和目录写入顶层 status.tsv。以同一提交、权重和合同重试时会跳过已通过的阶段，新的尝试目录也写入 status.tsv。旧版 Blueprint 结果使用独立目录保留。
 
 八卡空闲时可分别运行两套 TP4，模型和数据缓存共用。每套使用独立 RUN_DIR，启动器默认各阶段自动选择端口。三组服务在各自的四张卡上依次运行。并行成绩会受到同机负载影响，报告时记录另一套压测同时运行。
 

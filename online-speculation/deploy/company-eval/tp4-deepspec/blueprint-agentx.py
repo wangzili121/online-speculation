@@ -6,16 +6,11 @@ from pathlib import Path
 import subprocess
 from urllib.request import urlopen
 
+from blueprint import AGENTX_DATASET, AGENTX_DURATION, ARMS, CHAT, TOKENIZER, read_json
 from prepare import write_json
 
-ARMS = ("ar", "mtp3", "orthrus")
-DATASET = "semianalysis_cc_traces_weka_062126_256k"
-DATASET_REPO = "semianalysisai/cc-traces-weka-062126-256k"
-DATASET_REVISION = "8fecd2fc56694469f758f0afbbb6335ad3043740"
-
-
-def read_json(path):
-    return json.loads(path.read_bytes())
+DATASET_REPO = "semianalysisai/cc-traces-weka-062126"
+DATASET_REVISION = "23f152f6f0f9399a85901b89a6458def0ef16729"
 
 
 def prepare_trace(path):
@@ -56,19 +51,16 @@ def run(args):
         command = [
             args.aiperf, "profile", "--scenario", "inferencex-agentx-mvp",
             "--url", args.url, "--model", "qwen38-tp4",
-            "--tokenizer", "co-agent-serving/Qwen3.8-27B", "--endpoint-type", "chat",
-            "--public-dataset", DATASET, "--concurrency", str(concurrency),
+            "--tokenizer", TOKENIZER, "--endpoint-type", "chat",
+            "--public-dataset", AGENTX_DATASET, "--concurrency", str(concurrency),
             "--max-context-length", "262144", "--random-seed", "20260707",
             "--use-server-token-count", "--streaming",
-            "--extra-inputs", '{"ignore_eos":true,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}',
-            "--cache-bust", "first_turn_prefix", "--benchmark-duration", str(args.duration),
-            "--benchmark-grace-period", "900", "--agentic-warmup-grace-period", "900",
+            "--extra-inputs", json.dumps(CHAT),
+            "--cache-bust", "first_turn_prefix", "--benchmark-duration", str(AGENTX_DURATION),
             "--request-timeout-seconds", "3600", "--wait-for-model-timeout", "0",
             "--no-gpu-telemetry", "--no-server-metrics", "--export-level", "records",
             "--record-processors", "1", "--artifact-dir", str(cell / "aiperf"),
         ]
-        if args.duration < 900:
-            command.extend(("--unsafe-override", "--num-dataset-entries", "8"))
         write_json(cell / "command.json", command)
         snapshot_metrics(args.url, cell, "before")
         with (cell / "client.log").open("w") as log:
@@ -81,12 +73,12 @@ def run(args):
         valid = (result.returncode == 0 and completed > 0 and not data.get("was_cancelled")
                  and metadata.get("submission_valid") is True)
         write_json(cell / "validation.json", dict(
-            valid=valid, smoke=args.duration < 900, returncode=result.returncode,
+            valid=valid, returncode=result.returncode,
             completed=completed, submission_valid=metadata.get("submission_valid"),
             invalid_reasons=metadata.get("submission_invalid_reasons"), errors=data.get("error_summary"),
         ))
         print(f"AgentX C{concurrency}: completed={completed}, valid={valid}", flush=True)
-        if not (result.returncode == 0 and completed > 0) or (args.duration >= 900 and not valid):
+        if not valid:
             failed.append(concurrency)
     if failed:
         raise SystemExit(f"Invalid AgentX cells: {failed}")
@@ -141,7 +133,6 @@ def main():
     parser.add_argument("--aiperf")
     parser.add_argument("--url")
     parser.add_argument("--concurrency")
-    parser.add_argument("--duration", type=int, default=900)
     args = parser.parse_args()
     if args.prepare:
         prepare_trace(args.prepare)

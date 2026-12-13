@@ -30,8 +30,8 @@ MAX_OUTPUT=2048
 prefix_flag=--no-enable-prefix-caching
 vllm_prefix_metrics=()
 case "$BENCH_SUITE/$BLUEPRINT_PROFILE" in
-    deepspec/short|deepspec/matched|blueprint/short) ;;
-    blueprint/long|blueprint/cold|blueprint/warm|blueprint/decode|agentx/*)
+    deepspec/short|deepspec/matched|blueprint/preflight|blueprint/initial-c1|blueprint/initial-c4) ;;
+    blueprint/cold|blueprint/warm|blueprint/decode|agentx/*)
         EVAL_CONTEXT=262144
         STEP_BUDGET=4096
         KV_BUDGET=262144
@@ -177,11 +177,28 @@ if [[ "$arm_selection" != orthrus ]]; then
     docker_id=$(vllm_image_id)
 fi
 bench -c 'import httpx'
-incoming="$RUN_DIR/fixture.pending.json"
-if [[ "$BENCH_SUITE" == agentx ]]; then
-    [[ -s "$BENCH_STATE/aiperf/trace.json" ]] || { printf 'Run bash setup-aiperf.sh agentx first\n' >&2; exit 2; }
+if [[ "$BENCH_SUITE" == deepspec ]]; then
+    incoming="$RUN_DIR/fixture.pending.json"
+    bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}"
+    if [[ -f "$RUN_DIR/fixture.json" ]]; then
+        cmp "$incoming" "$RUN_DIR/fixture.json" || { printf 'Fixture differs from saved results\n' >&2; exit 2; }
+        rm -- "$incoming"
+    else
+        mv -- "$incoming" "$RUN_DIR/fixture.json"
+    fi
+else
+    : "${BLUEPRINT_PLAN:?Use bash run-plan.sh to initialize the Blueprint plan}"
+    if [[ -f "$RUN_DIR/blueprint-plan.json" ]]; then
+        cmp "$BLUEPRINT_PLAN" "$RUN_DIR/blueprint-plan.json"
+    else
+        cp -- "$BLUEPRINT_PLAN" "$RUN_DIR/blueprint-plan.json"
+    fi
+    if [[ "$BENCH_SUITE" == agentx && ! -s "$BENCH_STATE/aiperf/trace-weka-full.json" ]]; then
+        printf 'Run bash setup-aiperf.sh agentx first\n' >&2
+        exit 2
+    fi
     if [[ "$arm_selection" != mtp3 ]]; then
-        [[ -n "$PYPTO_IMAGE" ]] || { printf 'AgentX requires the PyPTO benchmark container\n' >&2; exit 2; }
+        [[ -n "$PYPTO_IMAGE" ]] || { printf 'Blueprint requires the PyPTO benchmark container\n' >&2; exit 2; }
         overlay="$RUN_DIR/agentx-overlay"
         mkdir -p "$overlay/serving"
         for module in api.py engine.py distributed.py; do
@@ -190,22 +207,6 @@ if [[ "$BENCH_SUITE" == agentx ]]; then
         git -C "$overlay" apply "$PWD/agentx-chat-ignore-eos.patch"
     fi
     read -r AIPERF_CLIENT <"$BENCH_STATE/aiperf/client"
-else
-    if [[ "$BENCH_SUITE" == deepspec ]]; then
-        bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}"
-    else
-        read -r AIPERF_CLIENT <"$BENCH_STATE/aiperf/client"
-        bp_smoke=()
-        [[ "$MODE" != smoke ]] || bp_smoke=(--smoke)
-        bench blueprint-fixture.py --model "$MODEL_ROOT" --out "$incoming" \
-            --profile "$BLUEPRINT_PROFILE" --concurrency "$CONCURRENCY" "${bp_smoke[@]}"
-    fi
-    if [[ -f "$RUN_DIR/fixture.json" ]]; then
-        cmp "$incoming" "$RUN_DIR/fixture.json" || { printf 'Fixture differs from saved results\n' >&2; exit 2; }
-        rm -- "$incoming"
-    else
-        mv -- "$incoming" "$RUN_DIR/fixture.json"
-    fi
 fi
 if [[ "$arm_selection" != mtp3 && "$arm_selection" != ar ]]; then
 head_hash=$(bench - "$ORTHRUS_HEAD" "$MODEL_ROOT" <<'PY'
@@ -475,17 +476,13 @@ PYMETA
                     -e AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=1800
                     -e "AIPERF_DATASET_MMAP_CACHE_DIR=$BENCH_STATE/aiperf/mmap"
                 )
-                duration=900
-                [[ "$MODE" == full ]] || duration=60
                 docker run "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint-agentx.py" \
-                    "${client_args[@]}" --trace "$BENCH_STATE/aiperf/trace.json" --concurrency "$CONCURRENCY" \
-                    --deployment "$RUN_DIR/$arm-deployment.json" --duration "$duration" || failures+=("$arm")
+                    "${client_args[@]}" --trace "$BENCH_STATE/aiperf/trace-weka-full.json" --concurrency "$CONCURRENCY" \
+                    --deployment "$RUN_DIR/$arm-deployment.json" || failures+=("$arm")
             else
-                docker run "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint-replay.py" \
-                    "${client_args[@]}" --execute --warmup-wave --metrics-path /metrics \
-                    --fixture "$RUN_DIR/fixture.json" --model qwen38-tp4 \
-                    --tokenizer-repo-id co-agent-serving/Qwen3.8-27B \
-                    --deployment-record "$RUN_DIR/$arm-deployment.json" || failures+=("$arm")
+                docker run "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint.py" run \
+                    "${client_args[@]}" --plan "$RUN_DIR/blueprint-plan.json" --profile "$BLUEPRINT_PROFILE" \
+                    --deployment "$RUN_DIR/$arm-deployment.json" || failures+=("$arm")
             fi
         else
             printf 'Existing Blueprint plan for %s. Use a fresh directory for a rerun.\n' "$arm" >&2
@@ -499,9 +496,7 @@ if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" 
 elif [[ "$BENCH_SUITE" == agentx && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     bench blueprint-agentx.py --summarize "$RUN_DIR"
 elif [[ "$BENCH_SUITE" == blueprint && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
-    bench blueprint-report.py --ar "$RUN_DIR/ar" --mtp3 "$RUN_DIR/mtp3" --orthrus "$RUN_DIR/orthrus" \
-        --require-complete-fixture --require-deployment-records --require-warmup-wave \
-        --out "$RUN_DIR/summary.json"
+    bench blueprint.py summarize --plan "$RUN_DIR/blueprint-plan.json" --profile "$BLUEPRINT_PROFILE" --out "$RUN_DIR"
 fi
 if (( ${#failures[@]} )); then
     printf 'Failed benchmark arms: %s\n' "${failures[*]}" >&2

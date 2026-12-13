@@ -6,18 +6,14 @@ source ./pins.sh
 : "${MODEL_ROOT:?Set MODEL_ROOT}"
 mode=${1:-all}
 case "$mode" in
-    smoke|full|all|extended) ;;
-    *) printf 'Usage: bash run-plan.sh smoke|full|all|extended\n' >&2; exit 2 ;;
+    smoke|full|all) ;;
+    *) printf 'Usage: bash run-plan.sh smoke|full|all\n' >&2; exit 2 ;;
 esac
 plan=${BENCH_PLAN:-all}
 case "$plan" in
     all|deepspec|blueprint) ;;
     *) printf 'BENCH_PLAN must be all, deepspec or blueprint\n' >&2; exit 2 ;;
 esac
-if [[ "$mode/$plan" == extended/deepspec ]]; then
-    printf 'extended applies to Blueprint only\n' >&2
-    exit 2
-fi
 mkdir -p "$RUN_DIR"
 root=$(cd "$RUN_DIR" && pwd -P)
 exec 7>"$root/.plan.lock"
@@ -77,36 +73,41 @@ run() {
 }
 
 matrix=${CONCURRENCY:-1,4,8}
-natural_matrix=$matrix
-if [[ ",$matrix," != *,1,* ]]; then natural_matrix="1,$matrix"; fi
-deepspec_ready=0
-blueprint_ready=0
-if [[ "$plan" != blueprint && "$mode" != extended ]]; then
-    if [[ "$mode" == full ]] || run deepspec short smoke 1,8; then deepspec_ready=1; fi
-fi
 if [[ "$plan" != deepspec ]]; then
-    if [[ "$mode" == full || "$mode" == extended ]] || run blueprint short smoke 1,8; then blueprint_ready=1; fi
+    export BLUEPRINT_PLAN="$root/blueprint-plan.json"
+    if [[ ! -f "$BLUEPRINT_PLAN" ]] && grep -Eq '^(blueprint|agentx)-' "$status"; then
+        printf 'Saved results use a different Blueprint protocol. Choose a fresh RUN_DIR.\n' >&2
+        exit 2
+    fi
+    "${BENCH_PYTHON:-python3}" blueprint.py plan --out "$BLUEPRINT_PLAN" --concurrency "$matrix"
 fi
-if [[ "$mode" == all || "$mode" == full ]]; then
-    if (( deepspec_ready )) && run deepspec short full "$natural_matrix"; then
+
+if [[ "$plan" != blueprint ]]; then
+    natural_matrix=$matrix
+    if [[ ",$matrix," != *,1,* ]]; then natural_matrix="1,$matrix"; fi
+    if [[ "$mode" == smoke ]]; then
+        run deepspec short smoke 1,8 || true
+    elif { [[ "$mode" == full ]] || run deepspec short smoke 1,8; } &&
+        run deepspec short full "$natural_matrix"; then
         LENGTH_REFERENCE=$(awk -F '\t' '$1 == "deepspec-short-full" && $2 == "PASS" { path=$3 } END { print path }' "$status")
         export LENGTH_REFERENCE
         run deepspec matched full "$matrix" || true
     fi
-    if (( blueprint_ready )); then
-        run blueprint short full "$matrix" || true
-        if [[ "${RUN_BLUEPRINT_LONG:-1}" == 1 ]]; then
-            run blueprint long full "$matrix" || true
-        fi
-    fi
 fi
-if [[ "$mode" != smoke ]] && (( blueprint_ready )); then
-    for profile in cold warm decode; do
-        run blueprint "$profile" full "$matrix" || true
+
+if [[ "$plan" != deepspec ]] && run blueprint preflight smoke 1 && [[ "$mode" != smoke ]] &&
+    run blueprint initial-c1 full 1 && run blueprint initial-c4 full 4; then
+    for profile in low normal; do
+        name="blueprint-$profile-full"
+        if ! awk -F '\t' -v name="$name" '$1 == name && $2 == "SKIPPED" { ok=1 } END { exit !ok }' "$status"; then
+            note "$name" SKIPPED "$BLUEPRINT_PLAN"
+        fi
     done
     if bash setup-aiperf.sh agentx >>"$root/agentx-data.log" 2>&1; then
-        if run agentx trace smoke 1; then
-            run agentx trace full "$matrix" || true
+        if run agentx trace full "$matrix"; then
+            for profile in cold warm decode; do
+                run blueprint "$profile" full "$matrix" || true
+            done
         fi
     else
         note agentx-data FAILED "$root/agentx-data.log"
