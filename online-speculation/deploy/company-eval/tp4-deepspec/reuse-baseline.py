@@ -7,20 +7,7 @@ import sys
 from pathlib import Path
 
 from bench import matched_rows, parse_concurrency, result_header
-from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
-
-
-def stage_dirs(root, stage):
-    status = root / "status.tsv"
-    candidates = [root / stage]
-    if status.is_file():
-        for line in status.read_text().splitlines():
-            fields = line.split("\t")
-            if len(fields) == 3 and fields[0] == stage:
-                path = Path(fields[2]).resolve()
-                if path.parent == root:
-                    candidates.append(path)
-    return list(dict.fromkeys(reversed(candidates)))
+from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, plan_stage_dirs, write_json
 
 
 def read_cell(path, rows, expected):
@@ -93,7 +80,7 @@ def main():
         }
     stage = "deepspec-matched-full" if fixed else "deepspec-short-full"
     errors = []
-    for source in stage_dirs(source_root, stage):
+    for source in plan_stage_dirs(source_root, stage):
         try:
             cells = collect(source, args, workloads, header)
         except (OSError, ValueError, KeyError, TypeError) as exc:

@@ -35,6 +35,19 @@ def write_json(path, value):
     tmp.replace(path)
 
 
+def plan_stage_dirs(root, stage):
+    status = root / "status.tsv"
+    candidates = [root / stage]
+    if status.is_file():
+        for line in status.read_text().splitlines():
+            fields = line.split("\t")
+            if len(fields) == 3 and fields[0] == stage:
+                path = Path(fields[2]).resolve()
+                if path.parent == root:
+                    candidates.append(path)
+    return list(dict.fromkeys(reversed(candidates)))
+
+
 def source_path(cache, dataset):
     canonical = cache / f"deepspec-{dataset}.jsonl"
     alternate = cache / f"{dataset}.jsonl"
