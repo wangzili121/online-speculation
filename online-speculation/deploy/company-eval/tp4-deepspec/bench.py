@@ -15,7 +15,7 @@ import httpx
 
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
 
-ARMS = ("mtp3", "orthrus")
+ARMS = ("mtp3", "orthrus", "orthrus-m64")
 METRICS = {
     "rounds": "vllm:spec_decode_num_drafts",
     "proposed": "vllm:spec_decode_num_draft_tokens",
@@ -49,15 +49,20 @@ async def ready(client, pid, timeout, model):
 async def counters(client, arm):
     response = await client.get("/metrics")
     response.raise_for_status()
-    if arm == "orthrus":
+    if arm.startswith("orthrus"):
         metrics = response.json()["tp4"]["speculative"]
         if (metrics["method"], metrics["block_size"], metrics["candidates"], metrics["verify_mode"]) != (
                 "orthrus", 16, 15, "direct"):
             raise ValueError("Expected Orthrus K16 with direct commit")
+        width = metrics.get("eight_verify_width")
+        if (arm == "orthrus-m64" and width != 8) or (arm == "orthrus" and width not in (None, 16)):
+            raise ValueError(f"{arm}: unexpected eight-lane verifier width {width}")
         keys = ["rounds", "proposed", "accepted", "capacity_fallbacks", "nonfinite_fallbacks",
                 "packed_dispatches", "dual_dispatches", "eight_draft_dispatches",
                 "eight_target_dispatches", "eight_ineligible_fallbacks", "four_draft_dispatches",
-                "four_target_dispatches", "prepare_ns", "draft_ns", "verify_ns"]
+                "four_target_dispatches", "prepare_ns", "draft_ns", "verify_ns",
+                "eight_request_rounds", "eight_tail_rounds", "eight_tail_tokens",
+                "eight_live_8_rounds"]
         return {key: int(metrics[key]) for key in keys if key in metrics}
     counts = {}
     for key, name in METRICS.items():
@@ -122,7 +127,7 @@ async def completion(client, args, row, max_tokens, eos):
     if fixed_length and count != max_tokens:
         raise ValueError(f"{row['id']}: expected exactly {max_tokens} output tokens, got {count}")
     # A server may omit a hidden stop token from token IDs but still count it in usage.
-    if first is None or len(ids) > count or (args.arm == "orthrus" and len(ids) != count):
+    if first is None or len(ids) > count or (args.arm.startswith("orthrus") and len(ids) != count):
         raise ValueError(f"{row['id']}: invalid token stream and usage {len(ids)} / {count}")
     normalized = ids[:-1] if not fixed_length and ids and ids[-1] in eos else ids
     return dict(id=row["id"], completion_tokens=count, prompt_tokens=len(tokens), finish=reason,
@@ -213,11 +218,12 @@ async def run(args):
                   context=CONTEXT, temperature=0, top_p=1, cards=args.cards,
                   output_policy="fixed_ar_length" if args.length_reference else "natural",
                   model_files=fixture["model_files"], host=os.getenv("BENCH_HOST") or socket.gethostname())
+    m64_dispatches = 0
     async with httpx.AsyncClient(base_url=args.url, trust_env=False, timeout=httpx.Timeout(240),
                                  limits=httpx.Limits(max_connections=8, max_keepalive_connections=8)) as client:
         model = await ready(client, args.server_pid, args.ready_timeout, args.model_name)
         health = None
-        if args.arm in ("ar", "orthrus"):
+        if args.arm != "mtp3":
             response = await client.get("/health")
             response.raise_for_status()
             health = response.json()
@@ -226,7 +232,7 @@ async def run(args):
             expected = dict(tp=4, dp=1, ep=1, devices=list(map(int, runtime_devices.split(","))),
                             max_model_len=CONTEXT, max_output_tokens=OUTPUT, max_num_seqs=8,
                             max_num_batched_tokens=2048, kv_page_tokens=128, prefix_cache=False,
-                            speculative_method="orthrus" if args.arm == "orthrus" else "none", mtp_draft_count=0)
+                            speculative_method="none" if args.arm == "ar" else "orthrus", mtp_draft_count=0)
             if any(cfg.get(key) != value for key, value in expected.items()):
                 raise ValueError(f"Unexpected effective PyPTO config: {cfg}")
         for dataset in (("gsm8k", "livecodebench") if args.smoke else DATASETS):
@@ -242,8 +248,10 @@ async def run(args):
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
                                   launch=args.launch_identity, length_reference_sha256=reference_hash, **header)
                 if path.exists():
-                    if json.loads(path.read_bytes())["provenance"] != provenance:
+                    saved = json.loads(path.read_bytes())
+                    if saved["provenance"] != provenance:
                         raise ValueError(f"Saved configuration conflicts with {path}")
+                    m64_dispatches += saved["summary"].get("eight_target_dispatches", 0)
                     print(f"Resume: {path}", flush=True)
                     continue
                 print(f"{args.arm} {dataset} c{concurrency} ({len(rows)} requests)", flush=True)
@@ -257,6 +265,10 @@ async def run(args):
                 if args.arm != "ar" and (min(stats.values()) < 0 or not (0 < stats["rounds"] <= stats["proposed"])
                         or not (0 <= stats["accepted"] <= stats["proposed"])):
                     raise ValueError(f"{args.arm}: invalid or inactive speculation counters {stats}")
+                if args.arm == "orthrus-m64":
+                    if stats.get("nonfinite_fallbacks", 0) or stats.get("eight_tail_tokens", 0):
+                        raise ValueError(f"{dataset}: invalid M64 shortlist or acceptance above seven")
+                    m64_dispatches += stats.get("eight_target_dispatches", 0)
                 summary = summarize(records, wall_s, stats)
                 write_json(path, dict(provenance=provenance, model=model, health=health,
                                       summary=summary, requests=records))
@@ -264,13 +276,16 @@ async def run(args):
                 detail = f", {accepted:.2f} accepted/round" if accepted is not None else ""
                 print(f"  {summary['tok_s']:.2f} tok/s{detail}", flush=True)
 
+    if args.arm == "orthrus-m64" and not m64_dispatches:
+        raise ValueError("No requests executed the physical M64 verifier")
 
-def report(output, concurrency, smoke):
+
+def report(output, concurrency, smoke, include_m64=False):
     table = []
     for dataset in (("gsm8k", "livecodebench") if smoke else DATASETS):
         for active in concurrency:
             base, orthrus = (json.loads((output / arm / dataset / f"c{active}.json").read_bytes())
-                             for arm in ARMS)
+                             for arm in ("mtp3", "orthrus"))
             common = ("fixture_sha256", "dataset", "concurrency", "smoke", "context",
                       "max_tokens", "temperature", "top_p", "cards", "model_files", "host",
                       "output_policy", "length_reference_sha256")
@@ -280,7 +295,7 @@ def report(output, concurrency, smoke):
             if [x["id"] for x in left] != [x["id"] for x in right]:
                 raise ValueError(f"Unmatched requests for {dataset} c{active}")
             row = dict(dataset=dataset, concurrency=active, requests=len(left))
-            for prefix, result in zip(ARMS, (base, orthrus)):
+            for prefix, result in (("mtp3", base), ("orthrus", orthrus)):
                 row.update({f"{prefix}_{key}": value for key, value in result["summary"].items()})
             row.update(orthrus_vs_mtp3_pct=(row["orthrus_tok_s"] / row["mtp3_tok_s"] - 1) * 100,
                        output_length_differences=sum(a["completion_tokens"] != b["completion_tokens"]
@@ -301,6 +316,24 @@ def report(output, concurrency, smoke):
                     raise ValueError(f"Unmatched AR requests for {dataset} c{active}")
                 row.update({f"ar_{k}": v for k, v in ar["summary"].items()})
                 row["orthrus_vs_ar_pct"] = (row["orthrus_tok_s"] / row["ar_tok_s"] - 1) * 100
+            if include_m64 and active == 8:
+                path = output / "orthrus-m64" / dataset / "c8.json"
+                narrow = json.loads(path.read_bytes())
+                if any(narrow["provenance"][k] != orthrus["provenance"][k] for k in common):
+                    raise ValueError(f"Unmatched M64 settings for {dataset} c8")
+                # The two PyPTO arms differ only by the verifier selected in the same overlay.
+                if narrow["provenance"]["launch"].replace("/orthrus-m64/", "/orthrus/") != orthrus["provenance"]["launch"]:
+                    raise ValueError(f"{dataset}: M64 requires the same source, runtime and head as full K16")
+                narrow_requests = narrow["requests"]
+                if [x["id"] for x in narrow_requests] != [x["id"] for x in right]:
+                    raise ValueError(f"Unmatched M64 requests for {dataset} c8")
+                row.update({f"orthrus_m64_{key}": value for key, value in narrow["summary"].items()})
+                row["m64_vs_mtp3_pct"] = 100 * (row["orthrus_m64_tok_s"] / row["mtp3_tok_s"] - 1)
+                row["m64_vs_full_pct"] = 100 * (row["orthrus_m64_tok_s"] / row["orthrus_tok_s"] - 1)
+                row["m64_vs_full_length_differences"] = sum(
+                    a["completion_tokens"] != b["completion_tokens"] for a, b in zip(narrow_requests, right))
+                row["m64_vs_full_token_id_differences"] = sum(
+                    a["output_ids_sha256"] != b["output_ids_sha256"] for a, b in zip(narrow_requests, right))
             row["ar_display"] = f"{row['ar_tok_s']:.2f}" if "ar_tok_s" in row else "—"
             table.append(row)
     fields = list(dict.fromkeys(key for row in table for key in row))
@@ -317,6 +350,25 @@ def report(output, concurrency, smoke):
         "{orthrus_vs_mtp3_pct:+.2f}% | {mtp3_draft_accepted_per_round:.2f} | "
         "{orthrus_draft_accepted_per_round:.2f} | {output_length_differences} |".format(**row)
         for row in table)
+    if include_m64:
+        lines += [
+            "", "## C8 物理 M64 验证对照", "",
+            "两档使用同一个 K16 head。M64 在八路路由上每条最多送验 7 个候选，保留低并发路由。",
+            "全宽组的截短损失按同一锚点计算，等于每轮接受数超出 7 的部分之和。",
+            "",
+            "| 数据集 | MTP3 tok/s | 完整验证 tok/s | M64 tok/s | M64 vs MTP3 | M64 vs 完整 | 完整／M64 接受数 | 全宽超过 7 的八路请求轮次 | 截短少接受 token | M64 验证调用 | 两档输出长度不同 | 两档输出 token ID 不同 |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for row in table:
+            if row["concurrency"] != 8:
+                continue
+            lines.append(
+                "| {dataset} | {mtp3_tok_s:.2f} | {orthrus_tok_s:.2f} | {orthrus_m64_tok_s:.2f} | "
+                "{m64_vs_mtp3_pct:+.2f}% | {m64_vs_full_pct:+.2f}% | "
+                "{orthrus_draft_accepted_per_round:.2f}／{orthrus_m64_draft_accepted_per_round:.2f} | "
+                "{orthrus_eight_tail_rounds}/{orthrus_eight_request_rounds} | {orthrus_eight_tail_tokens} | "
+                "{orthrus_m64_eight_target_dispatches} | {m64_vs_full_length_differences} | "
+                "{m64_vs_full_token_id_differences} |".format(**row))
     (output / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(output / "summary.md", flush=True)
 
@@ -331,6 +383,7 @@ def parse_concurrency(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=(*ARMS, "ar", "report"))
+    parser.add_argument("--include-m64", action="store_true", help="Include the physical M64 C8 comparison")
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--length-reference", type=Path, help="Natural DeepSpec result directory with serial AR outputs")
     parser.add_argument("--output", required=True, type=Path)
@@ -345,7 +398,7 @@ def main():
     parser.add_argument("--launch-identity", default="manual")
     args = parser.parse_args()
     if args.action == "report":
-        report(args.output, args.concurrency, args.smoke)
+        report(args.output, args.concurrency, args.smoke, args.include_m64)
     else:
         if args.fixture is None:
             parser.error("--fixture is required for benchmarking")

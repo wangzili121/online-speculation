@@ -33,6 +33,7 @@ fi
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 export DATA_DIR=${DATA_DIR:-${WORK:-/workspace/models/wangzili/orthrus-eval-work}/data}
 export ARM=all
+export DEEPSPEC_M64=${DEEPSPEC_M64:-1}
 export ORTHRUS_HEAD
 ORTHRUS_HEAD=$(bash prepare-head.sh)
 if [[ -s "$root/head-conversion.json" ]]; then
@@ -83,6 +84,13 @@ if [[ "$plan" != deepspec ]]; then
 fi
 
 if [[ "$plan" != blueprint ]]; then
+    deepspec_record="$root/deepspec-matrix"
+    config="$matrix/$DEEPSPEC_M64"
+    if [[ -s "$deepspec_record" && $(<"$deepspec_record") != "$config" ]]; then
+        printf 'DeepSpec concurrency or verifier plan changed. Choose a fresh RUN_DIR.\n' >&2
+        exit 2
+    fi
+    printf '%s\n' "$config" >"$deepspec_record"
     natural_matrix=$matrix
     if [[ ",$matrix," != *,1,* ]]; then natural_matrix="1,$matrix"; fi
     if [[ "$mode" == smoke ]]; then

@@ -1,0 +1,154 @@
+diff --git a/serving/orthrus/eight_graphs.py b/serving/orthrus/eight_graphs.py
+index bd91e00..1999254 100644
+--- a/serving/orthrus/eight_graphs.py
++++ b/serving/orthrus/eight_graphs.py
+@@ -88,6 +88,10 @@ def compile_eight_graphs(config, *, direct_fp32_projection=None, readonly_draft=
+         direct_fp32_projection=direct_fp32_projection, readonly_draft=readonly_draft, readonly_target=readonly_target,
+     )
+
++    verify_width = 8 if os.environ.get("TP4_EVAL_M64_VERIFY") == "1" else CHUNK
++    if verify_width == 8 and not (fused_vocab and readonly_target):
++        raise ValueError("M64 verification requires the fused, read-only native 4K route")
++
+     def metas(specs):
+         return [torch.empty((RANKS, *shape), dtype=dtype, device="meta") for shape, dtype in specs]
+
+@@ -143,12 +147,17 @@ def compile_eight_graphs(config, *, direct_fp32_projection=None, readonly_draft=
+         *(width - 1 for width in draft_widths), *(live_slots if readonly_draft else ()),
+         *tail_controls, workers, fused_ffn, packed_vocab, config=config,
+     )
+-    target = target_forward.compile(
+-        *prefix, *metas(target_specs), *metas(target_specs), *draft_state, *suffix,
+-        *offsets, *target_widths, *live_slots, *target_widths,
+-        workers, fused_ffn, fused, packed_vocab, AR_ROUTE_PARITY, readonly_target, config=config,
+-    )
++    if verify_width == 8:
++        from .narrow8_runtime import compile_narrow_target
++
++        target = compile_narrow_target(config)
++    else:
++        target = target_forward.compile(
++            *prefix, *metas(target_specs), *metas(target_specs), *draft_state, *suffix,
++            *offsets, *target_widths, *live_slots, *target_widths,
++            workers, fused_ffn, fused, packed_vocab, AR_ROUTE_PARITY, readonly_target, config=config,
++        )
+     return EightGraphs(seed, tails, draft, target, context=CONTEXT, workers=workers,
+                        prepare=prepare, state_transfer=state_transfer, min_active=min_active,
+                        readonly_draft=readonly_draft, readonly_target=readonly_target,
+-                       inline_draft_tails=readonly_draft, fused_vocab=fused_vocab)
++                       inline_draft_tails=readonly_draft, fused_vocab=fused_vocab, verify_width=verify_width)
+diff --git a/serving/orthrus/eight_lane.py b/serving/orthrus/eight_lane.py
+index 76802c8..abc2cdc 100644
+--- a/serving/orthrus/eight_lane.py
++++ b/serving/orthrus/eight_lane.py
+@@ -98,6 +98,8 @@ class EightLaneRound:
+         ).transpose(1, 2, 0, 3, 4)
+         self.draft_dispatches = self.target_dispatches = self.ineligible_fallbacks = 0
+         self.partial_rounds = 0
++        self.narrow_target = None
++        self.request_rounds = self.tail_rounds = self.tail_tokens = 0
+         self.rounds_by_live_count = dict.fromkeys(range(5, LANES + 1), 0)
+
+     def stage_projection(self, runner, name, packed):
+@@ -123,6 +125,10 @@ class EightLaneRound:
+
+             validate_arenas((runner.conv_arena, runner.recurrence_arena), *self.banks)
+         self.logits = runner._zeros(*self.logits_spec)
++        if self.graphs.verify_width == 8:
++            from .narrow8_runtime import NarrowTarget
++
++            self.narrow_target = NarrowTarget(runner)
+
+     def _copy_state(self, runner, graph, source, destination, routes):
+         runner.worker.run(graph, *source, *destination, *routes, config=runner.wide_runtime_config)
+@@ -211,6 +217,8 @@ class EightLaneRound:
+         return proposals
+
+     def _verify(self, runtime, lanes, targets, tables, live_count=LANES):
++        if self.narrow_target is not None:
++            return self.narrow_target.verify(self, runtime, lanes, targets, tables, live_count)
+         runner = runtime.runner
+         live = runner.conv_arena, runner.recurrence_arena
+         positions = tuple(target.position for target in targets)
+@@ -270,6 +278,11 @@ class EightLaneRound:
+         runtime.verify_ns += monotonic_ns() - start
+         self.partial_rounds += int(live_count < LANES)
+         self.rounds_by_live_count[live_count] += 1
++        self.request_rounds += live_count
++        for count in accepted:
++            if count > 7:
++                self.tail_rounds += 1
++                self.tail_tokens += count - 7
+         runtime.rounds += live_count
+         runtime.proposed += sum(len(target.drafts) for target in live_targets)
+         runtime.accepted += sum(accepted)
+@@ -336,6 +349,8 @@ class EightLaneRound:
+                     cache.reserve(scratch, lane.scratch_tokens)
+                     scratches.append(scratch)
+                 proposals = self._draft(runtime, lanes, scratches)
++                if self.narrow_target is not None:
++                    proposals = tuple(tokens[:7] for tokens in proposals)
+         except CacheCapacityError:
+             runtime.capacity_fallbacks += 1
+             return None
+diff --git a/serving/orthrus/eight_lane_abi.py b/serving/orthrus/eight_lane_abi.py
+index 99d1373..ab92e3e 100644
+--- a/serving/orthrus/eight_lane_abi.py
++++ b/serving/orthrus/eight_lane_abi.py
+@@ -71,6 +71,7 @@ class EightGraphs:
+     readonly_target: bool = False
+     inline_draft_tails: bool = False
+     fused_vocab: bool = False
++    verify_width: int = CHUNK
+
+
+ def checkpoint_slot(lane, prefix):
+diff --git a/serving/orthrus/metadata.py b/serving/orthrus/metadata.py
+index 3d60c54..0aee806 100644
+--- a/serving/orthrus/metadata.py
++++ b/serving/orthrus/metadata.py
+@@ -19,7 +19,8 @@ def write_packed_inputs(inputs, rope, positions, tokens, tables, *, causal):
+ class PackedInputs:
+     """Reuse CPU views for the lifetime of one worker's shared argument buffers."""
+
+-    def __init__(self, inputs, rope):
++    def __init__(self, inputs, rope, *, chunk=BLOCK_WIDTH):
++        self.chunk = chunk
+         self.views = tuple(map(_view, inputs))
+         self.rope_cos, self.rope_sin = _view(rope["cos"]), _view(rope["sin"])
+         self.identity = 0x3F80 if inputs[1].dtype == torch.bfloat16 else 1
+@@ -40,7 +41,7 @@ class PackedInputs:
+         if not reuse:
+             mask[:, :, :ATTN_TILE].fill(0)
+         for lane, (position, seq, pages) in enumerate(zip(positions, tokens, tables, strict=True)):
+-            start = lane * BLOCK_WIDTH
++            start = lane * self.chunk
+             width = len(seq)
+             live = slice(start, start + width)
+             ids[:, live] = seq
+@@ -55,8 +56,8 @@ class PackedInputs:
+                 stop = ATTN_TILE + position % ATTN_TILE + width
+                 mask[:, live, ATTN_TILE:stop].fill(0)
+                 mask[:, live, stop:].fill(-10000.0)
+-            if not reuse and width < BLOCK_WIDTH:
+-                pad = slice(start + width, start + BLOCK_WIDTH)
++            if not reuse and width < self.chunk:
++                pad = slice(start + width, start + self.chunk)
+                 ids[:, pad].fill(-1)
+                 # Inactive rows use identity RoPE. 0x3F80 encodes 1.0 in BF16.
+                 cos[:, pad].fill(self.identity)
+diff --git a/serving/orthrus/runtime.py b/serving/orthrus/runtime.py
+index 5b1733b..5f2e3ed 100644
+--- a/serving/orthrus/runtime.py
++++ b/serving/orthrus/runtime.py
+@@ -582,6 +582,10 @@ class TP4OrthrusRuntime:
+                           four_partial_rounds=self.four.partial_rounds)
+         if self.eight is not None:
+             result.update(eight_min_active=self.eight.graphs.min_active,
++                          eight_verify_width=self.eight.graphs.verify_width,
++                          eight_request_rounds=self.eight.request_rounds,
++                          eight_tail_rounds=self.eight.tail_rounds,
++                          eight_tail_tokens=self.eight.tail_tokens,
+                           eight_draft_dispatches=self.eight.draft_dispatches,
+                           eight_target_dispatches=self.eight.target_dispatches,
+                           eight_partial_rounds=self.eight.partial_rounds,

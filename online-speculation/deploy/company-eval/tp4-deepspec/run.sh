@@ -58,9 +58,21 @@ arm_selection=${ARM:-both}
 case "$arm_selection" in
     all) arms=(ar mtp3 orthrus) ;;
     both) arms=(mtp3 orthrus) ;;
-    ar|mtp3|orthrus) arms=("$arm_selection") ;;
-    *) printf 'ARM must be all, both, ar, mtp3 or orthrus\n' >&2; exit 2 ;;
+    ar|mtp3|orthrus|orthrus-m64) arms=("$arm_selection") ;;
+    *) printf 'ARM must be all, both, ar, mtp3, orthrus or orthrus-m64\n' >&2; exit 2 ;;
 esac
+use_m64=0
+if [[ "$arm_selection" == orthrus-m64 ]]; then
+    if [[ "$BENCH_SUITE" != deepspec || "$CONCURRENCY" != 8 ]]; then
+        printf 'The M64 comparison arm requires DeepSpec C8\n' >&2
+        exit 2
+    fi
+    use_m64=1
+elif [[ "$BENCH_SUITE" == deepspec && "${DEEPSPEC_M64:-0}" == 1 && ",$CONCURRENCY," == *,8,* &&
+        "$arm_selection" =~ ^(all|both)$ ]]; then
+    use_m64=1
+    arms+=(orthrus-m64)
+fi
 if [[ "$MODE" != full && "$MODE" != smoke ]] || (( $# > 1 )); then
     printf 'Usage: bash run.sh smoke|full\n' >&2
     exit 2
@@ -173,11 +185,23 @@ wait_for_cards() {
 }
 
 # This keeps source, data and runtime preparation outside the timed region.
-if [[ "$arm_selection" != orthrus ]]; then
+if [[ "$arm_selection" != orthrus && "$arm_selection" != orthrus-m64 ]]; then
     docker_id=$(vllm_image_id)
 fi
 bench -c 'import httpx'
 if [[ "$BENCH_SUITE" == deepspec ]]; then
+    if [[ "$arm_selection" != ar && "$arm_selection" != mtp3 && "$GIT_REV" == "$M64_SOURCE_REV" ]]; then
+        orthrus_source="$RUN_DIR/orthrus-source"
+        mkdir -p "$orthrus_source"
+        cp "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "$orthrus_source/"
+        cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/serving" "$orthrus_source/"
+        git -C "$orthrus_source" apply "$PWD/narrow-verifier/serving.patch"
+        cp narrow-verifier/*.py "$orthrus_source/serving/orthrus/"
+        orthrus_source_id=$(sha256sum narrow-verifier/*.py narrow-verifier/serving.patch | sha256sum | cut -d ' ' -f1)
+    elif (( use_m64 )); then
+        printf 'M64 requires the tested TP4 serving source %s\n' "$M64_SOURCE_REV" >&2
+        exit 2
+    fi
     incoming="$RUN_DIR/fixture.pending.json"
     bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}"
     if [[ -f "$RUN_DIR/fixture.json" ]]; then
@@ -285,8 +309,14 @@ pypto_args=(--model-root "$MODEL_ROOT"
 start_pypto() {
     local spec="$1"
     shift
+    local server_source="$PYPTO_REPO/$PYPTO_SUBDIR" container_source="/serving/$PYPTO_SUBDIR" m64=0
     local spec_args=(--speculative-method none)
-    if [[ "$spec" == orthrus ]]; then
+    if [[ "$spec" == orthrus* ]]; then
+        if [[ -n "${orthrus_source:-}" ]]; then
+            server_source="$orthrus_source"
+            container_source=/eval-orthrus
+        fi
+        if [[ "$spec" == orthrus-m64 ]]; then m64=1; fi
         spec_args=(--speculative-method orthrus --orthrus-head "$ORTHRUS_HEAD")
     fi
     if [[ -n "$PYPTO_IMAGE" ]]; then
@@ -311,9 +341,13 @@ start_pypto() {
                 opts+=(-v "$mount:/serving/$PYPTO_SUBDIR/serving/${mount##*/}:ro")
             done
         fi
-        if [[ "$spec" == orthrus ]]; then
+        if [[ "$spec" == orthrus* ]]; then
             opts+=(-v "$ORTHRUS_HEAD:$ORTHRUS_HEAD:ro")
+            if [[ -n "${orthrus_source:-}" ]]; then
+                opts+=(-v "$server_source:$container_source:ro")
+            fi
         fi
+        opts+=(-e "TP4_EVAL_M64_VERIFY=$m64")
         opts+=(-e EVAL_CONTEXT -e "TP4_EVAL_ARM=$spec" -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
         exec docker run --rm --pull=never --network=host --runtime=runc --shm-size="$pypto_shm_size" \
@@ -333,7 +367,7 @@ start_pypto() {
                 "$PYTHON" /device_probe.py 0 1 2 3
             fi
             exec bash "$@"
-        ' _ "/serving/$PYPTO_SUBDIR/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
+        ' _ "$container_source/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
     fi
     if [[ -n "${PYPTO_ENV:-}" ]]; then
         set +u
@@ -348,7 +382,8 @@ start_pypto() {
     mkdir -p "$RUN_DIR/pypto-work/ascend-log"
     cd "$RUN_DIR/pypto-work"
     export PYPTO_CACHE=1 PYPTO_CACHE_DIR="${PYPTO_CACHE_DIR:-$PWD/jit-cache}"
-    exec bash "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
+    export TP4_EVAL_M64_VERIFY="$m64"
+    exec bash "$server_source/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
 }
 if [[ "$arm_selection" != mtp3 ]]; then
     pypto_id=host
@@ -358,6 +393,9 @@ if [[ "$arm_selection" != mtp3 ]]; then
     fi
     if [[ "$arm_selection" != ar ]]; then
         (start_pypto orthrus --check-config) >"$RUN_DIR/pypto-config.json"
+        if (( use_m64 )); then
+            (start_pypto orthrus-m64 --check-config) >"$RUN_DIR/orthrus-m64-config.json"
+        fi
     fi
     if [[ "$arm_selection" == all || "$arm_selection" == ar ]]; then
         (start_pypto ar --check-config) >"$RUN_DIR/ar-config.json"
@@ -405,6 +443,8 @@ PY
 
 failures=()
 for arm in "${arms[@]}"; do
+    arm_concurrency=$CONCURRENCY
+    if [[ "$arm" == orthrus-m64 ]]; then arm_concurrency=8; fi
     wait_for_cards
     printf '\nStarting %s on physical cards %s\n' "$arm" "$NPU_DEVICES"
     if [[ "$arm" == mtp3 ]]; then
@@ -414,6 +454,9 @@ for arm in "${arms[@]}"; do
     else
         [[ -z "$PYPTO_IMAGE" ]] || container="qwen38-deepspec-pypto-${PORT}-$$"
         identity="$GIT_REV/$pypto_id/${head_hash:-}/$arm/tp4"
+        if [[ "$arm" == orthrus* && -n "${orthrus_source_id:-}" ]]; then
+            identity="$identity/deepspec-verifier-$orthrus_source_id"
+        fi
         if [[ -n "${overlay:-}" ]]; then
             identity="$identity/agentx-chat-$(sha256sum agentx-chat-ignore-eos.patch | cut -d ' ' -f1)"
         fi
@@ -439,7 +482,7 @@ for arm in "${arms[@]}"; do
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out\n" "$arm" >&2; exit 1; }
     if [[ "$BENCH_SUITE" == deepspec ]]; then
         bench bench.py "$arm" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
-            --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$CONCURRENCY" \
+            --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$arm_concurrency" \
             --orthrus-runtime-devices "$pypto_devices" \
             --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}" "${length_args[@]}"
     else
@@ -492,7 +535,9 @@ PYMETA
     cleanup
 done
 if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
-    bench bench.py report --output "$RUN_DIR" --concurrency "$CONCURRENCY" "${smoke_flag[@]}"
+    report_args=()
+    if (( use_m64 )); then report_args=(--include-m64); fi
+    bench bench.py report --output "$RUN_DIR" --concurrency "$CONCURRENCY" "${smoke_flag[@]}" "${report_args[@]}"
 elif [[ "$BENCH_SUITE" == agentx && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     bench blueprint-agentx.py --summarize "$RUN_DIR"
 elif [[ "$BENCH_SUITE" == blueprint && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
