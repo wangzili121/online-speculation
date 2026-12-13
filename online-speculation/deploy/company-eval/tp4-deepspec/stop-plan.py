@@ -107,6 +107,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("result_directory", type=Path)
     parser.add_argument("--suite", choices=("blueprint", "deepspec"), default="blueprint")
+    parser.add_argument("--check-only", action="store_true", help="Check the directory without stopping any processes")
     parser.add_argument("--require-natural-baseline", metavar="CONCURRENCY",
                         help="Require the completed natural AR and MTP3 cells for these comma-separated values")
     args = parser.parse_args()
@@ -127,6 +128,9 @@ def main():
         if stage is None:
             parser.error(f"Natural AR and MTP3 results are incomplete for C{', C'.join(concurrency)} under {root}")
         print(f"Found all natural AR and MTP3 result files in {stage}", flush=True)
+    if args.check_only:
+        print(f"Verified standalone {args.suite} result directory: {root}")
+        return
 
     deadline = time.monotonic() + 45
     seen_pids, seen_containers = set(), set()
