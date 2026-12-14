@@ -567,7 +567,8 @@ done
 if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     report_args=()
     if (( use_m64 )); then report_args=(--include-m64); fi
-    bench bench.py report --output "$RUN_DIR" --concurrency "$CONCURRENCY" "${smoke_flag[@]}" "${report_args[@]}"
+    bench bench.py report --output "$RUN_DIR" --concurrency "$CONCURRENCY" \
+        "${smoke_flag[@]}" "${report_args[@]}" "${length_args[@]}"
 elif [[ "$BENCH_SUITE" == agentx && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     bench blueprint-agentx.py --summarize "$RUN_DIR"
 elif [[ "$BENCH_SUITE" == blueprint && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then

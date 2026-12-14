@@ -11,8 +11,6 @@ import statistics
 from pathlib import Path
 from time import monotonic, perf_counter_ns
 
-import httpx
-
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
 
 ARMS = ("mtp3", "orthrus", "orthrus-m64")
@@ -24,6 +22,8 @@ METRICS = {
 
 
 async def ready(client, pid, timeout, model):
+    from httpx import TransportError
+
     deadline = monotonic() + timeout
     while monotonic() < deadline:
         if pid is not None:
@@ -40,7 +40,7 @@ async def ready(client, pid, timeout, model):
                 if not card or card.get("max_model_len") not in (None, CONTEXT):
                     raise ValueError("Unexpected model or context returned by /v1/models")
                 return card
-        except httpx.TransportError:
+        except TransportError:
             pass
         await asyncio.sleep(2)
     raise TimeoutError(f"Server did not become ready within {timeout} seconds")
@@ -216,6 +216,8 @@ def result_header(data, fixture, smoke, cards, fixed):
 
 
 async def run(args):
+    import httpx
+
     data = args.fixture.read_bytes()
     fixture = json.loads(data)
     if (fixture["revision"], fixture["context"], fixture["max_tokens"]) != (REVISION, CONTEXT, OUTPUT):
@@ -284,15 +286,40 @@ async def run(args):
         raise ValueError("No requests executed the physical M64 verifier")
 
 
-def report(output, concurrency, smoke, include_m64=False):
+def natural_ar_reference(reference, base, common, serial_hash):
+    provenance = base["provenance"]
+    dataset, active = provenance["dataset"], provenance["concurrency"]
+    if provenance["output_policy"] != "fixed_ar_length" or provenance["length_reference_sha256"] != serial_hash:
+        raise ValueError(f"{dataset} c{active}: natural AR does not match the saved length reference")
+    path = reference / "ar" / dataset / f"c{active}.json"
+    if not path.is_file():
+        return {}
+    ar = json.loads(path.read_bytes())
+    expected = {key: provenance[key] for key in common}
+    expected.update(arm="ar", output_policy="natural", length_reference_sha256=None)
+    if any(ar["provenance"].get(key) != value for key, value in expected.items()):
+        raise ValueError(f"{dataset} c{active}: incompatible natural AR reference settings")
+    rows, target = ar["requests"], base["requests"]
+    if [(x["id"], x["prompt_tokens"]) for x in rows] != [(x["id"], x["prompt_tokens"]) for x in target]:
+        raise ValueError(f"{dataset} c{active}: incompatible natural AR reference requests")
+    return dict(ar_natural_tok_s=ar["summary"]["tok_s"],
+                ar_natural_output_tokens=ar["summary"]["output_tokens"],
+                ar_natural_length_differences=sum(a["completion_tokens"] != b["completion_tokens"]
+                                                 for a, b in zip(rows, target)))
+
+
+def report(output, concurrency, smoke, include_m64=False, length_reference=None):
     table = []
+    common = ("fixture_sha256", "dataset", "concurrency", "smoke", "context",
+              "max_tokens", "temperature", "top_p", "cards", "model_files", "host",
+              "output_policy", "length_reference_sha256")
     for dataset in (("gsm8k", "livecodebench") if smoke else DATASETS):
+        serial_hash = None
+        if length_reference is not None:
+            serial_hash = digest((length_reference / "ar" / dataset / "c1.json").read_bytes())
         for active in concurrency:
             base, orthrus = (json.loads((output / arm / dataset / f"c{active}.json").read_bytes())
                              for arm in ("mtp3", "orthrus"))
-            common = ("fixture_sha256", "dataset", "concurrency", "smoke", "context",
-                      "max_tokens", "temperature", "top_p", "cards", "model_files", "host",
-                      "output_policy", "length_reference_sha256")
             if any(base["provenance"][k] != orthrus["provenance"][k] for k in common):
                 raise ValueError(f"Unmatched settings for {dataset} c{active}")
             left, right = base["requests"], orthrus["requests"]
@@ -320,6 +347,8 @@ def report(output, concurrency, smoke, include_m64=False):
                     raise ValueError(f"Unmatched AR requests for {dataset} c{active}")
                 row.update({f"ar_{k}": v for k, v in ar["summary"].items()})
                 row["orthrus_vs_ar_pct"] = (row["orthrus_tok_s"] / row["ar_tok_s"] - 1) * 100
+            if length_reference is not None:
+                row.update(natural_ar_reference(length_reference, base, common, serial_hash))
             if include_m64 and active == 8:
                 path = output / "orthrus-m64" / dataset / "c8.json"
                 narrow = json.loads(path.read_bytes())
@@ -354,14 +383,27 @@ def report(output, concurrency, smoke, include_m64=False):
             lines.extend([f"基线复用目录 `{reuse['source']}`。", ""])
         ar_note = "AR 吞吐来自历史记录。" if reuse["ar"] == "historical" else "等长组沿用自然结束的逐题 AR 长度。"
         lines.extend([ar_note, ""])
+    ar_columns = []
+    if length_reference is None or any("ar_tok_s" in row for row in table):
+        ar_columns.append(("AR tok/s", "ar_tok_s"))
+    if length_reference is not None:
+        ar_columns.append(("AR 自然结束参考 tok/s", "ar_natural_tok_s"))
+        lines.extend([
+            f"AR 自然结束参考取自 `{length_reference}`。该列按自然 EOS 测得，C4/C8 的逐题长度可能与等长目标不同，差异数见 CSV。",
+            "",
+        ])
+    ar_titles = "".join(f" {title} |" for title, _ in ar_columns)
+    ar_align = " ---: |" * len(ar_columns)
     lines.extend([
-             "| 数据集 | 并发 | 请求 | AR tok/s | MTP3 tok/s | Orthrus tok/s | Orthrus vs MTP3 | MTP3 接受/轮 | Orthrus 接受/轮 | 输出长度不同 |",
-             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
-    lines.extend(
-        "| {dataset} | {concurrency} | {requests} | {ar_display} | {mtp3_tok_s:.2f} | {orthrus_tok_s:.2f} | "
-        "{orthrus_vs_mtp3_pct:+.2f}% | {mtp3_draft_accepted_per_round:.2f} | "
-        "{orthrus_draft_accepted_per_round:.2f} | {output_length_differences} |".format(**row)
-        for row in table)
+        f"| 数据集 | 并发 | 请求 |{ar_titles} MTP3 tok/s | Orthrus tok/s | Orthrus vs MTP3 | MTP3 接受/轮 | Orthrus 接受/轮 | 输出长度不同 |",
+        f"| --- | ---: | ---: |{ar_align} ---: | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for row in table:
+        ar_values = "".join(f" {row[key]:.2f} |" if key in row else " — |" for _, key in ar_columns)
+        lines.append(
+            "| {dataset} | {concurrency} | {requests} |{ar_values} {mtp3_tok_s:.2f} | {orthrus_tok_s:.2f} | "
+            "{orthrus_vs_mtp3_pct:+.2f}% | {mtp3_draft_accepted_per_round:.2f} | "
+            "{orthrus_draft_accepted_per_round:.2f} | {output_length_differences} |".format(ar_values=ar_values, **row))
     if include_m64:
         lines += [
             "", "## C8 物理 M64 验证对照", "",
@@ -410,7 +452,7 @@ def main():
     parser.add_argument("--launch-identity", default="manual")
     args = parser.parse_args()
     if args.action == "report":
-        report(args.output, args.concurrency, args.smoke, args.include_m64)
+        report(args.output, args.concurrency, args.smoke, args.include_m64, args.length_reference)
     else:
         if args.fixture is None:
             parser.error("--fixture is required for benchmarking")
