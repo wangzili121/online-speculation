@@ -62,13 +62,13 @@ core_args=()
 dataset_args=()
 if [[ -n "$core" ]]; then
     if [[ "$PYPTO_REV" != "$CORE_SOURCE_REV" || "$BENCH_SUITE/$BLUEPRINT_PROFILE" != deepspec/short ||
-          "${ARM:-both}" != both || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
+          ( "${ARM:-both}" != both && "$core/${ARM:-both}" != w16/orthrus ) || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
         echo "Use bash run-core.sh with the pinned PyPTO container" >&2
         exit 2
     fi
     core_args=(--core "$core")
-    if [[ "$core" == short ]]; then
-        names=$("$BENCH_PYTHON" -c 'from core_profile import SHORT; print(*SHORT)')
+    if [[ "$core" != speed && "$core" != longswe ]]; then
+        names=$("$BENCH_PYTHON" -c 'import core_profile as c, sys; print(*c.datasets({}, {"suite": sys.argv[1]}, False))' "$core")
         read -r -a datasets <<<"$names"
         dataset_args=(--datasets "${datasets[@]}")
     fi
@@ -118,7 +118,7 @@ if [[ "$BENCH_SUITE" == deepspec && "$MODE" == full && -n "${DEEPSPEC_BASELINE_R
     DEEPSPEC_BASELINE_RUN=$(cd -- "$DEEPSPEC_BASELINE_RUN" && pwd -P)
     reuse_baseline=1
 fi
-if [[ "$BENCH_SUITE" == deepspec && ( -z "$core" || "$core" == short ) ]]; then
+if [[ "$BENCH_SUITE" == deepspec && "$core" != speed && "$core" != longswe ]]; then
     "$BENCH_PYTHON" prepare.py --data "$DATA_DIR" --sources-only "${dataset_args[@]}"
 fi
 if [[ "$arm_selection" != mtp3 ]]; then
@@ -249,7 +249,7 @@ if [[ "$BENCH_SUITE" == deepspec ]]; then
         exit 2
     fi
     incoming="$RUN_DIR/fixture.pending.json"
-    if [[ -n "$core" && "$core" != short ]]; then
+    if [[ "$core" == speed || "$core" == longswe ]]; then
         cp -- "${CORE_FIXTURE:?Missing tokenized long prompts}" "$incoming"
     else
         bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}" "${dataset_args[@]}"

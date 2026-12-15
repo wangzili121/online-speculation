@@ -1,5 +1,15 @@
 # Qwen3.8-27B TP4 黄区性能对照
 
+## 八卡 DeepSpec 验证宽度复测
+
+先执行 `python3 prepare.py --data /workspace/models/wangzili/orthrus-eval-work/data --sources-only` 和 `bash run-core.sh setup`。指定全新的绝对路径 `RUN_DIR` 后，执行 `bash rerun-widths.sh check` 核对配置，`bash rerun-widths.sh full` 独立跑完本轮，按需用 `smoke` 先验证 LiveCodeBench 一个请求批次。不要在同一机器同时开启其他占卡任务。
+
+- 卡 0–3 跑 C1 和 C32，卡 4–7 跑 C4、C8 和 C16。同一并发在同一组卡上串行比较 MTP3、W8、W16。每个测试点只测一次 MTP3，文件在 w8/mtp3 下。两组启动顺序错开。两组共用主机，接近打平的结果建议独占主机复核。
+- LiveCodeBench、MT-Bench、Alpaca、Arena-Hard-v2 每组 64 题，另测 AIME25 全部 30 题。C32 为客户端并发上限，AIME25 最多 30 条在途。总计 4290 条计时请求，4K 窗口，2048 输出上限，自然 EOS，不跑 AR。
+- 两档共用同一 K16 起草头，验证上限含锚点，分别为 7 和 15 个候选。C16 的 W8 用融合 Dual-View，单步预算 1024，W16 用分组执行，单步 2048。其余并发单步均为 2048。vLLM 使用 2048 和 0.85 显存利用率。两端关闭前缀缓存，128 token 分页，按并发档共用 8、16 或 32 个活跃槽上限。PyPTO 按每槽 4096 token 配置准入预算。
+- `$RUN_DIR/full/status.tsv`、`cards-0123.log` 和 `cards-4567.log` 记录进度。跑完读取 `$RUN_DIR/full/summary.md` 和 `results.csv`。CSV 中的抢占、缓存容量或 ID 差异留空表示没有记录。检查客户端峰值、抢占、容量回退、逐题长度和 ID 差异后再解释吞吐。C16 对比包含执行图差异。
+- 长上下文题源独立使用 `bash download-long.sh`。从固定版本下载 SPEED-Bench Throughput 8K/16K/32K/100K 和 LongSWE_Bench.zip，核对大小和 SHA256 后放在 `$WORK/data/long`。可指定 LONG_DATA_DIR 和 HTTPS 镜像 HF_ENDPOINT。已校验文件会跳过。这里只预取原始文件，长档还需按实验计划取样和分词。
+
 ## 核心组入口
 
 黄区新一轮用 `bash run-core.sh`。旧的 `run-plan.sh` 保留下面的三组复测和 Blueprint 设置。核心组只跑同四卡的异步 vLLM-Ascend MTP3 和 PyPTO Orthrus。两端使用相同的输入 token ID 和输出上限，greedy、自然 EOS、关闭前缀缓存、流式连续补位，每点一轮。每个并发组重新启动两端，吞吐计入 prefill，排除启动和预热。

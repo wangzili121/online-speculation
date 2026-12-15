@@ -22,6 +22,25 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(p["kv"], slots * 4096)
             self.assertEqual(p["step"], 1024 if dual else 2048)
 
+    def test_widths_share_baselines(self):
+        for counts in ((1,), (4, 8), (16,), (32,)):
+            narrow, full = (core.profile(s, counts) for s in core.WIDTHS)
+            self.assertEqual((narrow["cap"], full["cap"]), (7, 15))
+            self.assertEqual(narrow["dual"], counts == (16,))
+            self.assertFalse(full["dual"])
+            for key in ("slots", "kv", "context", "output", "vllm_capture_sizes", "vllm_step", "vllm_async"):
+                self.assertEqual(narrow[key], full[key])
+            for profile in (narrow, full):
+                self.assertEqual(core.datasets({}, profile, False), core.RETEST)
+
+    def test_optional_preemptions(self):
+        client = Mock(get=AsyncMock(return_value=Mock()))
+        base = "".join(f"{name}_total 2\n" for name in bench.METRICS.values())
+        client.get.return_value.text = base
+        self.assertNotIn("preemptions", asyncio.run(bench.counters(client, "mtp3")))
+        client.get.return_value.text += 'vllm:num_preemptions_total{engine="0"} 3.0\n'
+        self.assertEqual(asyncio.run(bench.counters(client, "mtp3"))["preemptions"], 3)
+
     def test_mixed_graphs_and_legacy_limits(self):
         for counts in ((4, 16), (16, 32), (32, 32), (0,), (9,)):
             with self.assertRaises(ValueError):

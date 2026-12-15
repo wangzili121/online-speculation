@@ -78,9 +78,11 @@ async def counters(client, arm, profile=None):
                 counts[key] = metrics.get(key, 0)
         return counts
     counts = {}
-    for key, name in METRICS.items():
+    for key, name in dict(METRICS, preemptions="vllm:num_preemptions").items():
         pattern = rf"^{re.escape(name)}(?:_total)?(?:\{{[^\n]*\}})?\s+(\S+)"
         values = re.findall(pattern, response.text, re.MULTILINE)
+        if not values and key == "preemptions":
+            continue
         if not values:
             raise ValueError(f"Missing MTP3 counter {name}")
         counts[key] = sum(int(float(value)) for value in values)
@@ -154,12 +156,17 @@ async def completion(client, args, row, max_tokens, eos):
 async def cohort(client, args, rows, concurrency, max_tokens, eos, progress):
     pending = iter(enumerate(rows))
     records = [None] * len(rows)
-    finished = 0
+    finished = active = peak = 0
 
     async def worker():
-        nonlocal finished
+        nonlocal finished, active, peak
         for index, row in pending:
-            records[index] = await completion(client, args, row, max_tokens, eos)
+            active += 1
+            peak = max(peak, active)
+            try:
+                records[index] = await completion(client, args, row, max_tokens, eos)
+            finally:
+                active -= 1
             finished += 1
             if progress and (finished == len(rows) or finished % 25 == 0):
                 print(f"  {finished}/{len(rows)} requests", flush=True)
@@ -173,7 +180,7 @@ async def cohort(client, args, rows, concurrency, max_tokens, eos, progress):
             if not task.done():
                 task.cancel()
         await asyncio.gather(*workers, return_exceptions=True)
-    return records, (perf_counter_ns() - start) / 1e9
+    return records, (perf_counter_ns() - start) / 1e9, peak
 
 
 def percentile(values, fraction):
@@ -285,7 +292,7 @@ async def run(args):
                 await cohort(client, args, rows[:max(2, concurrency)], concurrency,
                              min(64, max_tokens), fixture["eos"], progress=False)
                 before = await counters(client, args.arm, profile) if args.arm != "ar" else {}
-                records, wall_s = await cohort(client, args, rows, concurrency, max_tokens,
+                records, wall_s, peak = await cohort(client, args, rows, concurrency, max_tokens,
                                                fixture["eos"], progress=True)
                 after = await counters(client, args.arm, profile) if args.arm != "ar" else {}
                 stats = {key: after[key] - value for key, value in before.items()}
@@ -300,6 +307,7 @@ async def run(args):
                         raise ValueError(f"{dataset}: invalid M64 shortlist or acceptance above seven")
                     m64_dispatches += stats.get("eight_target_dispatches", 0)
                 summary = summarize(records, wall_s, stats)
+                summary["client_peak_in_flight"] = peak
                 write_json(path, dict(provenance=provenance, model=model, health=health,
                                       summary=summary, requests=records))
                 accepted = summary["draft_accepted_per_round"]
@@ -479,7 +487,7 @@ def main():
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--length-reference", type=Path, help="Natural DeepSpec result directory with serial AR outputs")
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--core", choices=("short", "speed", "longswe"))
+    parser.add_argument("--core", choices=core_profile.SUITES)
     parser.add_argument("--concurrency", default="1,2,4,8")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--url", default="http://127.0.0.1:18761")

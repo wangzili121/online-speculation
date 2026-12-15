@@ -8,11 +8,14 @@ from pathlib import Path
 from prepare import CONTEXT, OUTPUT, REVISION, digest, write_json
 
 SHORT = ("gsm8k", "math500", "humaneval", "livecodebench", "mt-bench")
+RETEST = ("livecodebench", "mt-bench", "alpaca", "arena-hard-v2", "aime25")
+WIDTHS = ("w8", "w16")
+SUITES = ("short", "speed", "longswe", *WIDTHS)
 
 
 def profile(suite, counts):
-    if suite not in ("short", "speed", "longswe"):
-        raise ValueError("Choose short, speed or longswe")
+    if suite not in SUITES:
+        raise ValueError(f"Expected one of {SUITES}")
     if not counts or len(set(counts)) != len(counts) or not set(counts) <= {1, 4, 8, 16, 32}:
         raise ValueError("Expected distinct C1/4/8/16/32")
     slots = max(8, max(counts))
@@ -20,8 +23,8 @@ def profile(suite, counts):
         raise ValueError("Use separate service launches for the 8, 16 and 32 slot graphs")
     if suite == "longswe" and max(counts) > 4:
         raise ValueError("Core LongSWE uses C1/4")
-    short = suite == "short"
-    dual = slots == 16 or (slots == 32 and not short)
+    short = suite == "short" or suite in WIDTHS
+    dual = (slots == 16 and suite != "w16") or (slots == 32 and not short)
     # Keep the asynchronous MTP3 baseline independent of the fused PyPTO graph budget.
     vllm_step = 2048 if short else 4096
     kv = CONTEXT * slots if short else (1048576 if dual or suite == "longswe" else 524288)
@@ -30,7 +33,7 @@ def profile(suite, counts):
                 vllm_capture_sizes=sizes, vllm_async=True,
                 output=4096 if suite == "longswe" else OUTPUT, kv=kv,
                 step=1024 if dual else vllm_step, vllm_step=vllm_step,
-                dual=dual, cap=15 if short and not dual else 7)
+                dual=dual, cap=15 if short and not dual and suite != "w8" else 7)
 
 
 def configure(source, dest, p):
@@ -62,6 +65,8 @@ def check_config(cfg, p):
 
 
 def datasets(fixture, p, smoke):
+    if p["suite"] in WIDTHS:
+        return RETEST[:1] if smoke else RETEST
     if p["suite"] == "short":
         return ("gsm8k", "livecodebench") if smoke else SHORT
     names = list(fixture["rows"])
@@ -73,7 +78,7 @@ def datasets(fixture, p, smoke):
 def check_fixture(fixture, p, counts, model):
     if (fixture["context"], fixture["max_tokens"]) != (p["context"], p["output"]):
         raise ValueError("Fixture context/output differs from serving profile")
-    if p["suite"] == "short":
+    if p["suite"] == "short" or p["suite"] in WIDTHS:
         if fixture["revision"] != REVISION:
             raise ValueError("Unexpected DeepSpec revision")
     elif fixture.get("suite") != p["suite"] or not fixture.get("revision") or not fixture.get("source_sha256"):
@@ -86,9 +91,12 @@ def check_fixture(fixture, p, counts, model):
         raise ValueError("EOS mismatch")
     for name in datasets(fixture, p, False):
         rows = fixture["rows"][name]
-        if p["suite"] == "short" and len(rows) != 64:
-            raise ValueError(f"{name}: expected 64 core prompts")
-        if len(rows) < max(counts) or len(set(r["id"] for r in rows)) != len(rows):
+        aime = p["suite"] in WIDTHS and name == "aime25"
+        if p["suite"] == "short" or p["suite"] in WIDTHS:
+            expected = 30 if aime else 64
+            if len(rows) != expected:
+                raise ValueError(f"{name}: expected {expected} core prompts")
+        if (not aime and len(rows) < max(counts)) or len(set(r["id"] for r in rows)) != len(rows):
             raise ValueError(f"{name}: not enough distinct requests for C{max(counts)}")
         lengths = []
         for row in rows:
