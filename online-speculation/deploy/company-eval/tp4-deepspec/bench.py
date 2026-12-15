@@ -12,6 +12,7 @@ from pathlib import Path
 from time import monotonic, perf_counter_ns
 
 import core_profile
+import kv_audit
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
 
 ARMS = ("mtp3", "orthrus", "orthrus-m64")
@@ -47,7 +48,7 @@ async def ready(client, pid, timeout, model, context=CONTEXT):
     raise TimeoutError(f"Server did not become ready within {timeout} seconds")
 
 
-async def counters(client, arm, profile=None):
+async def counters(client, arm, profile=None, evidence=None):
     response = await client.get("/metrics")
     response.raise_for_status()
     if arm.startswith("orthrus"):
@@ -76,6 +77,8 @@ async def counters(client, arm, profile=None):
             for active in range(1, 9):
                 key = f"eight_live_{active}_rounds"
                 counts[key] = metrics.get(key, 0)
+        if evidence is not None:
+            kv_audit.capture_metrics(arm, response, counts, evidence)
         return counts
     counts = {}
     for key, name in dict(METRICS, preemptions="vllm:num_preemptions").items():
@@ -86,6 +89,8 @@ async def counters(client, arm, profile=None):
         if not values:
             raise ValueError(f"Missing MTP3 counter {name}")
         counts[key] = sum(int(float(value)) for value in values)
+    if evidence is not None:
+        kv_audit.capture_metrics(arm, response, counts, evidence)
     return counts
 
 
@@ -240,9 +245,11 @@ async def run(args):
 
     data = args.fixture.read_bytes()
     fixture = json.loads(data)
-    profile = core_profile.profile(args.core, args.concurrency) if args.core else None
+    profile = core_profile.profile(args.core, args.concurrency, fixture) if args.core else None
     if not profile and (fixture["revision"], fixture["context"], fixture["max_tokens"]) != (REVISION, CONTEXT, OUTPUT):
         raise ValueError("Expected the pinned DeepSpec fixture")
+    audit = profile and profile.get("resource_audit")
+    plan = core_profile.capacity_plan(fixture, profile, args.concurrency) if audit else {}
     header = result_header(data, fixture, args.smoke, args.cards, args.length_reference is not None)
     if profile:
         header["core_profile"] = profile
@@ -250,8 +257,9 @@ async def run(args):
     slots = profile["slots"] if profile else 8
     timeout = 3600 if fixture["context"] > CONTEXT else 240
     m64_dispatches = 0
+    limits = httpx.Limits(max_connections=slots + int(bool(audit)), max_keepalive_connections=slots)
     async with httpx.AsyncClient(base_url=args.url, trust_env=False, timeout=httpx.Timeout(timeout),
-                                 limits=httpx.Limits(max_connections=slots, max_keepalive_connections=slots)) as client:
+                                 limits=limits) as client:
         model = await ready(client, args.server_pid, args.ready_timeout, args.model_name, fixture["context"])
         health = None
         if args.arm != "mtp3":
@@ -277,6 +285,9 @@ async def run(args):
                     args.length_reference, dataset_rows, dataset, header["fixture_sha256"], fixture["model_files"], args.cards
                 )
             for concurrency in args.concurrency:
+                if audit and plan[f"{dataset}/c{concurrency}"]["status"] != "READY":
+                    print(f"SKIPPED_KV {dataset} c{concurrency}", flush=True)
+                    continue
                 rows = dataset_rows[:concurrency] if args.smoke else dataset_rows
                 path = args.output / args.arm / dataset / f"c{concurrency}.json"
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
@@ -291,11 +302,27 @@ async def run(args):
                 print(f"{args.arm} {dataset} c{concurrency} ({len(rows)} requests)", flush=True)
                 await cohort(client, args, rows[:max(2, concurrency)], concurrency,
                              min(64, max_tokens), fixture["eos"], progress=False)
-                before = await counters(client, args.arm, profile) if args.arm != "ar" else {}
-                records, wall_s, peak = await cohort(client, args, rows, concurrency, max_tokens,
-                                               fixture["eos"], progress=True)
-                after = await counters(client, args.arm, profile) if args.arm != "ar" else {}
-                stats = {key: after[key] - value for key, value in before.items()}
+                evidence = {} if audit else None
+                if audit:
+                    snapshot = args.output / f"{args.arm}-hbm-ready.json"
+                    if snapshot.exists():
+                        evidence["ready_hbm_mb"] = json.loads(snapshot.read_bytes())["cards"]
+                    if args.arm == "orthrus":
+                        graph = json.loads((args.output / "pypto-config.json").read_bytes())["orthrus"]
+                        evidence.update(pool_pages=graph["pool_pages"], kv_bytes_per_rank=graph["kv_bytes_per_rank"])
+                before = await counters(client, args.arm, profile, evidence) if args.arm != "ar" else {}
+                task = asyncio.create_task(kv_audit.monitor(client, args.arm, evidence)) if audit else None
+                try:
+                    records, wall_s, peak = await cohort(client, args, rows, concurrency, max_tokens,
+                                                        fixture["eos"], progress=True)
+                finally:
+                    if task is not None:
+                        task.cancel()
+                        await asyncio.gather(task, return_exceptions=True)
+                after = await counters(client, args.arm, profile, evidence) if args.arm != "ar" else {}
+                optional = {"preemptions", "decode_grant_stalls"}
+                stats = {key: after[key] - value for key, value in before.items()
+                         if key in after or key not in optional}
                 if args.arm != "ar" and (min(stats.values()) < 0 or not (0 < stats["rounds"] <= stats["proposed"])
                         or not (0 <= stats["accepted"] <= stats["proposed"])):
                     raise ValueError(f"{args.arm}: invalid or inactive speculation counters {stats}")
@@ -309,7 +336,7 @@ async def run(args):
                 summary = summarize(records, wall_s, stats)
                 summary["client_peak_in_flight"] = peak
                 write_json(path, dict(provenance=provenance, model=model, health=health,
-                                      summary=summary, requests=records))
+                                      summary=summary, requests=records, resources=evidence))
                 accepted = summary["draft_accepted_per_round"]
                 detail = f", {accepted:.2f} accepted/round" if accepted is not None else ""
                 print(f"  {summary['tok_s']:.2f} tok/s{detail}", flush=True)
@@ -347,14 +374,23 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
               "output_policy", "length_reference_sha256")
     names = ("gsm8k", "livecodebench") if smoke else DATASETS
     if core:
-        profile = core_profile.profile(core, concurrency)
-        names = core_profile.datasets(json.loads((output / "fixture.json").read_bytes()), profile, smoke)
+        data = (output / "fixture.json").read_bytes()
+        fixture = json.loads(data)
+        fixture_hash = digest(data)
+        profile = core_profile.profile(core, concurrency, fixture)
+        names = core_profile.datasets(fixture, profile, smoke)
         common += ("core_profile",)
+    audit = core and profile.get("resource_audit")
+    plan = core_profile.capacity_plan(fixture, profile, concurrency) if audit else {}
+    skipped = []
     for dataset in names:
         serial_hash = None
         if length_reference is not None:
             serial_hash = digest((length_reference / "ar" / dataset / "c1.json").read_bytes())
         for active in concurrency:
+            if audit and plan[f"{dataset}/c{active}"]["status"] != "READY":
+                skipped.append(f"{dataset}/c{active}")
+                continue
             base, orthrus = (json.loads((output / arm / dataset / f"c{active}.json").read_bytes())
                              for arm in ("mtp3", "orthrus"))
             if any(base["provenance"][k] != orthrus["provenance"][k] for k in common):
@@ -379,6 +415,17 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
                        token_id_differences=sum(bool(a["output_ids_sha256"] and b["output_ids_sha256"]
                                                      and a["output_ids_sha256"] != b["output_ids_sha256"])
                                                 for a, b in zip(left, right)))
+            if audit:
+                inputs = fixture["rows"][dataset]
+                if smoke:
+                    inputs = inputs[:active]
+                if (base["provenance"]["fixture_sha256"] != fixture_hash
+                        or any([(r["id"], r["prompt_tokens"]) for r in records] !=
+                               [(r["id"], len(r["tokens"])) for r in inputs] for records in (left, right))):
+                    raise ValueError(f"{dataset} c{active}: input records differ from fixture")
+                kv_audit.audit(row, base, orthrus, inputs)
+                if row["resource_status"] != "PASS":
+                    row["orthrus_vs_mtp3_pct"] = None
             ar_path = output / "ar" / dataset / f"c{active}.json"
             if ar_path.is_file():
                 ar = json.loads(ar_path.read_bytes())
@@ -444,11 +491,24 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         f"| --- | ---: | ---: |{ar_align} ---: | ---: | ---: | ---: | ---: | ---: |",
     ])
     for row in table:
+        gain = row["orthrus_vs_mtp3_pct"]
+        gain_display = "待复核" if gain is None else f"{gain:+.2f}%"
         ar_values = "".join(f" {row[key]:.2f} |" if key in row else " — |" for _, key in ar_columns)
         lines.append(
             "| {dataset} | {concurrency} | {requests} |{ar_values} {mtp3_tok_s:.2f} | {orthrus_tok_s:.2f} | "
-            "{orthrus_vs_mtp3_pct:+.2f}% | {mtp3_draft_accepted_per_round:.2f} | "
-            "{orthrus_draft_accepted_per_round:.2f} | {output_length_differences} |".format(ar_values=ar_values, **row))
+            "{gain_display} | {mtp3_draft_accepted_per_round:.2f} | "
+            "{orthrus_draft_accepted_per_round:.2f} | {output_length_differences} |".format(ar_values=ar_values, gain_display=gain_display, **row))
+    if audit:
+        review = [r for r in table if r["resource_status"] != "PASS"]
+        status = "REVIEW" if review else "PARTIAL" if skipped else "PASS"
+        (output / "resource-status.txt").write_text(status + "\n")
+        lines.extend(["", "## 资源核对", "",
+                      f"vLLM 单步预算 {profile['vllm_step']}，PyPTO 单步预算 {profile['step']}。"
+                      "有效分页、KV 估算需求、抢占、容量回退、在途和服务采样见 summary.csv。"
+                      "显存快照在计时外采集，未测峰值。缺测或需复核的行不报相对收益。", ""])
+        lines.extend(f"- {r['dataset']} C{r['concurrency']} 需复核，{r['resource_notes']}" for r in review)
+        lines.extend(f"- {cell} 两端跳过，KV 需求 {plan[cell]['required_tokens']} 超过 {plan[cell]['budget']}"
+                     for cell in skipped)
     if include_m64:
         lines += [
             "", "## C8 物理 M64 验证对照", "",

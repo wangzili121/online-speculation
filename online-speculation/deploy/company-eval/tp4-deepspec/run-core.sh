@@ -10,14 +10,16 @@ mode=${1:-check}
 case "$mode" in
     setup) exec bash setup.sh ;;
     smoke|full|check) ;;
-    *) echo "Usage: bash run-core.sh setup|check|smoke|full [short|speed|longswe]" >&2; exit 2 ;;
+    *) echo "Usage: bash run-core.sh setup|check|smoke|full [short|deepspec|speed|longswe]" >&2; exit 2 ;;
 esac
 export CORE_SUITE=${2:-short} ARM=both BENCH_SUITE=deepspec BLUEPRINT_PROFILE=short DEEPSPEC_M64=0 DATASET_LIMIT=64
+preview=()
 case "$CORE_SUITE" in
-    short) groups=(1,4,8 16 32) ;;
+    short|deepspec) groups=(1,4,8 16 32) ;;
     speed|longswe)
         : "${CORE_FIXTURE:?Set CORE_FIXTURE to a frozen prompt JSON for this length group}"
         : "${CONCURRENCY:?Select the planned concurrencies for this length group}"
+        preview=(--fixture "$CORE_FIXTURE")
         ;;
     *) echo "Unknown core suite $CORE_SUITE" >&2; exit 2 ;;
 esac
@@ -38,7 +40,7 @@ if [[ -n "${CONCURRENCY:-}" ]]; then
 fi
 : "${RUN_DIR:?Choose a result directory}" "${NPU_DEVICES:?Select four physical A2 cards}"
 for group in "${groups[@]}"; do
-    "${BENCH_PYTHON:-python3}" core_profile.py "$CORE_SUITE" "$group" --preview
+    "${BENCH_PYTHON:-python3}" core_profile.py "$CORE_SUITE" "$group" --preview "${preview[@]}"
 done
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 export ORTHRUS_HEAD
@@ -61,5 +63,6 @@ for group in "${groups[@]}"; do
         printf '%s\tFAILED\n' "$name" | tee -a "$root/status.tsv"
         exit 1
     fi
-    printf '%s\tPASS\n' "$name" | tee -a "$root/status.tsv"
+    status=$(cat "$root/$name/resource-status.txt")
+    printf '%s\t%s\n' "$name" "$status" | tee -a "$root/status.tsv"
 done

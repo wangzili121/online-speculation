@@ -6,7 +6,7 @@
 
 - 卡 0–3 跑 C1 和 C32，卡 4–7 跑 C4、C8 和 C16。同一并发在同一组卡上串行比较 MTP3、W8、W16。每个测试点只测一次 MTP3，文件在 w8/mtp3 下。两组启动顺序错开。两组共用主机，接近打平的结果建议独占主机复核。
 - LiveCodeBench、MT-Bench、Alpaca、Arena-Hard-v2 每组 64 题，另测 AIME25 全部 30 题。C32 为客户端并发上限，AIME25 最多 30 条在途。总计 4290 条计时请求，4K 窗口，2048 输出上限，自然 EOS，不跑 AR。
-- 两档共用同一 K16 起草头，验证上限含锚点，分别为 7 和 15 个候选。C16 的 W8 用融合 Dual-View，单步预算 1024，W16 用分组执行，单步 2048。其余并发单步均为 2048。vLLM 使用 2048 和 0.85 显存利用率。两端关闭前缀缓存，128 token 分页，按并发档共用 8、16 或 32 个活跃槽上限。PyPTO 按每槽 4096 token 配置准入预算。
+- 两档共用同一 K16 起草头，验证上限含锚点，分别为 7 和 15 个候选。C16 的 W8 用融合 Dual-View，单步预算 1024，W16 用分组执行，单步 2048。其余并发单步均为 2048。vLLM 使用 2048 和 0.85 显存利用率。两端关闭前缀缓存，均请求 128 token 分页，vLLM 可能自动调整，按并发档共用 8、16 或 32 个活跃槽上限。PyPTO 按每槽 4096 token 配置准入预算。
 - `$RUN_DIR/full/status.tsv`、`cards-0123.log` 和 `cards-4567.log` 记录进度。跑完读取 `$RUN_DIR/full/summary.md` 和 `results.csv`。CSV 中的抢占、缓存容量或 ID 差异留空表示没有记录。检查客户端峰值、抢占、容量回退、逐题长度和 ID 差异后再解释吞吐。C16 对比包含执行图差异。
 - 长上下文题源独立使用 `bash download-long.sh`。从固定版本下载 SPEED-Bench Throughput 8K/16K/32K/100K 和 LongSWE_Bench.zip，核对大小和 SHA256 后放在 `$WORK/data/long`。可指定 LONG_DATA_DIR 和 HTTPS 镜像 HF_ENDPOINT。已校验文件会跳过。这里只预取原始文件，长档还需按实验计划取样和分词。
 
@@ -51,9 +51,26 @@ CONCURRENCY=1,4,8,16,32 bash run-core.sh full short
 
 短测仅 GSM8K、LiveCodeBench，各档一批，输出上限 32。正式任务为 GSM8K、MATH-500、HumanEval、LiveCodeBench、MT-Bench 各 64 题，上限 2048。结果位于 `$RUN_DIR/short-full/{c1-4-8,c16,c32}/`，每个目录包含 `summary.md`、`summary.csv`、`core-profile.json`、`pypto-config.json` 和逐题结果。短测不触发正式任务。不同卡组或不同长度输入清单请分别使用新目录。
 
+### 完整评测的显存和并发核对
+
+后续使用 `run-core.sh`，核心五集选 `short`，DeepSpec 九集选 `deepspec`。两者每组并发各用四张相同物理卡重测 MTP3 和 Orthrus。旧的 `rerun-widths.sh` 五集对照保持原配置。正在运行时不要在执行目录拉取新版本。
+
+```bash
+CONCURRENCY=1,4,8,16,32 bash run-core.sh check deepspec
+CONCURRENCY=1,4,8,16,32 bash run-core.sh full deepspec
+```
+
+以上命令沿用前文的模型、head、卡号和新结果目录。九集沿用历史输入顺序，每集 64 题，AIME25 全 30 题。AIME25 的 C32 标为请求不足。短测不进入正式表。
+
+- 统一每组物理卡、TP4、BF16、输入 token ID、最大序列数、上下文、最大输出、停止规则和前缀缓存策略。各框架保留原生内存管理及执行图预算，报告表示同卡部署性能。Dual-View 每步 1024，其他 PyPTO 配置及 vLLM 短档每步 2048、长档每步 4096。vLLM 显存利用率目标为 0.85，PyPTO 采用显式 KV 准入预算。两者的 GDN 与注意力缓存布局不同。
+- `kv-plan.json` 对每个题集、每个并发将输入加输出上限后逐请求按 128 对齐，取最大的 C 项求和。长档分组执行优先用 524288，SPEED 的紧凑池不够时升到 1048576，LongSWE 和 Dual-View 默认 1048576。超过当前最大预设时两端一起跳过该点，不降低并发或截断。此数值为本次配置范围，不代表硬件上限。
+- PyPTO 从启动配置和指标取每卡注意力池字节数、可用页、进程累计峰值页数、分段容量回退及等待次数。vLLM 从 `cache_config_info` 读取实际注意力分页和混合 KV 容量，按该分页另算需求估计，记录分段抢占次数。提交的 128 不保证是 vLLM 最终页长。混合缓存估算仍需结合运行期计数解读。
+- 两端都在计时外保存 `*-hbm-ready.json` 和 `*-hbm-end.json`，只记录本组物理卡的 npu-smi 整卡显存快照。它们无法代表进程峰值。每两秒采样服务端运行和排队数，短测或极短请求可能没有样本。服务端采样和客户端峰值分列，均不能证明全程满载。
+- 查看各并发目录的 `summary.md`、`summary.csv`、`resource-status.txt`。预检 READY 仅表示计划可执行。正式表保留两端原始吞吐，只有通过资源核对的行才计算相对提升。关键容量或显存记录缺失、抢占、容量回退、等待 KV、显著并发不足等标为 REVIEW。PARTIAL 或 SKIPPED_KV 的缺口见 `kv-plan.json`。自然结束时输出可能不同，仍须核对输出长度和触顶数。
+
 ### 长输入接口
 
-`speed` 与 `longswe` 使用外部冻结的 token 化清单，通过 `CORE_FIXTURE` 传入 JSON 路径，并显式设置 `CONCURRENCY`。同一清单只放同一长度组的任务。需按 DeepSpec 的字段提供 `suite`、`revision`、`source_sha256`、`context`、`max_tokens`、`model_files`（含 tokenizer.json）、`eos` 和 `rows`（类别名映射到含 id 与 tokens 的请求列表）。上下文 262144，SPEED-Bench 输出上限 2048，LongSWE-Bench 上限 4096、并发 1/4。检查最重的并发批能否同时容纳全部输入和输出。容量不足时终止，不截断。此入口不负责下载或抽样这两套外部数据。
+`speed` 与 `longswe` 使用外部冻结的 token 化清单，通过 `CORE_FIXTURE` 传入 JSON 路径，并显式设置 `CONCURRENCY`。同一清单只放同一长度组的任务。需按 DeepSpec 的字段提供 `suite`、`revision`、`source_sha256`、`context`、`max_tokens`、`model_files`（含 tokenizer.json）、`eos` 和 `rows`（类别名映射到含 id 与 tokens 的请求列表）。上下文 262144，SPEED-Bench 输出上限 2048，LongSWE-Bench 上限 4096。核心组 LongSWE 用 C1/4，完整评测允许 C1/4/8/16/32，按实际容量逐档筛选。此入口不负责下载或抽样这两套外部数据。
 
 ## 历史三组复测
 

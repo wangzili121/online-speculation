@@ -169,7 +169,11 @@ bench() {
 exec 9>"$RUN_DIR/.lock"
 flock -n 9 || { printf 'This result directory is already running\n' >&2; exit 2; }
 if [[ -n "$core" ]]; then
-    values=$("$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" --source "$PYPTO_REPO/$PYPTO_SUBDIR" --out "$RUN_DIR")
+    fixture_arg=()
+    if [[ "$core" == speed || "$core" == longswe ]]; then
+        fixture_arg=(--fixture "${CORE_FIXTURE:?Missing tokenized long prompts}")
+    fi
+    values=$("$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" "${fixture_arg[@]}" --source "$PYPTO_REPO/$PYPTO_SUBDIR" --out "$RUN_DIR")
     read -r slots EVAL_CONTEXT MAX_OUTPUT KV_BUDGET STEP_BUDGET vllm_step dual_view capture_sizes <<<"$values"
     vllm_args=(--async-scheduling --generation-config vllm --block-size 128)
     GPU_FRACTION=.85
@@ -475,6 +479,10 @@ fi
 
 if [[ -n "$core" ]]; then
     "$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" --out "$RUN_DIR" --model "$MODEL_ROOT" --check
+    if [[ "$core" != w8 && "$core" != w16 ]]; then
+        "$BENCH_PYTHON" kv_audit.py plan "$RUN_DIR"
+        if grep -qx SKIPPED_KV "$RUN_DIR/resource-status.txt"; then exit 0; fi
+    fi
     if [[ "$MODE" == check ]]; then exit 0; fi
 fi
 
@@ -515,6 +523,12 @@ PY
         "$prefix_flag" "${vllm_prefix_metrics[@]}" --limit-mm-per-prompt '{"image":0,"video":0}' \
         "${vllm_args[@]}" --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":['"$capture_sizes"']}' \
         --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
+}
+
+capture_hbm() {
+    if [[ -n "$core" && "$core" != w8 && "$core" != w16 ]]; then
+        { "$npu_smi" info || true; } | "$BENCH_PYTHON" kv_audit.py "$1" "$RUN_DIR" --arm "$arm" --cards "$NPU_DEVICES"
+    fi
 }
 
 failures=()
@@ -563,6 +577,7 @@ for arm in "${arms[@]}"; do
     done
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out\n" "$arm" >&2; exit 1; }
     if [[ "$BENCH_SUITE" == deepspec ]]; then
+        capture_hbm ready
         bench bench.py "$arm" "${core_args[@]}" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
             --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$arm_concurrency" \
             --orthrus-runtime-devices "$pypto_devices" \
@@ -614,6 +629,7 @@ PYMETA
             exit 2
         fi
     fi
+    capture_hbm end
     cleanup
 done
 if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then

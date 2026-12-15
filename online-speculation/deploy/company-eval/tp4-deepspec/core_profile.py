@@ -5,15 +5,34 @@ import json
 import re
 from pathlib import Path
 
-from prepare import CONTEXT, OUTPUT, REVISION, digest, write_json
+from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
 
 SHORT = ("gsm8k", "math500", "humaneval", "livecodebench", "mt-bench")
 RETEST = ("livecodebench", "mt-bench", "alpaca", "arena-hard-v2", "aime25")
 WIDTHS = ("w8", "w16")
-SUITES = ("short", "speed", "longswe", *WIDTHS)
+LONG = ("speed", "longswe")
+SUITES = ("short", "deepspec", *LONG, *WIDTHS)
+# Published TP4 execution profiles. Do not silently overcommit the long KV pool.
+LARGE_POOL = 1048576
 
 
-def profile(suite, counts):
+def required_tokens(rows, count, output, page):
+    lengths = sorted((len(r["tokens"]) + output for r in rows), reverse=True)
+    return sum((n + page - 1) // page * page for n in lengths[:count])
+
+
+def capacity_plan(fixture, p, counts):
+    plan = {}
+    for name in datasets(fixture, p, False):
+        rows = fixture["rows"][name]
+        for count in counts:
+            required = required_tokens(rows, count, p["output"], 128)
+            plan[f"{name}/c{count}"] = dict(required_tokens=required, budget=p["kv"],
+                                             status="READY" if required <= p["kv"] else "SKIPPED_KV")
+    return plan
+
+
+def profile(suite, counts, fixture=None):
     if suite not in SUITES:
         raise ValueError(f"Expected one of {SUITES}")
     if not counts or len(set(counts)) != len(counts) or not set(counts) <= {1, 4, 8, 16, 32}:
@@ -21,19 +40,25 @@ def profile(suite, counts):
     slots = max(8, max(counts))
     if slots > 8 and len(counts) != 1:
         raise ValueError("Use separate service launches for the 8, 16 and 32 slot graphs")
-    if suite == "longswe" and max(counts) > 4:
-        raise ValueError("Core LongSWE uses C1/4")
-    short = suite == "short" or suite in WIDTHS
+    short = suite not in LONG
     dual = (slots == 16 and suite != "w16") or (slots == 32 and not short)
     # Keep the asynchronous MTP3 baseline independent of the fused PyPTO graph budget.
     vllm_step = 2048 if short else 4096
-    kv = CONTEXT * slots if short else (1048576 if dual or suite == "longswe" else 524288)
+    kv = CONTEXT * slots if short else (LARGE_POOL if dual or suite == "longswe" else 524288)
+    if suite == "speed" and fixture and not dual:
+        # Prefer the faster compact NZ bank whenever it covers the entire runnable cohort.
+        if any(kv < required_tokens(rows, c, OUTPUT, 128) <= LARGE_POOL
+               for rows in fixture["rows"].values() for c in counts):
+            kv = LARGE_POOL
     sizes = [n for n in (1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128) if n <= slots * 4]
-    return dict(suite=suite, slots=slots, context=CONTEXT if short else 262144,
-                vllm_capture_sizes=sizes, vllm_async=True,
-                output=4096 if suite == "longswe" else OUTPUT, kv=kv,
-                step=1024 if dual else vllm_step, vllm_step=vllm_step,
-                dual=dual, cap=15 if short and not dual and suite != "w8" else 7)
+    launch = dict(suite=suite, slots=slots, context=CONTEXT if short else 262144,
+                  vllm_capture_sizes=sizes, vllm_async=True,
+                  output=4096 if suite == "longswe" else OUTPUT, kv=kv,
+                  step=1024 if dual else vllm_step, vllm_step=vllm_step,
+                  dual=dual, cap=15 if short and not dual and suite != "w8" else 7)
+    if suite not in WIDTHS:
+        launch["resource_audit"] = 1
+    return launch
 
 
 def configure(source, dest, p):
@@ -67,18 +92,20 @@ def check_config(cfg, p):
 def datasets(fixture, p, smoke):
     if p["suite"] in WIDTHS:
         return RETEST[:1] if smoke else RETEST
-    if p["suite"] == "short":
-        return ("gsm8k", "livecodebench") if smoke else SHORT
+    if p["suite"] in ("short", "deepspec"):
+        if smoke:
+            return ("gsm8k", "livecodebench")
+        return SHORT if p["suite"] == "short" else tuple(DATASETS)
     names = list(fixture["rows"])
     if not names or any(not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", name) for name in names):
         raise ValueError("Missing or invalid length/category names")
     return names
 
 
-def check_fixture(fixture, p, counts, model):
+def check_fixture(fixture, p, counts, model, *, plan_skips=False):
     if (fixture["context"], fixture["max_tokens"]) != (p["context"], p["output"]):
         raise ValueError("Fixture context/output differs from serving profile")
-    if p["suite"] == "short" or p["suite"] in WIDTHS:
+    if p["suite"] not in LONG:
         if fixture["revision"] != REVISION:
             raise ValueError("Unexpected DeepSpec revision")
     elif fixture.get("suite") != p["suite"] or not fixture.get("revision") or not fixture.get("source_sha256"):
@@ -91,8 +118,8 @@ def check_fixture(fixture, p, counts, model):
         raise ValueError("EOS mismatch")
     for name in datasets(fixture, p, False):
         rows = fixture["rows"][name]
-        aime = p["suite"] in WIDTHS and name == "aime25"
-        if p["suite"] == "short" or p["suite"] in WIDTHS:
+        aime = name == "aime25" and p["suite"] not in LONG
+        if p["suite"] not in LONG:
             expected = 30 if aime else 64
             if len(rows) != expected:
                 raise ValueError(f"{name}: expected {expected} core prompts")
@@ -103,8 +130,8 @@ def check_fixture(fixture, p, counts, model):
             if not row["tokens"] or "fixed_output_tokens" in row:
                 raise ValueError(f"{name}: expected nonempty natural-EOS inputs")
             lengths.append(len(row["tokens"]) + p["output"])
-        required = sum((n + 127) // 128 * 128 for n in sorted(lengths, reverse=True)[:max(counts)])
-        if max(lengths) > p["context"] or required > p["kv"]:
+        required = required_tokens(rows, max(counts), p["output"], 128)
+        if max(lengths) > p["context"] or (required > p["kv"] and not plan_skips):
             raise ValueError(f"{name}: need context {max(lengths)} and KV {required}. No truncation allowed")
 
 
@@ -112,6 +139,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("suite")
     parser.add_argument("counts")
+    parser.add_argument("--fixture", type=Path)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--model", type=Path)
@@ -119,12 +147,23 @@ def main():
     parser.add_argument("--preview", action="store_true")
     args = parser.parse_args()
     counts = list(map(int, args.counts.split(",")))
-    p = profile(args.suite, counts)
+    path = args.out / "fixture.json" if args.check else args.fixture
+    fixture = json.loads(path.read_bytes()) if path else None
+    p = profile(args.suite, counts, fixture)
+    if args.check and (args.out / "core-profile.json").is_file():
+        if json.loads((args.out / "core-profile.json").read_bytes()) != p:
+            raise ValueError("Launch and frozen fixture select different KV profiles")
     if args.preview:
         print(p)
     elif args.check:
         check_config(json.loads((args.out / "pypto-config.json").read_bytes()), p)
-        check_fixture(json.loads((args.out / "fixture.json").read_bytes()), p, counts, args.model)
+        check_fixture(fixture, p, counts, args.model, plan_skips=args.suite in LONG)
+        if p.get("resource_audit"):
+            plan = capacity_plan(fixture, p, counts)
+            write_json(args.out / "kv-plan.json", plan)
+            for cell, entry in plan.items():
+                if entry["status"] != "READY":
+                    print(cell, entry, flush=True)
         print("Checked effective K16 profile", p, flush=True)
     else:
         configure(args.source, args.out / "core-k16.env", p)
