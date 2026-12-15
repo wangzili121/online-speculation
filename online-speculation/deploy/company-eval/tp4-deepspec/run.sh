@@ -72,8 +72,17 @@ if [[ "$diagnose" != 0 && "$diagnose/$core/$CONCURRENCY/${ARM:-both}" != 1/w8/1/
     echo "TP4_DISPATCH_TRACE requires CORE_SUITE=w8 CONCURRENCY=1 ARM=orthrus" >&2
     exit 2
 fi
+expected_rev=$CORE_SOURCE_REV
+profile_opts=()
+if [[ "$diagnose" == 1 ]]; then
+    [[ "$MODE" == full ]] || exit 2
+    if [[ "$PYPTO_REV" == ffebc0f1a90bf221f22bb7b0b833d66a71b88ece ]]; then
+        expected_rev=$PYPTO_REV
+        profile_opts=(--legacy-c1)
+    fi
+fi
 if [[ -n "$core" ]]; then
-    if [[ "$PYPTO_REV" != "$CORE_SOURCE_REV" || "$BENCH_SUITE/$BLUEPRINT_PROFILE" != deepspec/short ||
+    if [[ "$PYPTO_REV" != "$expected_rev" || "$BENCH_SUITE/$BLUEPRINT_PROFILE" != deepspec/short ||
           ( "${ARM:-both}" != both && "$core/${ARM:-both}" != w16/orthrus && "$diagnose" != 1 ) || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
         echo "Use bash run-core.sh with the pinned PyPTO container" >&2
         exit 2
@@ -140,7 +149,7 @@ if [[ "$BENCH_SUITE" == deepspec && "$MODE" == full && -n "${DEEPSPEC_BASELINE_R
     DEEPSPEC_BASELINE_RUN=$(cd -- "$DEEPSPEC_BASELINE_RUN" && pwd -P)
     reuse_baseline=1
 fi
-if [[ "$BENCH_SUITE" == deepspec && "$core" != speed && "$core" != longswe ]]; then
+if [[ "$diagnose" == 0 && "$BENCH_SUITE" == deepspec && "$core" != speed && "$core" != longswe ]]; then
     "$BENCH_PYTHON" prepare.py --data "$DATA_DIR" --sources-only "${dataset_args[@]}"
 fi
 if [[ "$arm_selection" != mtp3 ]]; then
@@ -207,6 +216,14 @@ if [[ -n "$core" ]]; then
     GPU_FRACTION=.85
     if [[ "$EVAL_CONTEXT" == 262144 ]]; then
         pypto_shm_size=96g
+    fi
+    if (( ${#profile_opts[@]} )); then
+        original_env="$PYPTO_REPO/$PYPTO_SUBDIR/configs/orthrus-tp4-k16.env"
+        cmp "$original_env" "$TP4_DIAG_ORIGINAL/core-k16.env"
+        cp "$original_env" "$RUN_DIR/core-k16.env"
+        if [[ "${PYPTO_ORTHRUS_CACHE_TASK_ARGS:-1}" == 0 ]]; then
+            printf '\nexport PYPTO_ORTHRUS_CACHE_TASK_ARGS=0\n' >>"$RUN_DIR/core-k16.env"
+        fi
     fi
     profile_id=$(sha256sum "$RUN_DIR/core-k16.env" "$RUN_DIR/core-profile.json" | cut -d ' ' -f1 | sha256sum | cut -d ' ' -f1)
 fi
@@ -281,7 +298,10 @@ if [[ "$BENCH_SUITE" == deepspec ]]; then
         exit 2
     fi
     incoming="$RUN_DIR/fixture.pending.json"
-    if [[ "$core" == speed || "$core" == longswe ]]; then
+    if [[ "$diagnose" == 1 ]]; then
+        cp -- "${TP4_DIAG_ORIGINAL:?Missing original result}/fixture.json" "$incoming"
+        core_args+=(--replay-383)
+    elif [[ "$core" == speed || "$core" == longswe ]]; then
         cp -- "${CORE_FIXTURE:?Missing tokenized long prompts}" "$incoming"
     else
         bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}" "${dataset_args[@]}"
@@ -348,6 +368,9 @@ for path in [head / f"rank{i}.safetensors" for i in range(tp)] + [head / "manife
 print(digest.hexdigest())
 PY
 )
+    if [[ "$diagnose" == 1 && "$head_hash" != abd282d848010762e95b82f91299b17ade84d744289c7d026c90b35918b18458 ]]; then
+        echo "Head differs from the original 383 run" >&2; exit 2
+    fi
     printf 'Orthrus head SHA256: %s\n' "$head_hash"
     if [[ -f "$ORTHRUS_HEAD/conversion.json" ]]; then
         if [[ -f "$RUN_DIR/head-conversion.json" ]]; then
@@ -530,7 +553,7 @@ if (( wave_bp )) && [[ "$arm_selection" != ar && "$arm_selection" != mtp3 ]]; th
     "$BENCH_PYTHON" core_profile.py "${bp_args[@]}" --check
 fi
 if [[ -n "$core" ]]; then
-    "$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" --out "$RUN_DIR" --model "$MODEL_ROOT" --check
+    "$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" --out "$RUN_DIR" --model "$MODEL_ROOT" --check "${profile_opts[@]}"
     if [[ "$core" != w8 && "$core" != w16 ]]; then
         "$BENCH_PYTHON" kv_audit.py plan "$RUN_DIR"
         if grep -qx SKIPPED_KV "$RUN_DIR/resource-status.txt"; then exit 0; fi

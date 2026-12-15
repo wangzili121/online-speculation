@@ -280,6 +280,13 @@ async def run(args):
         for dataset in (core_profile.datasets(fixture, profile, args.smoke) if profile else names):
             reference_hash = None
             dataset_rows = fixture["rows"][dataset]
+            if args.replay_383:
+                if dataset != "livecodebench":
+                    continue
+                if dataset_rows[12]["id"] != "livecodebench:383":
+                    raise ValueError("Unexpected 383 fixture order")
+                dataset_rows = dataset_rows[:13]
+                header["diagnostic_prefix"] = 13
             if args.length_reference:
                 dataset_rows, reference_hash = matched_rows(
                     args.length_reference, dataset_rows, dataset, header["fixture_sha256"], fixture["model_files"], args.cards
@@ -543,6 +550,7 @@ def parse_concurrency(value, allow_wide=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=(*ARMS, "ar", "report"))
+    parser.add_argument("--replay-383", action="store_true")
     parser.add_argument("--include-m64", action="store_true", help="Include the physical M64 C8 comparison")
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--length-reference", type=Path, help="Natural DeepSpec result directory with serial AR outputs")
@@ -559,6 +567,9 @@ def main():
     parser.add_argument("--launch-identity", default="manual")
     args = parser.parse_args()
     args.concurrency = parse_concurrency(args.concurrency, allow_wide=bool(args.core))
+    if args.replay_383 and (args.action != "orthrus" or args.core != "w8" or list(args.concurrency) != [1]
+                            or args.smoke or not args.launch_identity.endswith("/diagnostic-trace")):
+        parser.error("Expected a dedicated C1 W8 diagnostic")
     if args.core and (args.action not in ("mtp3", "orthrus", "report") or args.length_reference or args.include_m64):
         parser.error("Core measurements use natural EOS with MTP3 and Orthrus only")
     if args.action == "report":

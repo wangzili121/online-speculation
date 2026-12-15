@@ -112,7 +112,7 @@ def configure(source, dest, p):
     dest.write_text(exports + config)
 
 
-def check_config(cfg, p):
+def check_config(cfg, p, *, legacy_c1=False):
     expected = dict(tp=4, dp=1, ep=1, max_num_seqs=p["slots"], max_model_len=p["context"],
                     max_output_tokens=p["output"], max_num_batched_tokens=p["step"],
                     kv_admission_budget_tokens=p["kv"], kv_page_tokens=128, prefix_cache=p.get("prefix", False),
@@ -124,6 +124,12 @@ def check_config(cfg, p):
                  dual_device=flags["ORTHRUS_DUAL_DEVICE"], dual_prefix=flags["ORTHRUS_DUAL_PREFIX"],
                  checkpoint_lane_slots=9 if flags["PYPTO_ORTHRUS_COMPACT_BANKS"] else 17,
                  cache_task_args=not p["dual"] and p.get("cache_task_args", True))
+    if legacy_c1:
+        if (p["suite"], p["slots"], p["context"], p["cap"]) != ("w8", 8, 4096, 7):
+            raise ValueError("Unexpected legacy diagnostic profile")
+        for k in ("device_loop", "draft_bf16_wire", "dual_device", "dual_prefix", "checkpoint_lane_slots"):
+            if k not in cfg["orthrus"]:
+                graph.pop(k)
     if flags["ORTHRUS_STATIC_NZ"]:
         graph.update(static_nz=True, extra_nz_bank=False)
     if flags["ORTHRUS_DUAL_PREFIX"]:
@@ -183,6 +189,7 @@ def check_fixture(fixture, p, counts, model, *, plan_skips=False):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--legacy-c1", action="store_true")
     parser.add_argument("suite")
     parser.add_argument("counts")
     parser.add_argument("--fixture", type=Path)
@@ -194,6 +201,8 @@ def main():
     parser.add_argument("--blueprint", nargs=3, type=int, metavar=("CONTEXT", "OUTPUT", "PREFIX"))
     args = parser.parse_args()
     counts = list(map(int, args.counts.split(",")))
+    if args.legacy_c1 and (args.suite != "w8" or counts != [1] or not args.check or args.blueprint):
+        parser.error("Expected the original W8 C1 replay")
     if args.blueprint:
         ctx, output, prefix = args.blueprint
         p = blueprint_profile(counts, ctx, output, bool(prefix))
@@ -214,7 +223,7 @@ def main():
     if args.preview:
         print(p)
     elif args.check:
-        check_config(json.loads((args.out / "pypto-config.json").read_bytes()), p)
+        check_config(json.loads((args.out / "pypto-config.json").read_bytes()), p, legacy_c1=args.legacy_c1)
         check_fixture(fixture, p, counts, args.model, plan_skips=args.suite in LONG)
         if p.get("resource_audit"):
             plan = capacity_plan(fixture, p, counts)

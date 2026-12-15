@@ -181,3 +181,12 @@ per-worker chip submissions in `pypto-work/dispatch-*.log`. These are host
 ordinals, not device completion events. Compare the last graph pair and rank
 counts with the first AICPU error. No prompts or tensor contents are logged.
 Tracing changes timing and adds a diagnostic tag to the launch identity.
+
+Use `RUN_DIR=... bash diagnose-383.sh old` for the incident on node7. The
+script reuses the original frozen 64-row fixture, validates the converted
+head digest and original W8 configuration, and sends only the first 13
+LiveCodeBench requests after two warm-ups. `off` disables task argument
+caching with the same revision, and `new` selects the current core pin.
+Only the diagnostic accepts the old launch schema. Each run needs a new
+directory. Only use cards 0–3 when idle. Keep timed workloads off the host
+during cold builds if measuring performance.
