@@ -67,9 +67,14 @@ vllm_args=()
 vllm_step=$STEP_BUDGET
 core_args=()
 dataset_args=()
+diagnose=${TP4_DISPATCH_TRACE:-0}
+if [[ "$diagnose" != 0 && "$diagnose/$core/$CONCURRENCY/${ARM:-both}" != 1/w8/1/orthrus ]]; then
+    echo "TP4_DISPATCH_TRACE requires CORE_SUITE=w8 CONCURRENCY=1 ARM=orthrus" >&2
+    exit 2
+fi
 if [[ -n "$core" ]]; then
     if [[ "$PYPTO_REV" != "$CORE_SOURCE_REV" || "$BENCH_SUITE/$BLUEPRINT_PROFILE" != deepspec/short ||
-          ( "${ARM:-both}" != both && "$core/${ARM:-both}" != w16/orthrus ) || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
+          ( "${ARM:-both}" != both && "$core/${ARM:-both}" != w16/orthrus && "$diagnose" != 1 ) || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
         echo "Use bash run-core.sh with the pinned PyPTO container" >&2
         exit 2
     fi
@@ -417,8 +422,17 @@ start_pypto() {
         if [[ "$spec" == orthrus-m64 ]]; then m64=1; fi
         spec_args=(--speculative-method orthrus --orthrus-head "$ORTHRUS_HEAD")
     fi
+    local diag=""
+    if [[ "$diagnose" == 1 ]]; then
+        diag="$RUN_DIR/trace-launcher.sh"
+        sed 's|-m uvicorn serving.api:app|/dispatch_trace.py serving.api:app|' "$server_source/run.sh" >"$diag"
+        grep -q '/dispatch_trace.py serving.api:app' "$diag" || exit 2
+    fi
     if [[ -n "$PYPTO_IMAGE" ]]; then
         local opts=() dev mount logical
+        if [[ -n "$diag" ]]; then
+            opts+=(-v "$diag:$container_source/run.sh:ro" -v "$PWD/dispatch_trace.py:/dispatch_trace.py:ro")
+        fi
         if [[ -n "$container" ]]; then
             opts+=(--name "$container" --label "qwen38.deepspec.run=$RUN_DIR")
             for dev in /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc; do
@@ -601,6 +615,10 @@ for arm in "${arms[@]}"; do
             identity="$identity/wave2-$profile_id"
         elif [[ "$arm" == orthrus && "$EVAL_CONTEXT" == 262144 ]]; then
             identity="$identity/narrow-tail-and-fused-vocab-${TP4_LONG_FUSED_VOCAB:-0}"
+        fi
+        if [[ "$diagnose" == 1 ]]; then
+            identity="$identity/diagnostic-trace"
+            echo "Diagnostic graph trace enabled. Exclude this run from performance comparisons."
         fi
         (start_pypto "$arm") >>"$RUN_DIR/$arm-server.log" 2>&1 &
     fi

@@ -173,3 +173,11 @@ BENCH_PLAN=blueprint NPU_DEVICES=0,1,2,3 PORT=auto RUN_DIR="$ROOT/blueprint" \
 ```
 
 DeepSpec 自然结束和等长实验各有 summary.md、summary.csv 和逐题 JSON，分别位于 deepspec-short-full 和 deepspec-matched-full。等长实验记录串行 AR 参考报告的哈希，并单列同题的自然结束 AR 吞吐。CSV 同时记录自然结束 AR 与等长目标的逐题长度差异数。已有结果可用 `python3 bench.py report --output <等长结果目录> --length-reference <自然结束结果目录> --concurrency 1,4,8 --include-m64` 重新汇总。Blueprint 的 summary.json、各臂 AIPerf JSON/CSV、逐请求记录及计数器快照位于各自的 blueprint-* 目录。AgentX 的 summary.json 位于 agentx-trace-full。跨后端的 DeepSpec 输出长度、token 和文本差异保留在报告中。
+
+For a **diagnostic-only** C1 W8 container run, set `TP4_DISPATCH_TRACE=1` on
+the individual `run.sh` invocation with `CORE_SUITE=w8 CONCURRENCY=1 ARM=orthrus`.
+Use a new output directory. The wrapper records host graph submissions and
+per-worker chip submissions in `pypto-work/dispatch-*.log`. These are host
+ordinals, not device completion events. Compare the last graph pair and rank
+counts with the first AICPU error. No prompts or tensor contents are logged.
+Tracing changes timing and adds a diagnostic tag to the launch identity.
