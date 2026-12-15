@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+unset PYPTO_REV PYPTO_REPO DEEPSPEC_BASELINE_RUN ORTHRUS_HEAD LENGTH_REFERENCE
+source ./pins.sh
+export PYPTO_REV="$CORE_SOURCE_REV" PYPTO_REPO="$BENCH_STATE/serving-$CORE_SOURCE_REV"
+export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
+export HEAD_PT=${HEAD_PT:-/workspace/models/wangzili/best_tpf_draft}
+mode=${1:-check}
+case "$mode" in
+    setup) exec bash setup.sh ;;
+    smoke|full|check) ;;
+    *) echo "Usage: bash run-core.sh setup|check|smoke|full [short|speed|longswe]" >&2; exit 2 ;;
+esac
+export CORE_SUITE=${2:-short} ARM=both BENCH_SUITE=deepspec BLUEPRINT_PROFILE=short DEEPSPEC_M64=0 DATASET_LIMIT=64
+case "$CORE_SUITE" in
+    short) groups=(1,4,8 16 32) ;;
+    speed|longswe)
+        : "${CORE_FIXTURE:?Set CORE_FIXTURE to a frozen prompt JSON for this length group}"
+        : "${CONCURRENCY:?Select the planned concurrencies for this length group}"
+        ;;
+    *) echo "Unknown core suite $CORE_SUITE" >&2; exit 2 ;;
+esac
+if [[ -n "${CONCURRENCY:-}" ]]; then
+    [[ "$CONCURRENCY" =~ ^(1|4|8|16|32)(,(1|4|8|16|32))*$ ]] || exit 2
+    IFS=, read -ra counts <<<"$CONCURRENCY"
+    small=
+    wide=()
+    seen=,
+    for c in "${counts[@]}"; do
+        [[ "$seen" != *",$c,"* ]] || { echo "Duplicate C$c" >&2; exit 2; }
+        seen+="$c,"
+        if ((c <= 8)); then small="${small:+$small,}$c"; else wide+=("$c"); fi
+    done
+    groups=()
+    if [[ -n "$small" ]]; then groups+=("$small"); fi
+    if (( ${#wide[@]} )); then groups+=("${wide[@]}"); fi
+fi
+: "${RUN_DIR:?Choose a result directory}" "${NPU_DEVICES:?Select four physical A2 cards}"
+for group in "${groups[@]}"; do
+    "${BENCH_PYTHON:-python3}" core_profile.py "$CORE_SUITE" "$group" --preview
+done
+export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
+export ORTHRUS_HEAD
+ORTHRUS_HEAD=$(bash prepare-head.sh)
+root="$RUN_DIR/$CORE_SUITE-$mode"
+mkdir -p "$root"
+exec 7>"$root/.plan.lock"
+flock -n 7
+if [[ -e "$root/head-conversion.json" ]]; then
+    cmp "$ORTHRUS_HEAD/conversion.json" "$root/head-conversion.json"
+else
+    cp "$ORTHRUS_HEAD/conversion.json" "$root/head-conversion.json"
+fi
+for group in "${groups[@]}"; do
+    name="c${group//,/-}"
+    echo "$CORE_SOURCE_REV $CORE_SUITE $mode $group on $NPU_DEVICES"
+    cache="$RUN_DIR/jit/$CORE_SOURCE_REV/$CORE_SUITE/$name"
+    printf '%s\tRUNNING\n' "$name" >> "$root/status.tsv"
+    if ! RUN_DIR="$root/$name" CONCURRENCY="$group" PYPTO_CACHE_DIR="$cache" bash run.sh "$mode"; then
+        printf '%s\tFAILED\n' "$name" | tee -a "$root/status.tsv"
+        exit 1
+    fi
+    printf '%s\tPASS\n' "$name" | tee -a "$root/status.tsv"
+done

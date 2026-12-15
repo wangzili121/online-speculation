@@ -64,17 +64,17 @@ def verified_source(cache, dataset, expected):
     return data
 
 
-def prepare_sources(cache):
-    if any(not source_path(cache, dataset).is_file() for dataset in DATASETS):
+def prepare_sources(cache, names=DATASETS):
+    if any(not source_path(cache, dataset).is_file() for dataset in names):
         # Use the same pinned archive and host HTTPS path as company-eval.
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
         from prepare_data import download_deepspec
 
         cache.mkdir(parents=True, exist_ok=True)
         download_deepspec(cache)
-    for dataset, (_, expected) in DATASETS.items():
-        verified_source(cache, dataset, expected)
-    print(f"Verified {len(DATASETS)} DeepSpec datasets in {cache}", flush=True)
+    for dataset in names:
+        verified_source(cache, dataset, DATASETS[dataset][1])
+    print(f"Verified {len(names)} DeepSpec datasets in {cache}", flush=True)
 
 
 def read_source(cache, dataset, expected):
@@ -90,9 +90,11 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sources-only", action="store_true", help="Prepare and verify the dataset cache on the host")
     parser.add_argument("--limit", type=int, default=64, help="Eligible official prompts per dataset; zero uses all")
+    parser.add_argument("--datasets", nargs="+", choices=DATASETS)
     args = parser.parse_args()
+    names = args.datasets or DATASETS
     if args.sources_only:
-        prepare_sources(args.data)
+        prepare_sources(args.data, names)
         return
     if args.model is None or args.output is None:
         parser.error("--model and --output are required for fixture generation")
@@ -110,7 +112,8 @@ def main():
     if args.limit < 0:
         parser.error("--limit must be nonnegative")
     rows, excluded = {}, {}
-    for dataset, (samples, expected) in DATASETS.items():
+    for dataset in names:
+        samples, expected = DATASETS[dataset]
         source = read_source(args.data, dataset, expected)
         if len(source) < samples:
             raise ValueError(f"{dataset}: expected at least {samples} source rows")
@@ -136,8 +139,10 @@ def main():
     if required_context > CONTEXT:
         raise ValueError(f"The full DeepSpec workload needs a service window of at least {required_context} tokens")
     print(f"All prompts fit: required window {required_context}, serving window {CONTEXT}", flush=True)
+    if args.datasets:
+        model_files["tokenizer.json"] = digest((args.model / "tokenizer.json").read_bytes())
     write_json(args.output, dict(revision=REVISION, seed=SEED, context=CONTEXT, max_tokens=OUTPUT,
-                                 source_sha256={key: value[1] for key, value in DATASETS.items()}, model_files=model_files, eos=stop_ids, rows=rows, excluded=excluded, limit=args.limit))
+                                 source_sha256={key: DATASETS[key][1] for key in names}, model_files=model_files, eos=stop_ids, rows=rows, excluded=excluded, limit=args.limit))
 
 
 if __name__ == "__main__":

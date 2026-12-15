@@ -1,8 +1,55 @@
 # Qwen3.8-27B TP4 黄区性能对照
 
+## 核心组入口
+
+黄区新一轮用 `bash run-core.sh`。旧的 `run-plan.sh` 保留下面的三组复测和 Blueprint 设置。核心组只跑同四卡的异步 vLLM-Ascend MTP3 和 PyPTO Orthrus。两端使用相同的输入 token ID 和输出上限，greedy、自然 EOS、关闭前缀缓存、流式连续补位，每点一轮。每个并发组重新启动两端，吞吐计入 prefill，排除启动和预热。
+
+锁定个人 fork 的 `ffebc0f`。物理起草宽度均为 K16。当前选型依据是黄区之前完整验证的收益和白区已发布的执行图能力。尚未在黄区逐档比较新配置的吞吐。
+
+| 输入场景 | 客户端并发 | 活跃槽 | 每轮最多验证候选 | PyPTO 路径 | MTP3 最大捕获行数 |
+| --- | --- | ---: | ---: | --- | ---: |
+| 4K | 1、4、8 | 8 | 15 | 原生小批及分组 | 32 |
+| 4K | 16 | 16 | 7 | Dual-View | 64 |
+| 4K | 32 | 32 | 15 | 八路分组 | 128 |
+| 256K | 1、4、8 | 8 | 7 | 分组、滚动 KV | 32 |
+| 256K | 16、32 | 16、32 分别启动 | 7 | Dual-View、滚动 KV | 64、128 |
+
+4K 非 Dual-View 在结果目录复制发布配置，覆盖候选上限为 15，关闭紧凑 M64 验证和 C4 补齐。容器只读挂载配置，保留原版算子和服务源码。4K C32 不启用未验收的 Dual-View。各档启用 draft Split-KV。启动前检查模型、head、内存预算和实际启动配置，运行时核对验证上限和 Dual-View 状态。结果 JSON 与 CSV 记录实际触发的融合波次数 `dual_view_waves`，为零时不能归因于融合加速。
+
+### 准备与预检
+
+```bash
+cd /home/wangzili/qwen38-orthrus-after-training/online-speculation-tp4-bench/online-speculation/deploy/company-eval/tp4-deepspec
+export WORK=/workspace/models/wangzili/orthrus-eval-work
+export MODEL_ROOT=/workspace/models/wangzili/Qwen3.8-27B
+export HEAD_PT=/workspace/models/wangzili/best_tpf_draft
+export NPU_DEVICES=0,1,2,3
+export RUN_DIR="$WORK/results/tp4-core-$(date +%Y%m%d-%H%M%S)"
+bash run-core.sh setup
+CONCURRENCY=1,4,8,16,32 bash run-core.sh check short
+```
+
+`check` 读取当前四个 .pt，核对权重和镜像，准备输入并调用实际服务入口的 `--check-config`。此命令不会加载 NPU 模型或开始压测。使用 `bash run-core.sh` 时自动忽略历史的服务源码、已转换 head 和基线复用路径。相同输入权重按内容复用转换缓存。
+
+### DeepSpec 核心五集
+
+```bash
+CONCURRENCY=1,8 bash run-core.sh smoke short
+# 在确认短测通过后单独启动正式任务
+CONCURRENCY=1,4,8,16,32 bash run-core.sh full short
+```
+
+短测仅 GSM8K、LiveCodeBench，各档一批，输出上限 32。正式任务为 GSM8K、MATH-500、HumanEval、LiveCodeBench、MT-Bench 各 64 题，上限 2048。结果位于 `$RUN_DIR/short-full/{c1-4-8,c16,c32}/`，每个目录包含 `summary.md`、`summary.csv`、`core-profile.json`、`pypto-config.json` 和逐题结果。短测不触发正式任务。不同卡组或不同长度输入清单请分别使用新目录。
+
+### 长输入接口
+
+`speed` 与 `longswe` 使用外部冻结的 token 化清单，通过 `CORE_FIXTURE` 传入 JSON 路径，并显式设置 `CONCURRENCY`。同一清单只放同一长度组的任务。需按 DeepSpec 的字段提供 `suite`、`revision`、`source_sha256`、`context`、`max_tokens`、`model_files`（含 tokenizer.json）、`eos` 和 `rows`（类别名映射到含 id 与 tokens 的请求列表）。上下文 262144，SPEED-Bench 输出上限 2048，LongSWE-Bench 上限 4096、并发 1/4。检查最重的并发批能否同时容纳全部输入和输出。容量不足时终止，不截断。此入口不负责下载或抽样这两套外部数据。
+
+## 历史三组复测
+
 三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 5037927，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
 
-## 实验计划
+## 历史实验计划
 
 DeepSpec 保留九个公开题集的自然结束和逐题等长对照。AR、vLLM MTP3 和完整 K16 验证三组同题、greedy、并发 1／4／8，使用 4,096 总上下文和 2,048 输出上限。等长组使用串行 AR 实际输出长度，并逐题检查输出 token 数。
 

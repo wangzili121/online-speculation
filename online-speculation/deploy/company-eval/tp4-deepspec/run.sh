@@ -14,7 +14,8 @@ PYPTO_IMAGE=${PYPTO_IMAGE:-}
 BENCH_IMAGE=${BENCH_IMAGE-$PYPTO_IMAGE}
 PORT=${PORT:-auto}
 CONCURRENCY=${CONCURRENCY:-1,4,8}
-if [[ ! "$CONCURRENCY" =~ ^[1-8](,[1-8])*$ ]]; then
+core=${CORE_SUITE:-}
+if [[ -z "$core" && ! "$CONCURRENCY" =~ ^[1-8](,[1-8])*$ ]]; then
     printf 'Choose supported client concurrencies from 1 to 8\n' >&2
     exit 2
 fi
@@ -53,6 +54,25 @@ case "$BENCH_SUITE/$BLUEPRINT_PROFILE" in
     *) printf 'Invalid benchmark suite/profile
 ' >&2; exit 2 ;;
 esac
+slots=8
+capture_sizes=1,2,4,8,16,24,32
+vllm_args=()
+vllm_step=$STEP_BUDGET
+core_args=()
+dataset_args=()
+if [[ -n "$core" ]]; then
+    if [[ "$PYPTO_REV" != "$CORE_SOURCE_REV" || "$BENCH_SUITE/$BLUEPRINT_PROFILE" != deepspec/short ||
+          "${ARM:-both}" != both || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
+        echo "Use bash run-core.sh with the pinned PyPTO container" >&2
+        exit 2
+    fi
+    core_args=(--core "$core")
+    if [[ "$core" == short ]]; then
+        names=$("$BENCH_PYTHON" -c 'from core_profile import SHORT; print(*SHORT)')
+        read -r -a datasets <<<"$names"
+        dataset_args=(--datasets "${datasets[@]}")
+    fi
+fi
 export EVAL_CONTEXT
 arm_selection=${ARM:-both}
 case "$arm_selection" in
@@ -73,7 +93,7 @@ elif [[ "$BENCH_SUITE" == deepspec && "${DEEPSPEC_M64:-0}" == 1 && ",$CONCURRENC
     use_m64=1
     arms+=(orthrus-m64)
 fi
-if [[ "$MODE" != full && "$MODE" != smoke ]] || (( $# > 1 )); then
+if [[ "$MODE" != full && "$MODE" != smoke && ! ( "$MODE" == check && -n "$core" ) ]] || (( $# > 1 )); then
     printf 'Usage: bash run.sh smoke|full\n' >&2
     exit 2
 fi
@@ -98,8 +118,8 @@ if [[ "$BENCH_SUITE" == deepspec && "$MODE" == full && -n "${DEEPSPEC_BASELINE_R
     DEEPSPEC_BASELINE_RUN=$(cd -- "$DEEPSPEC_BASELINE_RUN" && pwd -P)
     reuse_baseline=1
 fi
-if [[ "$BENCH_SUITE" == deepspec ]]; then
-    "$BENCH_PYTHON" prepare.py --data "$DATA_DIR" --sources-only
+if [[ "$BENCH_SUITE" == deepspec && ( -z "$core" || "$core" == short ) ]]; then
+    "$BENCH_PYTHON" prepare.py --data "$DATA_DIR" --sources-only "${dataset_args[@]}"
 fi
 if [[ "$arm_selection" != mtp3 ]]; then
     : "${PYPTO_REPO:?Set PYPTO_REPO to the Qwen3.8-27B checkout}"
@@ -107,6 +127,10 @@ if [[ "$arm_selection" != mtp3 ]]; then
     GIT_REV=$(git -C "$PYPTO_REPO" rev-parse HEAD)
     if [[ "$GIT_REV" != "$PYPTO_REV" ]] || ! git -C "$PYPTO_REPO" diff --quiet HEAD -- "$PYPTO_SUBDIR"; then
         printf 'Expected a clean PyPTO serving tree at %s, found %s\n' "$PYPTO_REV" "$GIT_REV" >&2
+        exit 2
+    fi
+    if [[ -n "$core" && -n "$(git -C "$PYPTO_REPO" ls-files -o --exclude-standard -- "$PYPTO_SUBDIR/serving" "$PYPTO_SUBDIR/configs")" ]]; then
+        echo "Untracked serving code in the pinned checkout" >&2
         exit 2
     fi
     if [[ "$arm_selection" != ar && -z "${ORTHRUS_HEAD:-}" ]]; then
@@ -144,6 +168,16 @@ bench() {
 
 exec 9>"$RUN_DIR/.lock"
 flock -n 9 || { printf 'This result directory is already running\n' >&2; exit 2; }
+if [[ -n "$core" ]]; then
+    values=$("$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" --source "$PYPTO_REPO/$PYPTO_SUBDIR" --out "$RUN_DIR")
+    read -r slots EVAL_CONTEXT MAX_OUTPUT KV_BUDGET STEP_BUDGET vllm_step dual_view capture_sizes <<<"$values"
+    vllm_args=(--async-scheduling --generation-config vllm --block-size 128)
+    GPU_FRACTION=.85
+    if [[ "$EVAL_CONTEXT" == 262144 ]]; then
+        pypto_shm_size=96g
+    fi
+    profile_id=$(sha256sum "$RUN_DIR/core-k16.env" "$RUN_DIR/core-profile.json" | cut -d ' ' -f1 | sha256sum | cut -d ' ' -f1)
+fi
 npu_smi=$(command -v npu-smi || true)
 [[ -n "$npu_smi" ]] || npu_smi=/usr/local/sbin/npu-smi
 endpoint=$(bench - "$NPU_DEVICES" "$PORT" <<'PY'
@@ -215,7 +249,11 @@ if [[ "$BENCH_SUITE" == deepspec ]]; then
         exit 2
     fi
     incoming="$RUN_DIR/fixture.pending.json"
-    bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}"
+    if [[ -n "$core" && "$core" != short ]]; then
+        cp -- "${CORE_FIXTURE:?Missing tokenized long prompts}" "$incoming"
+    else
+        bench prepare.py --model "$MODEL_ROOT" --data "$DATA_DIR" --output "$incoming" --limit "${DATASET_LIMIT:-64}" "${dataset_args[@]}"
+    fi
     if [[ -f "$RUN_DIR/fixture.json" ]]; then
         cmp "$incoming" "$RUN_DIR/fixture.json" || { printf 'Fixture differs from saved results\n' >&2; exit 2; }
         rm -- "$incoming"
@@ -325,7 +363,7 @@ if [[ -n "$PYPTO_IMAGE" ]]; then
 fi
 pypto_args=(--model-root "$MODEL_ROOT"
     --devices "$pypto_devices" --tp 4 --ep 1 --dp 1 --mtp-draft-count 0
-    --max-model-len "$EVAL_CONTEXT" --max-output-tokens "$MAX_OUTPUT" --max-num-seqs 8 --max-num-batched-tokens "$STEP_BUDGET"
+    --max-model-len "$EVAL_CONTEXT" --max-output-tokens "$MAX_OUTPUT" --max-num-seqs "$slots" --max-num-batched-tokens "$STEP_BUDGET"
     --mixed-prefill-chunk-tokens 0 --kv-page-tokens 128 --kv-admission-budget-tokens "$KV_BUDGET"
     "$prefix_flag" --startup-timeout-s 2400 --simpler-device-strace 0 --clock-alignment 0
     --host 127.0.0.1 --port "$PORT" --served-model-name qwen38-tp4)
@@ -373,6 +411,10 @@ start_pypto() {
                 opts+=(-v "$server_source:$container_source:ro")
             fi
         fi
+        if [[ -n "$core" ]]; then
+            opts+=(-e PYPTO_ORTHRUS_PROFILE=k16 -e "ORTHRUS_DUAL_VIEW=$dual_view"
+                -v "$RUN_DIR/core-k16.env:$container_source/configs/orthrus-tp4-k16.env:ro")
+        fi
         opts+=(-e "TP4_EVAL_M64_VERIFY=$m64" -e "TP4_LONG_FUSED_VOCAB=${TP4_LONG_FUSED_VOCAB:-0}"
             -v "$jit_cache:/eval-jit-cache")
         opts+=(-e EVAL_CONTEXT -e "TP4_EVAL_ARM=$spec" -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
@@ -386,7 +428,9 @@ start_pypto() {
             unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE
             export PYTHON=/opt/orthrus-runtime/bin/python TORCH_DEVICE_BACKEND_AUTOLOAD=0
             export ASCEND_PROCESS_LOG_PATH=/work/ascend-log ASCEND_GLOBAL_LOG_LEVEL=3
-            source /orthrus-env.sh "$TP4_EVAL_ARM"
+            if [[ "${PYPTO_ORTHRUS_PROFILE:-}" != k16 ]]; then
+                source /orthrus-env.sh "$TP4_EVAL_ARM"
+            fi
             export TP4_HOST_PROFILE=0 PYPTO_RUNTIME_LOG=warn
             export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/eval-jit-cache SIMPLER_HOST_STRACE_ENABLE=0
             export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
@@ -429,6 +473,11 @@ if [[ "$arm_selection" != mtp3 ]]; then
     fi
 fi
 
+if [[ -n "$core" ]]; then
+    "$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" --out "$RUN_DIR" --model "$MODEL_ROOT" --check
+    if [[ "$MODE" == check ]]; then exit 0; fi
+fi
+
 start_vllm() {
     local route iface ip dev mount
     route=$(ip -4 route get 1.1.1.1)
@@ -461,10 +510,10 @@ PY
       export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/dcmi:${LD_LIBRARY_PATH:-}
       exec env -u ASCEND_RT_VISIBLE_DEVICES python -u -m vllm.entrypoints.openai.api_server "$@"
     ' _ --host 127.0.0.1 --port "$PORT" --model /models/qwen --served-model-name qwen38-tp4 \
-        --tensor-parallel-size 4 --dtype bfloat16 --max-model-len "$EVAL_CONTEXT" --max-num-seqs 8 \
-        --max-num-batched-tokens "$STEP_BUDGET" --gpu-memory-utilization "$GPU_FRACTION" --enable-chunked-prefill \
+        --tensor-parallel-size 4 --dtype bfloat16 --max-model-len "$EVAL_CONTEXT" --max-num-seqs "$slots" \
+        --max-num-batched-tokens "$vllm_step" --gpu-memory-utilization "$GPU_FRACTION" --enable-chunked-prefill \
         "$prefix_flag" "${vllm_prefix_metrics[@]}" --limit-mm-per-prompt '{"image":0,"video":0}' \
-        --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4,8,16,24,32]}' \
+        "${vllm_args[@]}" --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":['"$capture_sizes"']}' \
         --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
 }
 
@@ -477,6 +526,7 @@ for arm in "${arms[@]}"; do
     if [[ "$arm" == mtp3 ]]; then
         container="qwen38-deepspec-${PORT}-$$"
         identity="$VLLM_IMAGE/$docker_id/mtp3/tp4"
+        if [[ -n "$core" ]]; then identity="$identity/core-$profile_id"; fi
         (start_vllm) >>"$RUN_DIR/mtp3-server.log" 2>&1 &
     else
         [[ -z "$PYPTO_IMAGE" ]] || container="qwen38-deepspec-pypto-${PORT}-$$"
@@ -487,7 +537,9 @@ for arm in "${arms[@]}"; do
         if [[ -n "${overlay:-}" ]]; then
             identity="$identity/agentx-chat-$(sha256sum agentx-chat-ignore-eos.patch | cut -d ' ' -f1)"
         fi
-        if [[ "$arm" == orthrus && "$EVAL_CONTEXT" == 262144 ]]; then
+        if [[ -n "$core" ]]; then
+            identity="$identity/core-$profile_id"
+        elif [[ "$arm" == orthrus && "$EVAL_CONTEXT" == 262144 ]]; then
             identity="$identity/narrow-tail-and-fused-vocab-${TP4_LONG_FUSED_VOCAB:-0}"
         fi
         (start_pypto "$arm") >>"$RUN_DIR/$arm-server.log" 2>&1 &
@@ -511,7 +563,7 @@ for arm in "${arms[@]}"; do
     done
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out\n" "$arm" >&2; exit 1; }
     if [[ "$BENCH_SUITE" == deepspec ]]; then
-        bench bench.py "$arm" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
+        bench bench.py "$arm" "${core_args[@]}" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
             --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$arm_concurrency" \
             --orthrus-runtime-devices "$pypto_devices" \
             --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}" "${length_args[@]}"
@@ -567,7 +619,7 @@ done
 if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     report_args=()
     if (( use_m64 )); then report_args=(--include-m64); fi
-    bench bench.py report --output "$RUN_DIR" --concurrency "$CONCURRENCY" \
+    bench bench.py report "${core_args[@]}" --output "$RUN_DIR" --concurrency "$CONCURRENCY" \
         "${smoke_flag[@]}" "${report_args[@]}" "${length_args[@]}"
 elif [[ "$BENCH_SUITE" == agentx && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     bench blueprint-agentx.py --summarize "$RUN_DIR"

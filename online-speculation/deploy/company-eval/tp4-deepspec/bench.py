@@ -11,6 +11,7 @@ import statistics
 from pathlib import Path
 from time import monotonic, perf_counter_ns
 
+import core_profile
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
 
 ARMS = ("mtp3", "orthrus", "orthrus-m64")
@@ -21,7 +22,7 @@ METRICS = {
 }
 
 
-async def ready(client, pid, timeout, model):
+async def ready(client, pid, timeout, model, context=CONTEXT):
     from httpx import TransportError
 
     deadline = monotonic() + timeout
@@ -37,7 +38,7 @@ async def ready(client, pid, timeout, model):
                 reply = await client.get("/v1/models", timeout=4)
                 reply.raise_for_status()
                 card = next((x for x in reply.json()["data"] if x["id"] == model), None)
-                if not card or card.get("max_model_len") not in (None, CONTEXT):
+                if not card or card.get("max_model_len") not in (None, context):
                     raise ValueError("Unexpected model or context returned by /v1/models")
                 return card
         except TransportError:
@@ -46,7 +47,7 @@ async def ready(client, pid, timeout, model):
     raise TimeoutError(f"Server did not become ready within {timeout} seconds")
 
 
-async def counters(client, arm):
+async def counters(client, arm, profile=None):
     response = await client.get("/metrics")
     response.raise_for_status()
     if arm.startswith("orthrus"):
@@ -55,7 +56,12 @@ async def counters(client, arm):
                 "orthrus", 16, 15, "direct"):
             raise ValueError("Expected Orthrus K16 with direct commit")
         width = metrics.get("eight_verify_width")
-        if (arm == "orthrus-m64" and width != 8) or (arm == "orthrus" and width not in (None, 16)):
+        if profile:
+            if metrics.get("verify_max_candidates", metrics["candidates"]) != profile["cap"]:
+                raise ValueError("Orthrus running with unexpected candidate cap")
+            if ("dual_view" in metrics) != profile["dual"] or width not in (None, profile["cap"] + 1):
+                raise ValueError("Orthrus verifier geometry differs from launch plan")
+        elif (arm == "orthrus-m64" and width != 8) or (arm == "orthrus" and width not in (None, 16)):
             raise ValueError(f"{arm}: unexpected eight-lane verifier width {width}")
         keys = ["rounds", "proposed", "accepted", "capacity_fallbacks", "nonfinite_fallbacks",
                 "packed_dispatches", "dual_dispatches", "eight_draft_dispatches",
@@ -63,7 +69,14 @@ async def counters(client, arm):
                 "four_target_dispatches", "prepare_ns", "draft_ns", "verify_ns",
                 "eight_request_rounds", "eight_tail_rounds", "eight_tail_tokens",
                 "eight_live_8_rounds"]
-        return {key: int(metrics[key]) for key in keys if key in metrics}
+        counts = {key: int(metrics[key]) for key in keys if key in metrics}
+        if profile:
+            for name in ("waves", "primes", "drains"):
+                counts[f"dual_view_{name}"] = metrics.get("dual_view", {}).get(name, 0)
+            for active in range(1, 9):
+                key = f"eight_live_{active}_rounds"
+                counts[key] = metrics.get(key, 0)
+        return counts
     counts = {}
     for key, name in METRICS.items():
         pattern = rf"^{re.escape(name)}(?:_total)?(?:\{{[^\n]*\}})?\s+(\S+)"
@@ -210,7 +223,7 @@ def matched_rows(reference, rows, dataset, fixture_hash, model_files, cards):
 
 def result_header(data, fixture, smoke, cards, fixed):
     return dict(fixture_sha256=digest(data), smoke=smoke, max_tokens=32 if smoke else fixture["max_tokens"],
-                context=CONTEXT, temperature=0, top_p=1, cards=cards,
+                context=fixture["context"], temperature=0, top_p=1, cards=cards,
                 output_policy="fixed_ar_length" if fixed else "natural",
                 model_files=fixture["model_files"], host=os.getenv("BENCH_HOST") or socket.gethostname())
 
@@ -220,14 +233,19 @@ async def run(args):
 
     data = args.fixture.read_bytes()
     fixture = json.loads(data)
-    if (fixture["revision"], fixture["context"], fixture["max_tokens"]) != (REVISION, CONTEXT, OUTPUT):
+    profile = core_profile.profile(args.core, args.concurrency) if args.core else None
+    if not profile and (fixture["revision"], fixture["context"], fixture["max_tokens"]) != (REVISION, CONTEXT, OUTPUT):
         raise ValueError("Expected the pinned DeepSpec fixture")
     header = result_header(data, fixture, args.smoke, args.cards, args.length_reference is not None)
+    if profile:
+        header["core_profile"] = profile
     max_tokens = header["max_tokens"]
+    slots = profile["slots"] if profile else 8
+    timeout = 3600 if fixture["context"] > CONTEXT else 240
     m64_dispatches = 0
-    async with httpx.AsyncClient(base_url=args.url, trust_env=False, timeout=httpx.Timeout(240),
-                                 limits=httpx.Limits(max_connections=8, max_keepalive_connections=8)) as client:
-        model = await ready(client, args.server_pid, args.ready_timeout, args.model_name)
+    async with httpx.AsyncClient(base_url=args.url, trust_env=False, timeout=httpx.Timeout(timeout),
+                                 limits=httpx.Limits(max_connections=slots, max_keepalive_connections=slots)) as client:
+        model = await ready(client, args.server_pid, args.ready_timeout, args.model_name, fixture["context"])
         health = None
         if args.arm != "mtp3":
             response = await client.get("/health")
@@ -236,12 +254,15 @@ async def run(args):
             cfg = health["config"]
             runtime_devices = args.orthrus_runtime_devices or args.cards
             expected = dict(tp=4, dp=1, ep=1, devices=list(map(int, runtime_devices.split(","))),
-                            max_model_len=CONTEXT, max_output_tokens=OUTPUT, max_num_seqs=8,
+                            max_model_len=fixture["context"], max_output_tokens=fixture["max_tokens"], max_num_seqs=slots,
                             max_num_batched_tokens=2048, kv_page_tokens=128, prefix_cache=False,
                             speculative_method="none" if args.arm == "ar" else "orthrus", mtp_draft_count=0)
+            if profile:
+                expected.update(max_num_batched_tokens=profile["step"], kv_admission_budget_tokens=profile["kv"])
             if any(cfg.get(key) != value for key, value in expected.items()):
                 raise ValueError(f"Unexpected effective PyPTO config: {cfg}")
-        for dataset in (("gsm8k", "livecodebench") if args.smoke else DATASETS):
+        names = ("gsm8k", "livecodebench") if args.smoke else DATASETS
+        for dataset in (core_profile.datasets(fixture, profile, args.smoke) if profile else names):
             reference_hash = None
             dataset_rows = fixture["rows"][dataset]
             if args.length_reference:
@@ -263,14 +284,17 @@ async def run(args):
                 print(f"{args.arm} {dataset} c{concurrency} ({len(rows)} requests)", flush=True)
                 await cohort(client, args, rows[:max(2, concurrency)], concurrency,
                              min(64, max_tokens), fixture["eos"], progress=False)
-                before = await counters(client, args.arm) if args.arm != "ar" else {}
+                before = await counters(client, args.arm, profile) if args.arm != "ar" else {}
                 records, wall_s = await cohort(client, args, rows, concurrency, max_tokens,
                                                fixture["eos"], progress=True)
-                after = await counters(client, args.arm) if args.arm != "ar" else {}
+                after = await counters(client, args.arm, profile) if args.arm != "ar" else {}
                 stats = {key: after[key] - value for key, value in before.items()}
                 if args.arm != "ar" and (min(stats.values()) < 0 or not (0 < stats["rounds"] <= stats["proposed"])
                         or not (0 <= stats["accepted"] <= stats["proposed"])):
                     raise ValueError(f"{args.arm}: invalid or inactive speculation counters {stats}")
+                if profile and args.arm == "orthrus":
+                    if stats.get("nonfinite_fallbacks") or stats["proposed"] > profile["cap"] * stats["rounds"]:
+                        raise ValueError(f"{dataset}: nonfinite fallback or proposals above the declared cap")
                 if args.arm == "orthrus-m64":
                     if stats.get("nonfinite_fallbacks", 0) or stats.get("eight_tail_tokens", 0):
                         raise ValueError(f"{dataset}: invalid M64 shortlist or acceptance above seven")
@@ -308,12 +332,17 @@ def natural_ar_reference(reference, base, common, serial_hash):
                                                  for a, b in zip(rows, target)))
 
 
-def report(output, concurrency, smoke, include_m64=False, length_reference=None):
+def report(output, concurrency, smoke, include_m64=False, length_reference=None, core=None):
     table = []
     common = ("fixture_sha256", "dataset", "concurrency", "smoke", "context",
               "max_tokens", "temperature", "top_p", "cards", "model_files", "host",
               "output_policy", "length_reference_sha256")
-    for dataset in (("gsm8k", "livecodebench") if smoke else DATASETS):
+    names = ("gsm8k", "livecodebench") if smoke else DATASETS
+    if core:
+        profile = core_profile.profile(core, concurrency)
+        names = core_profile.datasets(json.loads((output / "fixture.json").read_bytes()), profile, smoke)
+        common += ("core_profile",)
+    for dataset in names:
         serial_hash = None
         if length_reference is not None:
             serial_hash = digest((length_reference / "ar" / dataset / "c1.json").read_bytes())
@@ -326,6 +355,10 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None)
             if [x["id"] for x in left] != [x["id"] for x in right]:
                 raise ValueError(f"Unmatched requests for {dataset} c{active}")
             row = dict(dataset=dataset, concurrency=active, requests=len(left))
+            if core:
+                if base["provenance"]["core_profile"] != profile:
+                    raise ValueError("Results from a different serving profile")
+                row.update(profile)
             for prefix, result in (("mtp3", base), ("orthrus", orthrus)):
                 row.update({f"{prefix}_{key}": value for key, value in result["summary"].items()})
             row.update(orthrus_vs_mtp3_pct=(row["orthrus_tok_s"] / row["mtp3_tok_s"] - 1) * 100,
@@ -376,6 +409,10 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None)
         writer.writerows(table)
     output_policy = "按串行 AR 的逐题输出长度生成，忽略 EOS" if base["provenance"]["output_policy"] == "fixed_ar_length" else "自然 EOS"
     lines = ["# TP4 Qwen3.8-27B SSE", "", output_policy, ""]
+    if core:
+        lines.extend([f"K16，每轮最多验证 {profile['cap']} 个候选，{profile['slots']} 槽，"
+                      f"Dual-View {'开启' if profile['dual'] else '关闭'}。"
+                      f"上下文 {profile['context']}，输出上限 {base['provenance']['max_tokens']}。", ""])
     reuse_path = output / "baseline-reuse.json"
     if reuse_path.is_file():
         reuse = json.loads(reuse_path.read_bytes())
@@ -384,7 +421,7 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None)
         ar_note = "AR 吞吐来自历史记录。" if reuse["ar"] == "historical" else "等长组沿用自然结束的逐题 AR 长度。"
         lines.extend([ar_note, ""])
     ar_columns = []
-    if length_reference is None or any("ar_tok_s" in row for row in table):
+    if not core and (length_reference is None or any("ar_tok_s" in row for row in table)):
         ar_columns.append(("AR tok/s", "ar_tok_s"))
     if length_reference is not None:
         ar_columns.append(("AR 自然结束参考 tok/s", "ar_natural_tok_s"))
@@ -427,10 +464,11 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None)
     print(output / "summary.md", flush=True)
 
 
-def parse_concurrency(value):
+def parse_concurrency(value, allow_wide=False):
     counts = tuple(map(int, value.split(",")))
-    if len(set(counts)) != len(counts) or any(not 1 <= n <= 8 for n in counts):
-        raise argparse.ArgumentTypeError("Choose distinct concurrency values in [1, 8]")
+    allowed = set(range(1, 9)) | ({16, 32} if allow_wide else set())
+    if len(set(counts)) != len(counts) or not set(counts) <= allowed:
+        raise argparse.ArgumentTypeError(f"Choose distinct concurrency values in {sorted(allowed)}")
     return counts
 
 
@@ -441,7 +479,8 @@ def main():
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--length-reference", type=Path, help="Natural DeepSpec result directory with serial AR outputs")
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--concurrency", type=parse_concurrency, default=(1, 2, 4, 8))
+    parser.add_argument("--core", choices=("short", "speed", "longswe"))
+    parser.add_argument("--concurrency", default="1,2,4,8")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--url", default="http://127.0.0.1:18761")
     parser.add_argument("--model-name", default="qwen38-tp4")
@@ -451,8 +490,11 @@ def main():
     parser.add_argument("--server-pid", type=int)
     parser.add_argument("--launch-identity", default="manual")
     args = parser.parse_args()
+    args.concurrency = parse_concurrency(args.concurrency, allow_wide=bool(args.core))
+    if args.core and (args.action not in ("mtp3", "orthrus", "report") or args.length_reference or args.include_m64):
+        parser.error("Core measurements use natural EOS with MTP3 and Orthrus only")
     if args.action == "report":
-        report(args.output, args.concurrency, args.smoke, args.include_m64, args.length_reference)
+        report(args.output, args.concurrency, args.smoke, args.include_m64, args.length_reference, args.core)
     else:
         if args.fixture is None:
             parser.error("--fixture is required for benchmarking")
