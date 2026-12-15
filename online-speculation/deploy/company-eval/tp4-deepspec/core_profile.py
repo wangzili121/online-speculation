@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -56,33 +57,78 @@ def profile(suite, counts, fixture=None):
                   output=4096 if suite == "longswe" else OUTPUT, kv=kv,
                   step=1024 if dual else vllm_step, vllm_step=vllm_step,
                   dual=dual, cap=15 if short and not dual and suite != "w8" else 7)
+    if not short:
+        width = os.environ.get("LONG_VERIFY_WIDTH", "8")
+        if width not in ("8", "16") or (width == "16" and dual):
+            raise ValueError("Long W16 requires grouped C1/C4/C8, Dual-View supports only W8")
+        launch["cap"] = int(width) - 1
+    cache = os.getenv("PYPTO_ORTHRUS_CACHE_TASK_ARGS", "1")
+    if cache not in ("0", "1"):
+        raise ValueError("PYPTO_ORTHRUS_CACHE_TASK_ARGS must be 0 or 1")
+    if cache == "0" and not dual:
+        launch["cache_task_args"] = False
     if suite not in WIDTHS:
         launch["resource_audit"] = 1
     return launch
 
 
+def blueprint_profile(counts, context, output, prefix):
+    p = profile("speed" if context == 262144 else "short", counts)
+    if p["context"] != context or (prefix and context != 262144):
+        raise ValueError("Unexpected Blueprint service window")
+    p.update(prefix=prefix, output=output)
+    if context == 262144:
+        p["kv"] = LARGE_POOL if p["dual"] else 524288
+    return p
+
+
+def switches(p):
+    long = p["context"] == 262144
+    dual = p["dual"]
+    narrow = p["cap"] == 7
+    prefix = p.get("prefix", False)
+    if p["cap"] not in (7, 15) or (dual and not narrow):
+        raise ValueError("Invalid K16 verification width")
+    if dual and prefix and (not long or p["kv"] != LARGE_POOL or p["slots"] not in (16, 32)):
+        raise ValueError("Dual prefix requires long C16/C32 with 1M KV")
+    return dict(PYPTO_ORTHRUS_VERIFY_MAX_CANDIDATES=p["cap"],
+                ORTHRUS_DUAL_VIEW=dual, ORTHRUS_DUAL_DEVICE=dual,
+                ORTHRUS_DUAL_PREFIX=dual and prefix, ORTHRUS_STATIC_NZ=long,
+                ORTHRUS_DEVICE_LOOP=long and not dual,
+                ORTHRUS_DRAFT_BF16=long and not dual and narrow,
+                PYPTO_ORTHRUS_COMPACT_BANKS=narrow and (long or dual),
+                PYPTO_ORTHRUS_OVERLAP_PUBLISH=long)
+
+
 def configure(source, dest, p):
-    # ffebc0f pins W8 in its env file even on the native W16 graph.
-    # Mount a run-local config. Do not patch any service or kernel sources.
+    # Set the graph ABI before the launcher derives physical shapes from the cap.
     config = (source / "configs/orthrus-tp4-k16.env").read_text()
-    if p["cap"] == 15:
-        if p["dual"] or p["context"] != CONTEXT:
-            raise ValueError("Full width requires grouped native 4K")
-        config += """
-export PYPTO_ORTHRUS_VERIFY_MAX_CANDIDATES=15
-export PYPTO_ORTHRUS_M128_PHYSICAL_M64_VERIFY=0
-export PYPTO_ORTHRUS_M128_4K_PAD_C1_C2_C4=0
-"""
-    dest.write_text(config)
+    exports = "".join(f"export {key}={int(value)}\n" for key, value in switches(p).items())
+    if p["cap"] == 15 and p["context"] == CONTEXT:
+        config += "\nexport PYPTO_ORTHRUS_M128_4K_PAD_C1_C2_C4=0\n"
+    # ea49e5f overwrites an inherited opt-out while sourcing the profile.
+    if p.get("cache_task_args") is False:
+        config += "\nexport PYPTO_ORTHRUS_CACHE_TASK_ARGS=0\n"
+    dest.write_text(exports + config)
 
 
 def check_config(cfg, p):
     expected = dict(tp=4, dp=1, ep=1, max_num_seqs=p["slots"], max_model_len=p["context"],
                     max_output_tokens=p["output"], max_num_batched_tokens=p["step"],
-                    kv_admission_budget_tokens=p["kv"], kv_page_tokens=128, prefix_cache=False,
+                    kv_admission_budget_tokens=p["kv"], kv_page_tokens=128, prefix_cache=p.get("prefix", False),
                     speculative_method="orthrus", mtp_draft_count=0)
     graph = dict(profile="k16", verify_cap=p["cap"], dual_view=p["dual"],
                  draft_split_kv=True, short_split_verify=False, rolling_kv=p["context"] != CONTEXT)
+    flags = switches(p)
+    graph.update(device_loop=flags["ORTHRUS_DEVICE_LOOP"], draft_bf16_wire=flags["ORTHRUS_DRAFT_BF16"],
+                 dual_device=flags["ORTHRUS_DUAL_DEVICE"], dual_prefix=flags["ORTHRUS_DUAL_PREFIX"],
+                 checkpoint_lane_slots=9 if flags["PYPTO_ORTHRUS_COMPACT_BANKS"] else 17,
+                 cache_task_args=not p["dual"] and p.get("cache_task_args", True))
+    if flags["ORTHRUS_STATIC_NZ"]:
+        graph.update(static_nz=True, extra_nz_bank=False)
+    if flags["ORTHRUS_DUAL_PREFIX"]:
+        expected.update(mixed_prefill_chunk_tokens=512, prefix_cache_entries=16, prefix_cache_policy="lru")
+        graph.update(watermark_pages=16, partial_prefix_cow=True)
     for expected_fields, actual in ((expected, cfg), (graph, cfg["orthrus"])):
         for key, value in expected_fields.items():
             if actual.get(key) != value:
@@ -145,8 +191,20 @@ def main():
     parser.add_argument("--model", type=Path)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--blueprint", nargs=3, type=int, metavar=("CONTEXT", "OUTPUT", "PREFIX"))
     args = parser.parse_args()
     counts = list(map(int, args.counts.split(",")))
+    if args.blueprint:
+        ctx, output, prefix = args.blueprint
+        p = blueprint_profile(counts, ctx, output, bool(prefix))
+        if args.check:
+            check_config(json.loads((args.out / "pypto-config.json").read_bytes()), p)
+            print("Checked Blueprint K16 profile", p)
+        else:
+            configure(args.source, args.out / "core-k16.env", p)
+            write_json(args.out / "core-profile.json", p)
+            print(p["slots"], p["kv"], p["step"], int(p["dual"]), ",".join(map(str, p["vllm_capture_sizes"])))
+        return
     path = args.out / "fixture.json" if args.check else args.fixture
     fixture = json.loads(path.read_bytes()) if path else None
     p = profile(args.suite, counts, fixture)

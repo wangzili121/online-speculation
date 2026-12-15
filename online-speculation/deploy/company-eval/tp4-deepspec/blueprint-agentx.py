@@ -43,8 +43,8 @@ def run(args):
     write_json(args.out / "trace.json", read_json(args.trace))
     failed = []
     concurrency_values = tuple(map(int, args.concurrency.split(",")))
-    if len(set(concurrency_values)) != len(concurrency_values) or any(c not in range(1, 9) for c in concurrency_values):
-        raise ValueError("AgentX client concurrency must be distinct and within 1–8")
+    if len(set(concurrency_values)) != len(concurrency_values) or any(c not in range(1, 9) and c not in (16, 32) for c in concurrency_values):
+        raise ValueError("AgentX client concurrency must be distinct and within 1–8, 16 or 32")
     for concurrency in concurrency_values:
         cell = args.out / f"c{concurrency}"
         cell.mkdir(exist_ok=False)

@@ -1,10 +1,32 @@
 # Qwen3.8-27B TP4 黄区性能对照
 
+## Wave 2 长上下文
+
+先用 `bash run-core.sh setup` 获取 `ea49e5f`。所有配置在挂载前写入各阶段的 core-k16.env，服务启动前读取上游 `--check-config` 的 pypto-config.json 核对实际值。配置通过只代表启动参数一致，实机需核对路由计数、显存、实际并发和吞吐。
+
+| 256K 场景 | 验证行数 | 设备执行 | 草稿通信 | 每路状态槽 |
+| --- | ---: | --- | --- | ---: |
+| C1、C4、C8 默认 | 8 | Device Loop | BF16 | 9 |
+| SPEED-Bench、LongSWE C1、C4、C8 对照 | 16 | Device Loop | FP32 | 17 |
+| C16、C32 | 8 | Dual-View + Dual Device | FP32 | 9 |
+
+长档均启用静态 NZ 与发布重叠。Dual-View 禁止 W16。Warm 和 AgentX 开缓存时，Dual Prefix 要求 512 token 分块、1,048,576 token 准入、16 页水位和 16 个 LRU 条目。Blueprint 按原场景执行，默认 AgentX 和专项为 C1/C4/C8。如另测 C16 或 C32，请各用新目录单独设置 CONCURRENCY。并发为客户端上限，C32 × (32768+1024) 超过 1M，可能排队，不能标作 32 路全驻留。
+
+SPEED-Bench、LongSWE 使用分词冻结后的 CORE_FIXTURE。默认 LONG_VERIFY_WIDTH=8，另测 W16 时指定 `LONG_VERIFY_WIDTH=16 CONCURRENCY=1,4,8`。结果目录按 w8、w16 分开。W16 同时改变通信精度和状态槽数，收益包含这两项影响。
+
+需要排查任务参数缓存时，单独在新结果目录设置 `PYPTO_ORTHRUS_CACHE_TASK_ARGS=0`。脚本在上游 profile 的赋值之后写入诊断覆盖，并校验实际值。Dual-View 始终关闭该缓存。此开关未证实可以修复 C1 故障。
+
+## 八卡隔离
+
+`rerun-widths.sh` 自动启用 TP4_PARALLEL=1。手工并行启动两个计划时两边都要导出同一设置，共享 NPU_LOCK_DIR 和 BENCH_STATE。根据 npu-smi 的 PCI 地址和 sysfs NUMA 节点为卡组分配 CPU，奇数节点按物理核分配。若自动识别失败或需要手动指定亲和性，配对设置 TP4_CPUSET_0123 和 TP4_CPUSET_4567 指定两组不重叠的 CPU 列表。实际绑定写入 cpuset.txt。两组可同时启动或同时计时。任一组服务启动至健康检查通过期间，另一组不能开始计时。此保护不覆盖服务就绪后的延迟编译、外部作业或共享内存带宽。
+
+JIT 缓存默认放在 $BENCH_STATE/jit 下，按 serving、PyPTO、Simpler、服务类型和图配置隔离，跨结果目录复用。可设置 PYPTO_CACHE_DIR 指定持久根目录。检查各臂的 *-jit-path.txt 和服务日志 JIT toolchain usable。工具链可用并不保证每张图命中缓存。
+
 ## 八卡 DeepSpec 验证宽度复测
 
 先执行 `python3 prepare.py --data /workspace/models/wangzili/orthrus-eval-work/data --sources-only` 和 `bash run-core.sh setup`。指定全新的绝对路径 `RUN_DIR` 后，执行 `bash rerun-widths.sh check` 核对配置，`bash rerun-widths.sh full` 独立跑完本轮，按需用 `smoke` 先验证 LiveCodeBench 一个请求批次。不要在同一机器同时开启其他占卡任务。
 
-- 卡 0–3 跑 C1 和 C32，卡 4–7 跑 C4、C8 和 C16。同一并发在同一组卡上串行比较 MTP3、W8、W16。每个测试点只测一次 MTP3，文件在 w8/mtp3 下。两组启动顺序错开。两组共用主机，接近打平的结果建议独占主机复核。
+- 卡 0–3 跑 C1 和 C32，卡 4–7 跑 C4、C8 和 C16。同一并发在同一组卡上串行比较 MTP3、W8、W16。每个测试点只测一次 MTP3，文件在 w8/mtp3 下。两组使用独立 CPU 集合和同一套启动锁。两组共用主机，接近打平的结果建议独占主机复核。
 - LiveCodeBench、MT-Bench、Alpaca、Arena-Hard-v2 每组 64 题，另测 AIME25 全部 30 题。C32 为客户端并发上限，AIME25 最多 30 条在途。总计 4290 条计时请求，4K 窗口，2048 输出上限，自然 EOS，不跑 AR。
 - 两档共用同一 K16 起草头，验证上限含锚点，分别为 7 和 15 个候选。C16 的 W8 用融合 Dual-View，单步预算 1024，W16 用分组执行，单步 2048。其余并发单步均为 2048。vLLM 使用 2048 和 0.85 显存利用率。两端关闭前缀缓存，均请求 128 token 分页，vLLM 可能自动调整，按并发档共用 8、16 或 32 个活跃槽上限。PyPTO 按每槽 4096 token 配置准入预算。
 - `$RUN_DIR/full/status.tsv`、`cards-0123.log` 和 `cards-4567.log` 记录进度。跑完读取 `$RUN_DIR/full/summary.md` 和 `results.csv`。CSV 中的抢占、缓存容量或 ID 差异留空表示没有记录。检查客户端峰值、抢占、容量回退、逐题长度和 ID 差异后再解释吞吐。C16 对比包含执行图差异。
@@ -14,7 +36,7 @@
 
 黄区新一轮用 `bash run-core.sh`。旧的 `run-plan.sh` 保留下面的三组复测和 Blueprint 设置。核心组只跑同四卡的异步 vLLM-Ascend MTP3 和 PyPTO Orthrus。两端使用相同的输入 token ID 和输出上限，greedy、自然 EOS、关闭前缀缓存、流式连续补位，每点一轮。每个并发组重新启动两端，吞吐计入 prefill，排除启动和预热。
 
-锁定个人 fork 的 `ffebc0f`。物理起草宽度均为 K16。当前选型依据是黄区之前完整验证的收益和白区已发布的执行图能力。尚未在黄区逐档比较新配置的吞吐。
+锁定个人 fork 的 `ea49e5f`。物理起草宽度均为 K16。当前选型依据是黄区之前完整验证的收益和白区已发布的执行图能力。尚未在黄区逐档比较新配置的吞吐。
 
 | 输入场景 | 客户端并发 | 活跃槽 | 每轮最多验证候选 | PyPTO 路径 | MTP3 最大捕获行数 |
 | --- | --- | ---: | ---: | --- | ---: |
@@ -74,7 +96,7 @@ CONCURRENCY=1,4,8,16,32 bash run-core.sh full deepspec
 
 ## 历史三组复测
 
-三个服务依次复用同四张 A2。PyPTO AR 和 Orthrus K16 使用同一个发布提交 5037927，vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
+三个服务依次复用同四张 A2。同一计划的 PyPTO AR 和 Orthrus K16 使用同一个发布提交（历史 DeepSpec 配对组 5037927，Blueprint ea49e5f），vLLM-Ascend 使用锁定的 A2 镜像和原生 MTP3。Orthrus 在整轮评测使用同一份冻结 head。启动时对 HEAD_PT 的四个 .pt 按内容计算 SHA-256，转换缓存按内容选取。结果保存训练 step、四个源文件哈希、转换后的 head 哈希、源码、模型、镜像及物理卡。
 
 ## 历史实验计划
 
@@ -84,7 +106,7 @@ DeepSpec C8 默认加测同一份 K16 head 的物理 M64 verifier。八路起草
 
 短测会检查两个 Orthrus 档的实际路由和端到端输出，正式请求均使用 head 的真实起草候选。M64 从评测仓中的 PyPTO 源码按锁定工具链编译。同一个 DeepSpec 计划的短测、自然结束和等长阶段共享 JIT 缓存。将 `DEEPSPEC_M64=0` 写入新计划可单跑完整 K16。
 
-长上下文使用 `5037927` 的四路 query 共享历史 KV 验证路径。Orthrus 长档同时启用适用时的 M32 预填充短尾。长档词表融合默认关闭，可在新结果目录以 `TP4_LONG_FUSED_VOCAB=1` 跑单项对照。开关写入 Blueprint 计划和部署版本记录。
+Blueprint 使用 `ea49e5f` 的 K16 配置并开启长档词表融合。旧版 DeepSpec 自然结束与等长配对复测仍单独锁定 `5037927`，新版本核心评测走 `run-core.sh`。组合计划在 serving-revision 记录两份提交。
 
 Blueprint 锁定 `d7bb51f`。固定档直接由 AIPerf 生成 `coding` 语料，通过 Chat SSE 发送，保留仓库的 seed、输入输出长度、请求数和顺序。三组都用 greedy、关闭 thinking、忽略 EOS，返回实际 prompt、completion 及缓存 token 计数。同一档用同四张物理卡和同一基模，重新启动各个服务。先过一条 Chat SSE 预检，然后执行下列阶段。
 
@@ -92,8 +114,8 @@ Blueprint 锁定 `d7bb51f`。固定档直接由 AIPerf 生成 `coding` 语料，
 | --- | ---: | ---: | --- | ---: | --- |
 | 短档单请求 | 128、256、512、1,024 | 64 | C1 | 4 | 运行 |
 | 短档多请求 | 256、512、1,024 | 128 | C4 | 8 | 运行 |
-| 低负载长档 | 8,192 | 1,024 | C16 | 32 | 跳过，三组共用活跃请求上限 C8 |
-| 普通负载长档 | 32,768 | 1,024 | C32 | 64 | 跳过，三组共用活跃请求上限 C8 |
+| 低负载长档 | 8,192 | 1,024 | C16 | 32 | 运行，Dual-View |
+| 普通负载长档 | 32,768 | 1,024 | C32 | 64 | 运行，Dual-View |
 | AgentX 多轮轨迹 | 从官方完整 Weka 轨迹按 262,144 上下文筛选 | 由轨迹给定 | C1／C4／C8 会话树 | 每档 1,800 秒正式窗口 | 运行 |
 | 冷长 Prefill | 131,072 | 1 | 继承 AgentX | 8／32／64 | 运行，服务端前缀缓存关闭 |
 | 冷长 Prefill | 524,288 | 1 | 继承 AgentX | 8／32／64 | 跳过，超出 262,144 上下文 |
@@ -103,7 +125,7 @@ Blueprint 锁定 `d7bb51f`。固定档直接由 AIPerf 生成 `coding` 语料，
 
 AgentX 首次下载约 1.85 GB 原始公开轨迹。客户端使用官方 `inferencex-agentx-mvp` 场景、缓存隔离方式、默认预热和排空，每臂每档正式窗口 30 分钟。若数据文件传输遇到代理证书错误，准备脚本会仅对固定版本的公开 JSONL 重取并核对 SHA-256，随后断网验证缓存可读。
 
-`blueprint-plan.json` 保存完整矩阵、跳过原因与执行合同。固定短档通过有效性检查后进入 AgentX。AgentX 通过有效性检查后再跑三个专项。正式窗口以外还有模型准备、预热和收尾。由于尚未约定性能达标阈值，结果标记为 exploratory。
+`blueprint-plan.json` 保存完整矩阵、跳过原因与执行合同。固定短档及 C16、C32 长档通过有效性检查后进入 AgentX。AgentX 通过有效性检查后再跑三个专项。正式窗口以外还有模型准备、预热和收尾。由于尚未约定性能达标阈值，结果标记为 exploratory。
 
 [Blueprint 固定长度与默认命令](https://github.com/co-agent-serving/serving-blueprint/blob/d7bb51fb2843921db2b48702cfaa9ce08bfc1dfe/validation/performance/serving-benchmark/fixed-profile.md) · [Blueprint AgentX 轨迹规范](https://github.com/co-agent-serving/serving-blueprint/blob/d7bb51fb2843921db2b48702cfaa9ce08bfc1dfe/validation/performance/serving-benchmark/agentx-trace.md) · [AgentX 数据版本](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126/tree/23f152f6f0f9399a85901b89a6458def0ef16729)
 
@@ -119,10 +141,11 @@ export HEAD_PT=/workspace/models/wangzili/best_tpf_draft
 export NPU_DEVICES=4,5,6,7
 export PIP_INDEX_URL=https://pypi.org/simple
 bash setup.sh
+bash run-core.sh setup
 bash setup-aiperf.sh
 ```
 
-setup.sh 按提交分别保存 serving checkout，并校验和复用兼容的运行时镜像，只有镜像缺失时才构建。setup-aiperf.sh 通过 host network 将 agentx-harness 1.0.7 和 Transformers 5.24.1 装入独立环境，并在断网容器里预先验证实际 tokenizer。服务运行时也使用 host network，四卡探针会核对 PyPTO 容器映射后的设备。256K 配置的 PyPTO 容器使用 32 GiB 共享内存上限，为 KV 初始化上传留出空间。启动前确认 NPU_DEVICES 对应四张空闲物理卡。
+setup.sh 按提交分别保存 serving checkout，并校验和复用兼容的运行时镜像，只有镜像缺失时才构建。setup-aiperf.sh 通过 host network 将 agentx-harness 1.0.7 和 Transformers 5.24.1 装入独立环境，并在断网容器里预先验证实际 tokenizer。服务运行时也使用 host network，四卡探针会核对 PyPTO 容器映射后的设备。256K 配置的 PyPTO 容器使用 96 GiB 共享内存上限，为 KV 初始化上传留出空间。启动前确认 NPU_DEVICES 对应四张空闲物理卡。
 
 ## 运行
 
@@ -140,6 +163,7 @@ all 依次执行 DeepSpec 和 Blueprint。单独运行 Blueprint 时设置 `BENC
 八卡空闲时可分别运行两套 TP4，模型和数据缓存共用。每套使用独立 RUN_DIR，启动器默认各阶段自动选择端口。三组服务在各自的四张卡上依次运行。并行成绩会受到同机负载影响，报告时记录另一套压测同时运行。
 
 ```bash
+export TP4_PARALLEL=1
 ROOT="$WORK/results/tp4-parallel-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$ROOT/deepspec" "$ROOT/blueprint"
 BENCH_PLAN=deepspec NPU_DEVICES=4,5,6,7 PORT=auto RUN_DIR="$ROOT/deepspec" \

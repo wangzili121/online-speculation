@@ -18,7 +18,7 @@ CHAT = {
     "chat_template_kwargs": {"enable_thinking": False},
     "stream_options": {"include_usage": True},
 }
-PROFILES = ("preflight", "initial-c1", "initial-c4", "cold", "warm", "decode")
+PROFILES = ("preflight", "initial-c1", "initial-c4", "low", "normal", "cold", "warm", "decode")
 METRICS = (
     "request_count", "error_request_count", "cancelled_request_count",
     "total_usage_prompt_tokens", "total_usage_completion_tokens", "total_isl",
@@ -32,14 +32,14 @@ def read_json(path):
     return json.loads(path.read_bytes())
 
 
-def cells(concurrency):
+def cells(concurrency, limit=MAX_ACTIVE):
     result = []
 
     def add(profile, label, isl, osl, active, requests, seed, prefix=0):
         cell = dict(profile=profile, label=label, isl=isl, osl=osl, concurrency=active,
                     requests=requests, seed=seed, prefix=prefix)
-        if active > MAX_ACTIVE:
-            cell["skip"] = f"C{active} exceeds the common TP4 active-request capacity of {MAX_ACTIVE}"
+        if active > limit:
+            cell["skip"] = f"C{active} exceeds the common TP4 active-request capacity of {limit}"
         elif prefix + isl + osl > CONTEXT:
             cell["skip"] = f"Prompt and output budget {prefix + isl + osl} exceeds {CONTEXT}"
         result.append(cell)
@@ -65,18 +65,22 @@ def cells(concurrency):
 
 def plan(args):
     matrix = list(map(int, args.concurrency.split(",")))
-    if len(set(matrix)) != len(matrix) or any(c < 1 or c > MAX_ACTIVE for c in matrix):
-        raise ValueError("Choose distinct AgentX session concurrency values in 1..8")
+    limit = 32 if args.wave2 else MAX_ACTIVE
+    if args.wave2:
+        from core_profile import profile
+        profile("speed", matrix)
+    if len(set(matrix)) != len(matrix) or any(c < 1 or c > limit for c in matrix):
+        raise ValueError("Choose distinct AgentX session concurrency values in the supported range")
     contract = dict(
         blueprint_revision=REVISION, result_class="exploratory", goal="compare against same-card vLLM-Ascend MTP3",
-        acceptance_thresholds=None, pd_mode="pd-hybrid", tp=4, max_active=MAX_ACTIVE, max_context=CONTEXT,
+        acceptance_thresholds=None, pd_mode="pd-hybrid", tp=4, max_active=limit, max_context=CONTEXT,
         short_service_context=4096, long_orthrus_fused_vocab=bool(args.long_fused_vocab),
         endpoint="chat", streaming=True, prompt_corpus="coding",
         chat_extras=CHAT, request_timeout_seconds=3600, repeats=1,
         agentx_concurrency=matrix, agentx_dataset=AGENTX_DATASET,
         agentx_duration_seconds=AGENTX_DURATION, agentx_seed=20260707, diagnostic_request_multiplier=8,
         order=["preflight", "initial-c1", "initial-c4", "low", "normal", "agentx", "cold", "warm", "decode"],
-        cells=cells(matrix),
+        cells=cells(matrix, limit),
     )
     if args.out.exists() and read_json(args.out) != contract:
         raise ValueError("Blueprint contract differs. Choose a new result directory.")
@@ -183,6 +187,7 @@ def main():
     parser.add_argument("action", choices=("plan", "run", "summarize"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--plan", type=Path)
+    parser.add_argument("--wave2", action="store_true")
     parser.add_argument("--concurrency", default="1,4,8")
     parser.add_argument("--long-fused-vocab", type=int, choices=(0, 1), default=0)
     parser.add_argument("--profile", choices=PROFILES)

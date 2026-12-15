@@ -5,8 +5,10 @@ source "$here/pins.sh"
 
 check_runtime() {
     local image_id
+    local cpu_opts=()
+    if [[ -n "${TP4_BOUND_CPUS:-}" ]]; then cpu_opts=(--cpuset-cpus "$TP4_BOUND_CPUS"); fi
     image_id=$(docker image inspect --format '{{.Id}}' "$1") || return
-    docker run --rm --pull=never --network=none --entrypoint /bin/bash "$image_id" -c '
+    docker run "${cpu_opts[@]}" --rm --pull=never --network=none --entrypoint /bin/bash "$image_id" -c '
         set -e
         source /opt/runtime-env.sh
         export TORCH_DEVICE_BACKEND_AUTOLOAD=0

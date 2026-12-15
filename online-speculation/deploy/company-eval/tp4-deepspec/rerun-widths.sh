@@ -17,7 +17,7 @@ export DATA_DIR=${DATA_DIR:-${WORK:-/workspace/models/wangzili/orthrus-eval-work
 export BENCH_SUITE=deepspec BLUEPRINT_PROFILE=short DEEPSPEC_M64=0 DATASET_LIMIT=64 PORT=auto
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 py=${BENCH_PYTHON:-python3}
-cache_root="$RUN_DIR/jit/$PYPTO_REV"
+export TP4_PARALLEL=1
 root="$RUN_DIR/$mode"
 mkdir -p "$root"
 exec 7>"$RUN_DIR/.widths.lock"
@@ -50,7 +50,7 @@ run_group() {
             if [[ "$width" == w16 ]]; then arms=orthrus; fi
             status "$stage" RUNNING
             if ! CONCURRENCY="$group" CORE_SUITE="$width" ARM="$arms" RUN_DIR="$root/$stage" \
-                PYPTO_CACHE_DIR="$cache_root/$stage" bash run.sh "$mode"; then
+                bash run.sh "$mode"; then
                 status "$stage" FAILED
                 return 1
             fi

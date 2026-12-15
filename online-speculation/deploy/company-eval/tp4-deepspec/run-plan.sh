@@ -30,8 +30,21 @@ fi
 exec 7>"$root/.plan.lock"
 flock -n 7
 revision_record="$root/serving-revision"
+revision=$PYPTO_REV
+if [[ "$plan" != deepspec ]]; then
+    if [[ "${LONG_VERIFY_WIDTH:-8}" != 8 ]]; then
+        echo 'Blueprint includes Dual-View. Use LONG_VERIFY_WIDTH=8.' >&2
+        exit 2
+    fi
+    revision=$CORE_SOURCE_REV
+    if [[ "$plan" == all ]]; then revision="$PYPTO_REV+$CORE_SOURCE_REV"; fi
+    if [[ ! -d "$BENCH_STATE/serving-$CORE_SOURCE_REV/$PYPTO_SUBDIR" ]]; then
+        echo 'Prepare the Blueprint checkout with bash run-core.sh setup' >&2
+        exit 2
+    fi
+fi
 if [[ -f "$revision_record" ]]; then
-    if [[ $(<"$revision_record") != "$PYPTO_REV" ]]; then
+    if [[ $(<"$revision_record") != "$revision" ]]; then
         printf 'Serving revision changed. Choose a fresh RUN_DIR.\n' >&2
         exit 2
     fi
@@ -39,7 +52,7 @@ elif [[ -s "$root/status.tsv" ]]; then
     printf 'Saved results predate serving revision tracking. Choose a fresh RUN_DIR.\n' >&2
     exit 2
 else
-    printf '%s\n' "$PYPTO_REV" >"$revision_record"
+    printf '%s\n' "$revision" >"$revision_record"
 fi
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 export DATA_DIR=${DATA_DIR:-${WORK:-/workspace/models/wangzili/orthrus-eval-work}/data}
@@ -68,6 +81,9 @@ run() {
     if [[ "$suite/$stage" == deepspec/smoke && -n "${DEEPSPEC_BASELINE_RUN:-}" ]]; then
         arm=orthrus
     fi
+    if [[ "$suite" != deepspec ]]; then
+        local -x PYPTO_REV="$CORE_SOURCE_REV" PYPTO_REPO="$BENCH_STATE/serving-$CORE_SOURCE_REV"
+    fi
     name="$suite-$profile-$stage"
     dest="$root/$name"
     if awk -F '\t' -v name="$name" '$1 == name && $2 == "PASS" { ok=1 } END { exit !ok }' "$status"; then
@@ -89,13 +105,13 @@ run() {
 
 matrix=${CONCURRENCY:-1,4,8}
 if [[ "$plan" != deepspec ]]; then
-    export TP4_LONG_FUSED_VOCAB="${TP4_LONG_FUSED_VOCAB:-0}"
+    export TP4_LONG_FUSED_VOCAB=1
     export BLUEPRINT_PLAN="$root/blueprint-plan.json"
     if [[ ! -f "$BLUEPRINT_PLAN" ]] && grep -Eq '^(blueprint|agentx)-' "$status"; then
         printf 'Saved results use a different Blueprint protocol. Choose a fresh RUN_DIR.\n' >&2
         exit 2
     fi
-    "${BENCH_PYTHON:-python3}" blueprint.py plan --out "$BLUEPRINT_PLAN" \
+    "${BENCH_PYTHON:-python3}" blueprint.py plan --wave2 --out "$BLUEPRINT_PLAN" \
         --concurrency "$matrix" --long-fused-vocab "$TP4_LONG_FUSED_VOCAB"
 fi
 
@@ -110,7 +126,6 @@ if [[ "$plan" != blueprint ]]; then
         exit 2
     fi
     printf '%s\n' "$config" >"$deepspec_record"
-    export PYPTO_CACHE_DIR="${PYPTO_CACHE_DIR:-$root/pypto-jit-cache}"
     natural_matrix=$matrix
     if [[ ",$matrix," != *,1,* ]]; then natural_matrix="1,$matrix"; fi
     if [[ "$mode" == smoke ]]; then
@@ -125,12 +140,8 @@ fi
 
 if [[ "$plan" != deepspec ]] && run blueprint preflight smoke 1 && [[ "$mode" != smoke ]] &&
     run blueprint initial-c1 full 1 && run blueprint initial-c4 full 4; then
-    for profile in low normal; do
-        name="blueprint-$profile-full"
-        if ! awk -F '\t' -v name="$name" '$1 == name && $2 == "SKIPPED" { ok=1 } END { exit !ok }' "$status"; then
-            note "$name" SKIPPED "$BLUEPRINT_PLAN"
-        fi
-    done
+    run blueprint low full 16 || exit 1
+    run blueprint normal full 32 || exit 1
     if bash setup-aiperf.sh agentx >>"$root/agentx-data.log" 2>&1; then
         if run agentx trace full "$matrix"; then
             for profile in cold warm decode; do

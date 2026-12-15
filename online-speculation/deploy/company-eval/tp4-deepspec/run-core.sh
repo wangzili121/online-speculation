@@ -46,6 +46,9 @@ export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 export ORTHRUS_HEAD
 ORTHRUS_HEAD=$(bash prepare-head.sh)
 root="$RUN_DIR/$CORE_SUITE-$mode"
+if [[ "$CORE_SUITE" == speed || "$CORE_SUITE" == longswe ]]; then
+    root="$root-w${LONG_VERIFY_WIDTH:-8}"
+fi
 mkdir -p "$root"
 exec 7>"$root/.plan.lock"
 flock -n 7
@@ -57,9 +60,8 @@ fi
 for group in "${groups[@]}"; do
     name="c${group//,/-}"
     echo "$CORE_SOURCE_REV $CORE_SUITE $mode $group on $NPU_DEVICES"
-    cache="$RUN_DIR/jit/$CORE_SOURCE_REV/$CORE_SUITE/$name"
     printf '%s\tRUNNING\n' "$name" >> "$root/status.tsv"
-    if ! RUN_DIR="$root/$name" CONCURRENCY="$group" PYPTO_CACHE_DIR="$cache" bash run.sh "$mode"; then
+    if ! RUN_DIR="$root/$name" CONCURRENCY="$group" bash run.sh "$mode"; then
         printf '%s\tFAILED\n' "$name" | tee -a "$root/status.tsv"
         exit 1
     fi

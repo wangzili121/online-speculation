@@ -15,7 +15,14 @@ BENCH_IMAGE=${BENCH_IMAGE-$PYPTO_IMAGE}
 PORT=${PORT:-auto}
 CONCURRENCY=${CONCURRENCY:-1,4,8}
 core=${CORE_SUITE:-}
-if [[ -z "$core" && ! "$CONCURRENCY" =~ ^[1-8](,[1-8])*$ ]]; then
+cpu_opts=()
+group=${NPU_DEVICES//,/}
+if [[ "${TP4_PARALLEL:-0}" == 1 ]]; then
+    cpus=$("$BENCH_PYTHON" cpu_layout.py "$group")
+    cpu_opts=(--cpuset-cpus "$cpus")
+    echo "TP4 group $group CPU affinity $cpus"
+fi
+if [[ -z "$core" && "${BENCH_SUITE:-deepspec}" == deepspec && ! "$CONCURRENCY" =~ ^[1-8](,[1-8])*$ ]]; then
     printf 'Choose supported client concurrencies from 1 to 8\n' >&2
     exit 2
 fi
@@ -32,7 +39,7 @@ prefix_flag=--no-enable-prefix-caching
 vllm_prefix_metrics=()
 case "$BENCH_SUITE/$BLUEPRINT_PROFILE" in
     deepspec/short|deepspec/matched|blueprint/preflight|blueprint/initial-c1|blueprint/initial-c4) ;;
-    blueprint/cold|blueprint/warm|blueprint/decode|agentx/*)
+    blueprint/low|blueprint/normal|blueprint/cold|blueprint/warm|blueprint/decode|agentx/*)
         EVAL_CONTEXT=262144
         STEP_BUDGET=4096
         KV_BUDGET=262144
@@ -74,6 +81,16 @@ if [[ -n "$core" ]]; then
     fi
 fi
 export EVAL_CONTEXT
+wave_bp=0
+if [[ "$BENCH_SUITE" != deepspec && "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
+    wave_bp=1
+    prefix=0
+    if [[ "$prefix_flag" == --enable-prefix-caching ]]; then prefix=1; fi
+    bp_args=(blueprint "$CONCURRENCY" --blueprint "$EVAL_CONTEXT" "$MAX_OUTPUT" "$prefix" --out "$RUN_DIR")
+    pypto_shm_size=96g
+    vllm_args=(--async-scheduling --generation-config vllm --block-size 128)
+    GPU_FRACTION=.85
+fi
 arm_selection=${ARM:-both}
 case "$arm_selection" in
     all) arms=(ar mtp3 orthrus) ;;
@@ -129,7 +146,7 @@ if [[ "$arm_selection" != mtp3 ]]; then
         printf 'Expected a clean PyPTO serving tree at %s, found %s\n' "$PYPTO_REV" "$GIT_REV" >&2
         exit 2
     fi
-    if [[ -n "$core" && -n "$(git -C "$PYPTO_REPO" ls-files -o --exclude-standard -- "$PYPTO_SUBDIR/serving" "$PYPTO_SUBDIR/configs")" ]]; then
+    if [[ ( -n "$core" || "$wave_bp" == 1 ) && -n "$(git -C "$PYPTO_REPO" ls-files -o --exclude-standard -- "$PYPTO_SUBDIR/serving" "$PYPTO_SUBDIR/configs")" ]]; then
         echo "Untracked serving code in the pinned checkout" >&2
         exit 2
     fi
@@ -148,7 +165,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)"
+        -e "BENCH_HOST=$(hostname)" -e LONG_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -162,12 +179,18 @@ bench() {
     if (( reuse_baseline )) && [[ "$1" == reuse-baseline.py ]]; then
         opts+=(-v "$DEEPSPEC_BASELINE_RUN:$DEEPSPEC_BASELINE_RUN:ro")
     fi
-    docker run "${opts[@]}" --entrypoint "${BENCH_IMAGE_PYTHON:-/opt/orthrus-runtime/bin/python}" \
+    docker run "${cpu_opts[@]}" "${opts[@]}" --entrypoint "${BENCH_IMAGE_PYTHON:-/opt/orthrus-runtime/bin/python}" \
         "$BENCH_IMAGE" "$@"
 }
 
 exec 9>"$RUN_DIR/.lock"
 flock -n 9 || { printf 'This result directory is already running\n' >&2; exit 2; }
+if (( ${#cpu_opts[@]} )); then printf '%s\n' "$cpus" >"$RUN_DIR/cpuset.txt"; fi
+if (( wave_bp )); then
+    values=$("$BENCH_PYTHON" core_profile.py "${bp_args[@]}" --source "$PYPTO_REPO/$PYPTO_SUBDIR")
+    read -r slots KV_BUDGET STEP_BUDGET dual_view capture_sizes <<<"$values"
+    profile_id=$(sha256sum "$RUN_DIR/core-k16.env" | cut -d ' ' -f1)
+fi
 if [[ -n "$core" ]]; then
     fixture_arg=()
     if [[ "$core" == speed || "$core" == longswe ]]; then
@@ -361,6 +384,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+if [[ -n "$core" || "$wave_bp" == 1 ]]; then
+    env_digest=$(sha256sum "$RUN_DIR/core-k16.env" | cut -d ' ' -f1)
+fi
 pypto_devices=$NPU_DEVICES
 if [[ -n "$PYPTO_IMAGE" ]]; then
     pypto_devices=0,1,2,3
@@ -375,9 +401,13 @@ start_pypto() {
     local spec="$1"
     shift
     local server_source="$PYPTO_REPO/$PYPTO_SUBDIR" container_source="/serving/$PYPTO_SUBDIR" m64=0
-    local jit_cache="${PYPTO_CACHE_DIR:-$RUN_DIR/pypto-work/jit-cache}"
+    local abi jit_cache
+    abi=$(printf '%s\n' "$pypto_id" "$slots" "$EVAL_CONTEXT" "$KV_BUDGET" "$STEP_BUDGET" "$prefix_flag" \
+        "${TP4_LONG_FUSED_VOCAB:-0}" "${orthrus_source_id:-}" "${env_digest:-}" | sha256sum | cut -d ' ' -f1)
+    jit_cache="${PYPTO_CACHE_DIR:-$BENCH_STATE/jit}/$PYPTO_REV/$PYPTO_CORE_PIN/$SIMPLER_PIN/$spec/$abi"
     mkdir -p "$jit_cache"
     jit_cache=$(cd "$jit_cache" && pwd -P)
+    printf '%s\n' "$jit_cache" >"$RUN_DIR/$spec-jit-path.txt"
     local spec_args=(--speculative-method none)
     if [[ "$spec" == orthrus* ]]; then
         if [[ -n "${orthrus_source:-}" ]]; then
@@ -415,7 +445,7 @@ start_pypto() {
                 opts+=(-v "$server_source:$container_source:ro")
             fi
         fi
-        if [[ -n "$core" ]]; then
+        if [[ -n "$core" || ( "$wave_bp" == 1 && "$spec" == orthrus ) ]]; then
             opts+=(-e PYPTO_ORTHRUS_PROFILE=k16 -e "ORTHRUS_DUAL_VIEW=$dual_view"
                 -v "$RUN_DIR/core-k16.env:$container_source/configs/orthrus-tp4-k16.env:ro")
         fi
@@ -423,13 +453,13 @@ start_pypto() {
             -v "$jit_cache:/eval-jit-cache")
         opts+=(-e EVAL_CONTEXT -e "TP4_EVAL_ARM=$spec" -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
-        exec docker run --rm --pull=never --network=host --runtime=runc --shm-size="$pypto_shm_size" \
+        exec docker run "${cpu_opts[@]}" --rm --pull=never --network=host --runtime=runc --shm-size="$pypto_shm_size" \
             "${opts[@]}" -v "$PYPTO_REPO:/serving:ro" \
             -v "$MODEL_ROOT:$MODEL_ROOT:ro" \
             -v "$RUN_DIR/pypto-work:/work" -w /work --entrypoint /bin/bash "$PYPTO_IMAGE" -c '
             set -eo pipefail
             source /opt/runtime-env.sh
-            unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE
+            unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE PYPTO_PROG_BUILD_DIR
             export PYTHON=/opt/orthrus-runtime/bin/python TORCH_DEVICE_BACKEND_AUTOLOAD=0
             export ASCEND_PROCESS_LOG_PATH=/work/ascend-log ASCEND_GLOBAL_LOG_LEVEL=3
             if [[ "${PYPTO_ORTHRUS_PROFILE:-}" != k16 ]]; then
@@ -439,6 +469,11 @@ start_pypto() {
             export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/eval-jit-cache SIMPLER_HOST_STRACE_ENABLE=0
             export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
             if [[ "${TP4_DEVICE_PREFLIGHT:-0}" == 1 ]]; then
+                "$PYTHON" - <<PYJIT
+from pypto.jit._toolchain import capture_toolchain
+toolchain = capture_toolchain("a2a3", "tensormap_and_ringbuffer")
+print("JIT toolchain usable", toolchain.usable, toolchain.failures, flush=True)
+PYJIT
                 "$PYTHON" /device_probe.py 0 1 2 3
             fi
             exec bash "$@"
@@ -449,7 +484,7 @@ start_pypto() {
         source "$PYPTO_ENV"
         set -u
     fi
-    unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE
+    unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE PYPTO_PROG_BUILD_DIR
     source ./orthrus-env.sh "$spec"
     export TP4_HOST_PROFILE=0
     export PYPTO_RUNTIME_LOG=warn SIMPLER_HOST_STRACE_ENABLE=0 TORCH_DEVICE_BACKEND_AUTOLOAD=0
@@ -464,7 +499,7 @@ if [[ "$arm_selection" != mtp3 ]]; then
     pypto_id=host
     if [[ -n "$PYPTO_IMAGE" ]]; then
         pypto_id=$(docker image inspect --format '{{.Id}}' "$PYPTO_IMAGE")
-        bash setup.sh --check-runtime "$pypto_id" >"$RUN_DIR/pypto-runtime.log"
+        TP4_BOUND_CPUS="${cpus:-}" bash setup.sh --check-runtime "$pypto_id" >"$RUN_DIR/pypto-runtime.log"
     fi
     if [[ "$arm_selection" != ar ]]; then
         (start_pypto orthrus --check-config) >"$RUN_DIR/pypto-config.json"
@@ -477,6 +512,9 @@ if [[ "$arm_selection" != mtp3 ]]; then
     fi
 fi
 
+if (( wave_bp )) && [[ "$arm_selection" != ar && "$arm_selection" != mtp3 ]]; then
+    "$BENCH_PYTHON" core_profile.py "${bp_args[@]}" --check
+fi
 if [[ -n "$core" ]]; then
     "$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" --out "$RUN_DIR" --model "$MODEL_ROOT" --check
     if [[ "$core" != w8 && "$core" != w16 ]]; then
@@ -514,7 +552,7 @@ root = Path(sys.argv[1])
 print(*sorted({p.resolve().parent for p in root.iterdir() if p.is_symlink()}), sep="\n")
 PY
     )
-    exec docker run "${opts[@]}" --entrypoint bash "$docker_id" -lc '
+    exec docker run "${cpu_opts[@]}" "${opts[@]}" --entrypoint bash "$docker_id" -lc '
       export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:/usr/local/dcmi:${LD_LIBRARY_PATH:-}
       exec env -u ASCEND_RT_VISIBLE_DEVICES python -u -m vllm.entrypoints.openai.api_server "$@"
     ' _ --host 127.0.0.1 --port "$PORT" --model /models/qwen --served-model-name qwen38-tp4 \
@@ -536,6 +574,12 @@ for arm in "${arms[@]}"; do
     arm_concurrency=$CONCURRENCY
     if [[ "$arm" == orthrus-m64 ]]; then arm_concurrency=8; fi
     wait_for_cards
+    if (( ${#cpu_opts[@]} )); then
+        # Both groups can compile together or measure together, never across phases.
+        exec 5>"$lock_dir/start-0123" 6>"$lock_dir/start-4567"
+        if [[ "$group" == 0123 ]]; then startup_fd=5; else startup_fd=6; fi
+        flock -x "$startup_fd"
+    fi
     printf '\nStarting %s on physical cards %s\n' "$arm" "$NPU_DEVICES"
     if [[ "$arm" == mtp3 ]]; then
         container="qwen38-deepspec-${PORT}-$$"
@@ -553,6 +597,8 @@ for arm in "${arms[@]}"; do
         fi
         if [[ -n "$core" ]]; then
             identity="$identity/core-$profile_id"
+        elif (( wave_bp )); then
+            identity="$identity/wave2-$profile_id"
         elif [[ "$arm" == orthrus && "$EVAL_CONTEXT" == 262144 ]]; then
             identity="$identity/narrow-tail-and-fused-vocab-${TP4_LONG_FUSED_VOCAB:-0}"
         fi
@@ -576,6 +622,11 @@ for arm in "${arms[@]}"; do
         sleep 2
     done
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out\n" "$arm" >&2; exit 1; }
+    if (( ${#cpu_opts[@]} )); then
+        flock -u "$startup_fd"
+        flock -s 5
+        flock -s 6
+    fi
     if [[ "$BENCH_SUITE" == deepspec ]]; then
         capture_hbm ready
         bench bench.py "$arm" "${core_args[@]}" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
@@ -584,10 +635,12 @@ for arm in "${arms[@]}"; do
             --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}" "${length_args[@]}"
     else
         if [[ ! -d "$RUN_DIR/$arm" ]]; then
-            bench - "$RUN_DIR/$arm-deployment.json" "$arm" "$NPU_DEVICES" "$MODEL_ROOT" "$identity" "${head_hash:-}" "$EVAL_CONTEXT" "$prefix_flag" "$STEP_BUDGET" "$KV_BUDGET" <<'PYMETA'
+            deployed_step=$STEP_BUDGET
+            if [[ "$arm" == mtp3 ]]; then deployed_step=$vllm_step; fi
+            bench - "$RUN_DIR/$arm-deployment.json" "$arm" "$NPU_DEVICES" "$MODEL_ROOT" "$identity" "${head_hash:-}" "$EVAL_CONTEXT" "$prefix_flag" "$deployed_step" "$KV_BUDGET" "$slots" <<'PYMETA'
 import json, hashlib, os, socket, sys
 from pathlib import Path
-result, arm, cards, model, software, head, context, prefix, step, kv = sys.argv[1:]
+result, arm, cards, model, software, head, context, prefix, step, kv, slots = sys.argv[1:]
 root = Path(model)
 def digest(file):
     return hashlib.sha256((root / file).read_bytes()).hexdigest()
@@ -595,7 +648,7 @@ data = dict(arm=arm, host=os.getenv("BENCH_HOST") or socket.gethostname(),
             physical_cards=list(map(int, cards.split(","))), tp=4, dp=1, pd_mode="pd-hybrid",
             model_index_sha256=digest("model.safetensors.index.json"),
             tokenizer_sha256=digest("tokenizer.json"), software=software,
-            model_context=int(context), max_active=8, prefix_cache=prefix == "--enable-prefix-caching",
+            model_context=int(context), max_active=int(slots), prefix_cache=prefix == "--enable-prefix-caching",
             step_budget=int(step), pypto_kv_admission_tokens=int(kv) if arm != "mtp3" else None)
 if arm == "orthrus":
     data["head_sha256"] = head
@@ -616,11 +669,11 @@ PYMETA
                     -e AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=1800
                     -e "AIPERF_DATASET_MMAP_CACHE_DIR=$BENCH_STATE/aiperf/mmap"
                 )
-                docker run "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint-agentx.py" \
+                docker run "${cpu_opts[@]}" "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint-agentx.py" \
                     "${client_args[@]}" --trace "$BENCH_STATE/aiperf/trace-weka-full.json" --concurrency "$CONCURRENCY" \
                     --deployment "$RUN_DIR/$arm-deployment.json" || failures+=("$arm")
             else
-                docker run "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint.py" run \
+                docker run "${cpu_opts[@]}" "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint.py" run \
                     "${client_args[@]}" --plan "$RUN_DIR/blueprint-plan.json" --profile "$BLUEPRINT_PROFILE" \
                     --deployment "$RUN_DIR/$arm-deployment.json" || failures+=("$arm")
             fi
@@ -631,6 +684,7 @@ PYMETA
     fi
     capture_hbm end
     cleanup
+    if (( ${#cpu_opts[@]} )); then exec 5>&- 6>&-; fi
 done
 if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     report_args=()
