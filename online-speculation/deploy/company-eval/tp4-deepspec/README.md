@@ -2,7 +2,7 @@
 
 ## 本轮正式评测
 
-`bash run-core.sh setup` 获取 `4cd6821`。该提交是 `07c20f1` 的文档更新，推理代码相同。所有档位统一 K16 起草、自然 EOS、greedy，以及同四卡 vLLM-Ascend 异步 MTP3 对照。
+`bash run-core.sh setup` 获取 `ea6fa67`。该提交是 `07c20f1` 的文档更新，推理代码相同。所有档位统一 K16 起草、自然 EOS、greedy，以及同四卡 vLLM-Ascend 异步 MTP3 对照。
 
 | 工作负载 | 并发 | 验证 | Orthrus 路径 |
 | --- | --- | --- | --- |
@@ -170,3 +170,5 @@ caching with the same revision, and `new` selects the current core pin.
 Only the diagnostic accepts the old launch schema. Each run needs a new
 directory. Only use cards 0–3 when idle. Keep timed workloads off the host
 during cold builds if measuring performance.
+
+`bash run-long-w16.sh <4567/longswe-full-w8/c1-4-8>` 复测 LongSWE 试测的 W16。先在新代码执行 `bash run-core.sh setup`，然后用新 RUN_DIR。只启动 Orthrus。脚本检查旧 fixture、head、主机、卡号、绑核、MTP 镜像、启动配置和资源计划，保留原始 MTP3 JSON。物理验证由 W8 改到 W16 时，长档 Draft 使用 FP32 通信和 17 个 checkpoint 槽，静态 NZ 保持开启。

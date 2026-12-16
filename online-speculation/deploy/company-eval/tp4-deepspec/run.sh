@@ -140,6 +140,15 @@ if [[ "$BENCH_SUITE/$BLUEPRINT_PROFILE" == deepspec/matched ]]; then
     LENGTH_REFERENCE=$(cd "$LENGTH_REFERENCE" && pwd -P)
     length_args=(--length-reference "$LENGTH_REFERENCE")
 fi
+reuse_long=${CORE_MTP_BASELINE:-}
+if [[ -n "$reuse_long" ]]; then
+    if [[ "$MODE" != full || ( "$core" != speed && "$core" != longswe ) ||
+          "$arm_selection" != both || "${LONG_VERIFY_WIDTH:-8}" != 16 || -z "${cpus:-}" ]]; then
+        echo "CORE_MTP_BASELINE requires paired long W16 full with TP4_PARALLEL=1" >&2
+        exit 2
+    fi
+    reuse_long=$(cd -- "$reuse_long" && pwd -P)
+fi
 reuse_baseline=0
 if [[ "$BENCH_SUITE" == deepspec && "$MODE" == full && -n "${DEEPSPEC_BASELINE_RUN:-}" ]]; then
     if [[ "$arm_selection" != all ]]; then
@@ -605,6 +614,12 @@ capture_hbm() {
         { "$npu_smi" info || true; } | "$BENCH_PYTHON" kv_audit.py "$1" "$RUN_DIR" --arm "$arm" --cards "$NPU_DEVICES"
     fi
 }
+
+if [[ -n "$reuse_long" ]]; then
+    BENCH_HOST=$(hostname) "$BENCH_PYTHON" reuse-long-mtp.py "$reuse_long" "$RUN_DIR" \
+        "$NPU_DEVICES" "$CONCURRENCY" "$VLLM_IMAGE/$docker_id/mtp3/tp4" "$head_hash"
+    arms=(orthrus)
+fi
 
 failures=()
 for arm in "${arms[@]}"; do
