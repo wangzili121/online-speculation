@@ -84,6 +84,21 @@ def run(args):
         raise SystemExit(f"Invalid AgentX cells: {failed}")
 
 
+def acceptance(cell):
+    try:
+        before, after = (
+            read_json(cell / f"metrics-{boundary}.txt")["tp4"]["speculative"]
+            for boundary in ("before", "after")
+        )
+        rounds = after["rounds"] - before["rounds"]
+        accepted = after["accepted"] - before["accepted"]
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    if rounds <= 0 or accepted < 0:
+        return None
+    return dict(rounds=rounds, accepted=accepted, accepted_per_request_round=accepted / rounds)
+
+
 def summarize(root):
     deployments = {arm: read_json(root / arm / "deployment.json") for arm in ARMS}
     fields = ("host", "physical_cards", "tp", "dp", "pd_mode", "model_index_sha256",
@@ -106,6 +121,8 @@ def summarize(root):
             cells.setdefault(cell.name, {})[arm] = dict(
                 validation=receipt, metrics={key: data[key] for key in keys if key in data},
             )
+            if arm == "orthrus":
+                cells[cell.name][arm]["acceptance"] = acceptance(cell)
     gains = {}
     for cell, arms in cells.items():
         rates = {

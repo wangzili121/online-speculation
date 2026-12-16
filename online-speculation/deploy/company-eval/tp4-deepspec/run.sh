@@ -101,6 +101,9 @@ if [[ "$BENCH_SUITE" != deepspec && "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
     prefix=0
     if [[ "$prefix_flag" == --enable-prefix-caching ]]; then prefix=1; fi
     bp_args=(blueprint "$CONCURRENCY" --blueprint "$EVAL_CONTEXT" "$MAX_OUTPUT" "$prefix" --out "$RUN_DIR")
+    if [[ "$BENCH_SUITE" == agentx ]]; then
+        bp_args+=(--agentx-width "${AGENTX_VERIFY_WIDTH:-8}")
+    fi
     pypto_shm_size=96g
     vllm_args=(--async-scheduling --generation-config vllm --block-size 128)
     GPU_FRACTION=.85
@@ -714,6 +717,10 @@ data = dict(arm=arm, host=os.getenv("BENCH_HOST") or socket.gethostname(),
             step_budget=int(step), pypto_kv_admission_tokens=int(kv) if arm != "mtp3" else None)
 if arm == "orthrus":
     data["head_sha256"] = head
+    config_path = Path(result).parent / "pypto-config.json"
+    if config_path.is_file():
+        data["orthrus_config"] = json.loads(config_path.read_bytes()).get("orthrus")
+
 Path(result).write_text(json.dumps(data, indent=2) + "\n")
 PYMETA
             # The client container has no NPU devices.

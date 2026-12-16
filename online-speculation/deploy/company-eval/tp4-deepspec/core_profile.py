@@ -81,11 +81,17 @@ def profile(suite, counts, fixture=None):
     return launch
 
 
-def blueprint_profile(counts, context, output, prefix):
+def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
+    if agentx_width not in (8, 16):
+        raise ValueError("Expected AgentX W8 or W16")
+    if agentx_width == 16 and (context != 262144 or not prefix or max(counts) > 8):
+        raise ValueError("AgentX W16 requires a long prefix-cached service with at most 8 slots")
     p = profile("speed" if context == 262144 else "short", counts)
     if p["context"] != context or (prefix and context != 262144):
         raise ValueError("Unexpected Blueprint service window")
     p.update(prefix=prefix, output=output, blueprint=True)
+    if agentx_width == 16:
+        p["cap"] = 15
     if context == 262144:
         p["kv"] = LARGE_POOL if p["dual"] else 524288
     return p
@@ -212,6 +218,7 @@ def main():
     parser.add_argument("--model", type=Path)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--agentx-width", type=int, default=8, choices=(8, 16))
     parser.add_argument("--blueprint", nargs=3, type=int, metavar=("CONTEXT", "OUTPUT", "PREFIX"))
     args = parser.parse_args()
     counts = list(map(int, args.counts.split(",")))
@@ -219,7 +226,7 @@ def main():
         parser.error("Expected the original W8 C1 replay")
     if args.blueprint:
         ctx, output, prefix = args.blueprint
-        p = blueprint_profile(counts, ctx, output, bool(prefix))
+        p = blueprint_profile(counts, ctx, output, bool(prefix), agentx_width=args.agentx_width)
         if args.check:
             check_config(json.loads((args.out / "pypto-config.json").read_bytes()), p)
             print("Checked Blueprint K16 profile", p)
