@@ -23,15 +23,20 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash):
     require(data == (source / "fixture.json").read_bytes(), "fixture bytes differ")
     fixture = json.loads(data)
     plan_profile = load(dest / "core-profile.json")
-    require(plan_profile["suite"] in core_profile.LONG and plan_profile["cap"] == 15
-            and not plan_profile["dual"], "expected grouped long W16")
-    old_profile = dict(plan_profile, cap=7)
+    require(plan_profile["suite"] in (*core_profile.LONG, "deepspec") and plan_profile["cap"] in (7, 15)
+            and not plan_profile["dual"], "expected grouped W8/W16")
+    old_profile = dict(plan_profile, cap=22 - plan_profile["cap"])
     require(old_profile == load(source / "core-profile.json"), "W8 and W16 launch profiles differ beyond cap")
     require((source / "cpuset.txt").read_text() == (dest / "cpuset.txt").read_text(), "CPU placement changed")
     require((source / "head-conversion.json").read_bytes() == (dest / "head-conversion.json").read_bytes(),
             "the current Orthrus head differs from the W8 head")
-    launch_hashes = [digest((source / name).read_bytes()) for name in ("core-k16.env", "core-profile.json")]
-    expected_launch = mtp_launch + "/core-" + digest("".join(h + "\n" for h in launch_hashes).encode())
+    profile_data = (source / "core-profile.json").read_bytes()
+    legacy_env = source / "core-k16.env"
+    profile_hash = digest(profile_data)
+    if legacy_env.is_file():
+        hashes = (digest(legacy_env.read_bytes()), profile_hash)
+        profile_hash = digest("".join(h + "\n" for h in hashes).encode())
+    expected_launch = mtp_launch + "/core-" + profile_hash
     plan = core_profile.capacity_plan(fixture, plan_profile, counts)
     old_plan = load(source / "kv-effective.json")
     require(plan.keys() == old_plan.keys(), "capacity plans have different cells")

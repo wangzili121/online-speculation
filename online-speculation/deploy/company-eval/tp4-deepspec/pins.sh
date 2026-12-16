@@ -2,7 +2,7 @@
 BENCH_STATE=${BENCH_STATE:-/workspace/models/wangzili/orthrus-eval-work/tp4-deepspec}
 PYPTO_URL=${PYPTO_URL:-https://github.com/wangzili121/Qwen3.8-27B.git}
 M64_SOURCE_REV=5037927d13076bea6e75ca4002db9eac98263d4b
-CORE_SOURCE_REV=ea6fa67731e38fa4cf4224058f063c0e0d347827
+CORE_SOURCE_REV=95a857ab8e6dfe99fc73e7ed9d73e0a3149f46dc
 PYPTO_REV=${PYPTO_REV:-$M64_SOURCE_REV}
 PYPTO_REPO=${PYPTO_REPO:-$BENCH_STATE/serving-$PYPTO_REV}
 PYPTO_SUBDIR=pypto-serving-qwen3.8-27B-tp4

@@ -66,6 +66,10 @@ def profile(suite, counts, fixture=None):
                   output=output, kv=kv,
                   step=1024 if dual else vllm_step, vllm_step=vllm_step,
                   dual=dual, cap=15 if short and not dual and suite not in ("w8", "deepspec-w8") else 7)
+    if suite == "deepspec" and not dual:
+        launch["cap"] = int(os.environ.get("DEEPSPEC_VERIFY_WIDTH", "16")) - 1
+        if launch["cap"] not in (7, 15):
+            raise ValueError("DeepSpec expects W8 or W16")
     if not short:
         width = os.environ.get("LONG_VERIFY_WIDTH", "8")
         if width not in ("8", "16") or (width == "16" and dual):
@@ -118,18 +122,21 @@ def switches(p):
                 PYPTO_ORTHRUS_OVERLAP_PUBLISH=True)
 
 
-def configure(source, dest, p):
-    # Set the graph ABI before the launcher derives physical shapes from the cap.
-    config = (source / "configs/orthrus-tp4-k16.env").read_text()
-    exports = "".join(f"export {key}={int(value)}\n" for key, value in switches(p).items())
-    dest.write_text(exports + config)
-
-
 def check_config(cfg, p, *, legacy_c1=False):
     expected = dict(tp=4, dp=1, ep=1, max_num_seqs=p["slots"], max_model_len=p["context"],
                     max_output_tokens=p["output"], max_num_batched_tokens=p["step"],
                     kv_admission_budget_tokens=p["kv"], kv_page_tokens=128, prefix_cache=p.get("prefix", False),
-                    speculative_method="orthrus", mtp_draft_count=0)
+                    mtp_draft_count=0)
+    if not legacy_c1:
+        graph = dict(block_size=16, verify_max_candidates=p["cap"], dual_view=p["dual"],
+                     short_split_verify=p["context"] == CONTEXT and not p["dual"])
+        if p.get("prefix") and p["dual"]:
+            expected.update(mixed_prefill_chunk_tokens=512, prefix_cache_policy="lru")
+        for expected_fields, actual in ((expected, cfg), (graph, cfg["orthrus"])):
+            for key, value in expected_fields.items():
+                if actual.get(key) != value:
+                    raise ValueError(f"TP4 config {key}: expected {value}, got {actual.get(key)}")
+        return
     graph = dict(profile="k16", verify_cap=p["cap"], dual_view=p["dual"],
                  draft_split_kv=True, short_split_verify=False, rolling_kv=p["context"] != CONTEXT)
     flags = switches(p)
@@ -213,7 +220,6 @@ def main():
     parser.add_argument("suite")
     parser.add_argument("counts")
     parser.add_argument("--fixture", type=Path)
-    parser.add_argument("--source", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--model", type=Path)
     parser.add_argument("--check", action="store_true")
@@ -231,9 +237,8 @@ def main():
             check_config(json.loads((args.out / "pypto-config.json").read_bytes()), p)
             print("Checked Blueprint K16 profile", p)
         else:
-            configure(args.source, args.out / "core-k16.env", p)
             write_json(args.out / "core-profile.json", p)
-            print(p["slots"], p["kv"], p["step"], int(p["dual"]), ",".join(map(str, p["vllm_capture_sizes"])))
+            print(p["slots"], p["kv"], p["step"], int(p["dual"]), ",".join(map(str, p["vllm_capture_sizes"])), p["cap"])
         return
     path = args.out / "fixture.json" if args.check else args.fixture
     fixture = json.loads(path.read_bytes()) if path else None
@@ -254,10 +259,9 @@ def main():
                     print(cell, entry, flush=True)
         print("Checked effective K16 profile", p, flush=True)
     else:
-        configure(args.source, args.out / "core-k16.env", p)
         write_json(args.out / "core-profile.json", p)
         print(p["slots"], p["context"], p["output"], p["kv"], p["step"], p["vllm_step"],
-              int(p["dual"]), ",".join(map(str, p["vllm_capture_sizes"])))
+              int(p["dual"]), ",".join(map(str, p["vllm_capture_sizes"])), p["cap"])
 
 
 if __name__ == "__main__":

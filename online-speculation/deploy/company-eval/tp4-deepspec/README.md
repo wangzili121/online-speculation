@@ -2,7 +2,7 @@
 
 ## 本轮正式评测
 
-`bash run-core.sh setup` 获取 `ea6fa67`。该提交是 `07c20f1` 的文档更新，推理代码相同。所有档位统一 K16 起草、自然 EOS、greedy，以及同四卡 vLLM-Ascend 异步 MTP3 对照。
+`bash run-core.sh setup` 获取 `95a857a`。正式档使用新版 CLI 直接指定 Dual-View 和验候选上限。统一 K16、自然 EOS、greedy 与同四卡异步 MTP3。
 
 | 工作负载 | 并发 | 验证 | Orthrus 路径 |
 | --- | --- | --- | --- |
@@ -171,6 +171,14 @@ Only the diagnostic accepts the old launch schema. Each run needs a new
 directory. Only use cards 0–3 when idle. Keep timed workloads off the host
 during cold builds if measuring performance.
 
-`bash run-long-w16.sh <4567/longswe-full-w8/c1-4-8>` 复测 LongSWE 试测的 W16。先在新代码执行 `bash run-core.sh setup`，然后用新 RUN_DIR。只启动 Orthrus。脚本检查旧 fixture、head、主机、卡号、绑核、MTP 镜像、启动配置和资源计划，保留原始 MTP3 JSON。物理验证由 W8 改到 W16 时，长档 Draft 使用 FP32 通信和 17 个 checkpoint 槽，静态 NZ 保持开启。
+`bash run-long-w16.sh <4567/longswe-full-w8/c1-4-8>` 复测 LongSWE 试测的 W16。先在新代码执行 `bash run-core.sh setup`，然后用新 RUN_DIR。只启动 Orthrus。脚本检查旧 fixture、head、主机、卡号、绑核、MTP 镜像、启动配置和资源计划，保留原始 MTP3 JSON。
 
 SPEED-Bench 的 W16 入口为 `bash run-long-w16.sh <0123/speed-full-w8/c1-4-8> speed`。从该 W8 阶段读取全部四个分桶的原始 fixture，使用 0–3 卡和 C1/C4/C8。LongSWE 仍使用默认参数与 4–7 卡。
+
+### 八卡通宵矩阵
+
+两条命令使用同一个 `RUN_DIR`。分别执行 `bash run-overnight.sh deep` 和
+`bash run-overnight.sh long`。每组使用固定卡号、CPU 绑定、独立日志和阶段目录。
+重用同一个目录可从已完成阶段与已落盘测点续跑。
+`python3 overnight-summary.py "$RUN_DIR"` 输出吞吐、接受数、延迟和跳过原因。
+ITL 使用可见 SSE chunk 的间隔，并按后续 chunk 里的 token 数归一。

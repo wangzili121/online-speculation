@@ -53,8 +53,8 @@ async def counters(client, arm, profile=None, evidence=None):
     response.raise_for_status()
     if arm.startswith("orthrus"):
         metrics = response.json()["tp4"]["speculative"]
-        if (metrics["method"], metrics["block_size"], metrics["candidates"], metrics["verify_mode"]) != (
-                "orthrus", 16, 15, "direct"):
+        if ((metrics["method"], metrics["block_size"]) != ("orthrus", 16)
+                or metrics.get("verify_mode", "direct") != "direct"):
             raise ValueError("Expected Orthrus K16 with direct commit")
         width = metrics.get("eight_verify_width")
         if profile:
@@ -71,6 +71,9 @@ async def counters(client, arm, profile=None, evidence=None):
                 "eight_request_rounds", "eight_tail_rounds", "eight_tail_tokens",
                 "eight_live_8_rounds"]
         counts = {key: int(metrics[key]) for key in keys if key in metrics}
+        for phase in ("draft", "verify"):
+            if phase + "_ms" in metrics and phase + "_ns" not in counts:
+                counts[phase + "_ns"] = round(metrics[phase + "_ms"] * 1e6)
         if profile:
             for name in ("waves", "primes", "drains"):
                 counts[f"dual_view_{name}"] = metrics.get("dual_view", {}).get(name, 0)
@@ -108,6 +111,7 @@ async def completion(client, args, row, max_tokens, eos):
             payload["stop_token_ids"] = eos
     ids, pieces = [], []
     first = last = done = reason = usage = None
+    itl_ns = itl_tokens = 0
     started = perf_counter_ns()
     async with client.stream("POST", "/v1/completions", json=payload) as response:
         if not response.is_success:
@@ -136,6 +140,9 @@ async def completion(client, args, row, max_tokens, eos):
                 ids.extend(chunk)
                 pieces.append(piece)
                 if chunk or piece:
+                    if last is not None and chunk:
+                        itl_ns += received - last
+                        itl_tokens += len(chunk)
                     first = first or received
                     last = received
                 reason = choice.get("finish_reason") or reason
@@ -152,6 +159,7 @@ async def completion(client, args, row, max_tokens, eos):
     normalized = ids[:-1] if not fixed_length and ids and ids[-1] in eos else ids
     return dict(id=row["id"], completion_tokens=count, prompt_tokens=len(tokens), finish=reason,
                 ttft_ms=(first - started) / 1e6,
+                itl_ms=itl_ns / itl_tokens / 1e6 if itl_tokens else None,
                 tpot_ms=(last - first) / (count - 1) / 1e6 if count > 1 else None,
                 e2e_ms=(done - started) / 1e6, text_sha256=digest("".join(pieces).encode()),
                 output_ids_sha256=digest(json.dumps(normalized).encode()) if ids else None,
@@ -205,8 +213,8 @@ def summarize(records, wall_s, stats):
                   draft_accepted_per_round=stats["accepted"] / rounds if rounds else None,
                   acceptance_length=1 + stats["accepted"] / rounds if rounds else None,
                   acceptance_rate=stats["accepted"] / proposed if proposed else None)
-    for metric in ("completion_tokens", "ttft_ms", "tpot_ms", "e2e_ms"):
-        values = sorted(row[metric] for row in records if row[metric] is not None)
+    for metric in ("completion_tokens", "ttft_ms", "tpot_ms", "itl_ms", "e2e_ms"):
+        values = sorted(row[metric] for row in records if row.get(metric) is not None)
         result[f"{metric}_mean"] = statistics.mean(values) if values else None
         for fraction in (.5, .95):
             result[f"{metric}_p{int(fraction * 100)}"] = percentile(values, fraction)
@@ -273,6 +281,8 @@ async def run(args):
                             max_model_len=fixture["context"], max_output_tokens=fixture["max_tokens"], max_num_seqs=slots,
                             max_num_batched_tokens=2048, kv_page_tokens=128, prefix_cache=False,
                             speculative_method="none" if args.arm == "ar" else "orthrus", mtp_draft_count=0)
+            if "speculative_method" not in cfg:
+                expected.pop("speculative_method")
             if profile:
                 expected.update(max_num_batched_tokens=profile["step"], kv_admission_budget_tokens=profile["kv"])
             if any(cfg.get(key) != value for key, value in expected.items()):
@@ -428,7 +438,7 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
             compared = common
             if reuse_long:
                 compared = tuple(key for key in common if key != "core_profile")
-                if (not core or profile["cap"] != 15 or reuse_long["profile"] != dict(profile, cap=7)
+                if (not core or profile["cap"] not in (7, 15) or reuse_long["profile"] != dict(profile, cap=22-profile["cap"])
                         or reuse_long["reports"][str(Path("mtp3") / filename)] != digest(baseline_bytes)):
                     raise ValueError(f"Invalid reused MTP3 for {dataset} c{active}")
             if any(base["provenance"][k] != orthrus["provenance"][k] for k in compared):
@@ -508,7 +518,7 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
                       f"Dual-View {'开启' if profile['dual'] else '关闭'}。"
                       f"上下文 {profile['context']}，输出上限 {32 if smoke else profile['output']}。", ""])
     if reuse_long:
-        lines.extend([f"MTP3 吞吐沿用 W8 同题同卡基线 `{reuse_long['source']}`。", ""])
+        lines.extend([f"MTP3 吞吐沿用同题同卡基线 `{reuse_long['source']}`。", ""])
     reuse_path = output / "baseline-reuse.json"
     if reuse_path.is_file():
         reuse = json.loads(reuse_path.read_bytes())

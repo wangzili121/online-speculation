@@ -55,8 +55,7 @@ class DeploymentTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copy(source / "run.sh", root)
             (root / "serving").symlink_to(source / "serving")
-            (root / "configs").mkdir()
-            (root / "manifest.json").write_text("{}")
+            (root / "manifest.json").write_text('{"block_size":16}')
             with patch.dict(os.environ, PYPTO_ORTHRUS_CACHE_TASK_ARGS="0"):
                 profiles = [core.profile("w8", (1,))]
                 self.assertFalse(profiles[0]["cache_task_args"])
@@ -82,22 +81,23 @@ class DeploymentTests(unittest.TestCase):
                         profiles.append(core.profile("longswe", group))
             for p in profiles:
                 with self.subTest(profile=p):
-                    core.configure(source, root / "configs/orthrus-tp4-k16.env", p)
-                    env = dict(PATH=os.environ["PATH"], PYTHON=sys.executable,
-                               ORTHRUS_DUAL_VIEW=str(int(p["dual"])), PYPTO_ORTHRUS_PROFILE="k16")
+                    env = dict(PATH=os.environ["PATH"], PYTHON=sys.executable)
                     args = ["bash", "run.sh", "--model-root", tmp, "--devices", "0,1,2,3",
                             "--tp", "4", "--kv-page-tokens", "128", "--max-num-seqs", str(p["slots"]),
                             "--max-model-len", str(p["context"]), "--max-output-tokens", str(p["output"]),
                             "--max-num-batched-tokens", str(p["step"]), "--mixed-prefill-chunk-tokens", "0",
                             "--kv-admission-budget-tokens", str(p["kv"]),
                             "--prefix-cache", str(int(p.get("prefix", False))), "--check-config"]
-                    result = subprocess.run(args + ["--speculative-method", "orthrus", "--orthrus-head", tmp],
+                    result = subprocess.run(args + ["--speculative-method", "orthrus", "--orthrus-head", tmp,
+                            "--orthrus-dual-view", str(int(p["dual"])), "--orthrus-verify-max-candidates", str(p["cap"])]
+                            + (["--prefix-cache-entries","16","--mixed-prefill-chunk-tokens","512"]
+                               if p.get("prefix") and p["dual"] else []),
                                             cwd=tmp, env=env, capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     cfg = json.loads(result.stdout)
                     core.check_config(cfg, p)
-                    cfg["orthrus"]["device_loop"] = not cfg["orthrus"]["device_loop"]
-                    with self.assertRaisesRegex(ValueError, "device_loop"):
+                    cfg["orthrus"]["short_split_verify"] = not cfg["orthrus"]["short_split_verify"]
+                    with self.assertRaisesRegex(ValueError, "short_split_verify"):
                         core.check_config(cfg, p)
                     if "prefix" in p:
                         ar = subprocess.run(args + ["--speculative-method", "none"], cwd=tmp,

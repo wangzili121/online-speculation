@@ -145,9 +145,9 @@ if [[ "$BENCH_SUITE/$BLUEPRINT_PROFILE" == deepspec/matched ]]; then
 fi
 reuse_long=${CORE_MTP_BASELINE:-}
 if [[ -n "$reuse_long" ]]; then
-    if [[ "$MODE" != full || ( "$core" != speed && "$core" != longswe ) ||
-          "$arm_selection" != both || "${LONG_VERIFY_WIDTH:-8}" != 16 || -z "${cpus:-}" ]]; then
-        echo "CORE_MTP_BASELINE requires paired long W16 full with TP4_PARALLEL=1" >&2
+    if [[ "$MODE" != full || ( "$core" != speed && "$core" != longswe && "$core" != deepspec ) ||
+          "$arm_selection" != both || -z "${cpus:-}" ]]; then
+        echo "CORE_MTP_BASELINE requires paired full W8/W16 with TP4_PARALLEL=1" >&2
         exit 2
     fi
     reuse_long=$(cd -- "$reuse_long" && pwd -P)
@@ -191,7 +191,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e LONG_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e LONG_VERIFY_WIDTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -213,17 +213,17 @@ exec 9>"$RUN_DIR/.lock"
 flock -n 9 || { printf 'This result directory is already running\n' >&2; exit 2; }
 if (( ${#cpu_opts[@]} )); then printf '%s\n' "$cpus" >"$RUN_DIR/cpuset.txt"; fi
 if (( wave_bp )); then
-    values=$("$BENCH_PYTHON" core_profile.py "${bp_args[@]}" --source "$PYPTO_REPO/$PYPTO_SUBDIR")
-    read -r slots KV_BUDGET STEP_BUDGET dual_view capture_sizes <<<"$values"
-    profile_id=$(sha256sum "$RUN_DIR/core-k16.env" | cut -d ' ' -f1)
+    values=$("$BENCH_PYTHON" core_profile.py "${bp_args[@]}")
+    read -r slots KV_BUDGET STEP_BUDGET dual_view capture_sizes verify_cap <<<"$values"
+    profile_id=$(sha256sum "$RUN_DIR/core-profile.json" | cut -d ' ' -f1)
 fi
 if [[ -n "$core" ]]; then
     fixture_arg=()
     if [[ "$core" == speed || "$core" == longswe ]]; then
         fixture_arg=(--fixture "${CORE_FIXTURE:?Missing tokenized long prompts}")
     fi
-    values=$("$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" "${fixture_arg[@]}" --source "$PYPTO_REPO/$PYPTO_SUBDIR" --out "$RUN_DIR")
-    read -r slots EVAL_CONTEXT MAX_OUTPUT KV_BUDGET STEP_BUDGET vllm_step dual_view capture_sizes <<<"$values"
+    values=$("$BENCH_PYTHON" core_profile.py "$core" "$CONCURRENCY" "${fixture_arg[@]}" --out "$RUN_DIR")
+    read -r slots EVAL_CONTEXT MAX_OUTPUT KV_BUDGET STEP_BUDGET vllm_step dual_view capture_sizes verify_cap <<<"$values"
     vllm_args=(--async-scheduling --generation-config vllm --block-size 128)
     GPU_FRACTION=.85
     if [[ "$EVAL_CONTEXT" == 262144 ]]; then
@@ -237,7 +237,10 @@ if [[ -n "$core" ]]; then
             printf '\nexport PYPTO_ORTHRUS_CACHE_TASK_ARGS=0\n' >>"$RUN_DIR/core-k16.env"
         fi
     fi
-    profile_id=$(sha256sum "$RUN_DIR/core-k16.env" "$RUN_DIR/core-profile.json" | cut -d ' ' -f1 | sha256sum | cut -d ' ' -f1)
+    profile_id=$(sha256sum "$RUN_DIR/core-profile.json" | cut -d ' ' -f1)
+    if (( ${#profile_opts[@]} )); then
+        profile_id=$(sha256sum "$RUN_DIR/core-k16.env" "$RUN_DIR/core-profile.json" | cut -d ' ' -f1 | sha256sum | cut -d ' ' -f1)
+    fi
 fi
 npu_smi=$(command -v npu-smi || true)
 [[ -n "$npu_smi" ]] || npu_smi=/usr/local/sbin/npu-smi
@@ -348,12 +351,14 @@ else
     fi
     if [[ "$arm_selection" != mtp3 ]]; then
         [[ -n "$PYPTO_IMAGE" ]] || { printf 'Blueprint requires the PyPTO benchmark container\n' >&2; exit 2; }
-        overlay="$RUN_DIR/agentx-overlay"
-        mkdir -p "$overlay/serving"
-        for module in api.py engine.py distributed.py; do
-            cp "$PYPTO_REPO/$PYPTO_SUBDIR/serving/$module" "$overlay/serving/$module"
-        done
-        git -C "$overlay" apply "$PWD/agentx-chat-ignore-eos.patch"
+        if [[ "$PYPTO_REV" != "$CORE_SOURCE_REV" ]]; then
+            overlay="$RUN_DIR/agentx-overlay"
+            mkdir -p "$overlay/serving"
+            for module in api.py engine.py distributed.py; do
+                cp "$PYPTO_REPO/$PYPTO_SUBDIR/serving/$module" "$overlay/serving/$module"
+            done
+            git -C "$overlay" apply "$PWD/agentx-chat-ignore-eos.patch"
+        fi
     fi
     read -r AIPERF_CLIENT <"$BENCH_STATE/aiperf/client"
 fi
@@ -425,7 +430,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [[ -n "$core" || "$wave_bp" == 1 ]]; then
-    env_digest=$(sha256sum "$RUN_DIR/core-k16.env" | cut -d ' ' -f1)
+    env_digest=$profile_id
 fi
 pypto_devices=$NPU_DEVICES
 if [[ -n "$PYPTO_IMAGE" ]]; then
@@ -437,6 +442,9 @@ pypto_args=(--model-root "$MODEL_ROOT"
     --mixed-prefill-chunk-tokens 0 --kv-page-tokens 128 --kv-admission-budget-tokens "$KV_BUDGET"
     "$prefix_flag" --startup-timeout-s 2400 --simpler-device-strace 0 --clock-alignment 0
     --host 127.0.0.1 --port "$PORT" --served-model-name qwen38-tp4)
+if (( wave_bp )) && [[ "$dual_view" == 1 && "$prefix_flag" == --enable-prefix-caching ]]; then
+    pypto_args+=(--mixed-prefill-chunk-tokens 512 --prefix-cache-entries 16)
+fi
 start_pypto() {
     local spec="$1"
     shift
@@ -456,6 +464,9 @@ start_pypto() {
         fi
         if [[ "$spec" == orthrus-m64 ]]; then m64=1; fi
         spec_args=(--speculative-method orthrus --orthrus-head "$ORTHRUS_HEAD")
+        if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
+            spec_args+=(--orthrus-dual-view "$dual_view" --orthrus-verify-max-candidates "$verify_cap")
+        fi
     fi
     local diag=""
     if [[ "$diagnose" == 1 ]]; then
@@ -483,6 +494,7 @@ start_pypto() {
         for mount in /usr/local/Ascend/driver /usr/local/dcmi /etc/ascend_install.info; do
             [[ ! -e "$mount" ]] || opts+=(-v "$mount:$mount:ro")
         done
+        if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then opts+=(-e TP4_STANDARD_CLI=1); fi
         if [[ -n "${overlay:-}" ]]; then
             for mount in "$overlay"/serving/*.py; do
                 opts+=(-v "$mount:/serving/$PYPTO_SUBDIR/serving/${mount##*/}:ro")
@@ -494,7 +506,7 @@ start_pypto() {
                 opts+=(-v "$server_source:$container_source:ro")
             fi
         fi
-        if [[ -n "$core" || ( "$wave_bp" == 1 && "$spec" == orthrus ) ]]; then
+        if (( ${#profile_opts[@]} )) && [[ "$spec" == orthrus ]]; then
             opts+=(-e PYPTO_ORTHRUS_PROFILE=k16 -e "ORTHRUS_DUAL_VIEW=$dual_view"
                 -v "$RUN_DIR/core-k16.env:$container_source/configs/orthrus-tp4-k16.env:ro")
         fi
@@ -511,7 +523,7 @@ start_pypto() {
             unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE PYPTO_PROG_BUILD_DIR
             export PYTHON=/opt/orthrus-runtime/bin/python TORCH_DEVICE_BACKEND_AUTOLOAD=0
             export ASCEND_PROCESS_LOG_PATH=/work/ascend-log ASCEND_GLOBAL_LOG_LEVEL=3
-            if [[ "${PYPTO_ORTHRUS_PROFILE:-}" != k16 ]]; then
+            if [[ "${TP4_STANDARD_CLI:-0}" != 1 && "${PYPTO_ORTHRUS_PROFILE:-}" != k16 ]]; then
                 source /orthrus-env.sh "$TP4_EVAL_ARM"
             fi
             export TP4_HOST_PROFILE=0 PYPTO_RUNTIME_LOG=warn
@@ -534,7 +546,7 @@ PYJIT
         set -u
     fi
     unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE PYPTO_PROG_BUILD_DIR
-    source ./orthrus-env.sh "$spec"
+    if [[ "$PYPTO_REV" != "$CORE_SOURCE_REV" ]]; then source ./orthrus-env.sh "$spec"; fi
     export TP4_HOST_PROFILE=0
     export PYPTO_RUNTIME_LOG=warn SIMPLER_HOST_STRACE_ENABLE=0 TORCH_DEVICE_BACKEND_AUTOLOAD=0
     export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
