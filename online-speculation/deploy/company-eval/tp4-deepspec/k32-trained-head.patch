@@ -1,0 +1,48 @@
+--- a/serving/orthrus/config.py
++++ b/serving/orthrus/config.py
+@@ -8,6 +8,7 @@
+
+
+ BLOCK_WIDTH = 16
++TRAINED_BLOCK_SIZES = (16, 32)
+ SHORT_CONTEXT = 4096
+ LONG_CONTEXT = 262144
+
+@@ -69,11 +70,14 @@
+         raise ValueError("Orthrus requires 4096 or 262144 context, 8/16/32 slots and 128-token KV pages")
+     try:
+         manifest = json.loads((head / "manifest.json").read_text())
+-        block_size = manifest["block_size"]
++        trained_block_size = manifest["block_size"]
+     except (OSError, ValueError, TypeError, KeyError) as exc:
+         raise ValueError(f"Cannot read Orthrus block_size from {head / 'manifest.json'}: {exc}") from exc
+-    if type(block_size) is not int or block_size != BLOCK_WIDTH:
+-        raise ValueError(f"TP4 Orthrus supports checkpoint block_size {BLOCK_WIDTH}, got {block_size}")
++    if type(trained_block_size) is not int or trained_block_size not in TRAINED_BLOCK_SIZES:
++        raise ValueError(f"Unsupported Orthrus checkpoint block_size {trained_block_size}")
++    # Attention weights are shared across positions. The trained block size
++    # does not change the physical K16 graph or its supported verifier caps.
++    block_size = BLOCK_WIDTH
+     if dual_view not in ("", "0", "1"):
+         raise ValueError("--orthrus-dual-view must be 0 or 1")
+     dual = slots >= 16 if dual_view == "" else dual_view == "1"
+--- a/serving/orthrus/checkpoint.py
++++ b/serving/orthrus/checkpoint.py
+@@ -8,7 +8,7 @@
+ from safetensors import safe_open
+ from torch.nn.functional import pad
+
+-from .config import BLOCK_WIDTH
++from .config import TRAINED_BLOCK_SIZES
+
+ from .kernels.gdn import GATE_ROWS, PARAM_HEADS
+ from ..tp_layout import GDN_DIM, GDN_KEY_HEADS, GDN_VALUE_HEADS, HEAD_DIM, HIDDEN_SIZE, TP_WORLD_SIZE, VOCAB_SIZE
+@@ -46,7 +46,7 @@
+     expected_config = hashlib.sha256((model_root / "config.json").read_bytes()).hexdigest()
+     expected_index = hashlib.sha256((model_root / "model.safetensors.index.json").read_bytes()).hexdigest()
+     if (manifest.get("format") != FORMAT or manifest.get("hybrid_policy") != POLICY
+-            or manifest.get("block_size") != BLOCK_WIDTH or tp not in (2, TP_WORLD_SIZE)
++            or manifest.get("block_size") not in TRAINED_BLOCK_SIZES or tp not in (2, TP_WORLD_SIZE)
+             or manifest.get("base_config_sha256") != expected_config
+             or manifest.get("base_index_sha256") != expected_index
+             or type(mask) is not int or not 0 <= mask < VOCAB_SIZE):

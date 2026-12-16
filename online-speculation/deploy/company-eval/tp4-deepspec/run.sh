@@ -389,6 +389,21 @@ PY
         echo "Head differs from the original 383 run" >&2; exit 2
     fi
     printf 'Orthrus head SHA256: %s\n' "$head_hash"
+    if [[ "$PYPTO_REV" == 95a857ab8e6dfe99fc73e7ed9d73e0a3149f46dc ]]; then
+        trained_block=$("$BENCH_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["block_size"])' \
+            "$ORTHRUS_HEAD/manifest.json")
+        if [[ "$trained_block" == 32 ]]; then
+            # Restore the published K16 compatibility with K32-trained weights.
+            orthrus_source="$RUN_DIR/orthrus-k32-compat"
+            mkdir -p "$orthrus_source"
+            cp "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "$orthrus_source/"
+            cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/serving" "$orthrus_source/"
+            git -C "$orthrus_source" apply "$PWD/k32-trained-head.patch"
+            orthrus_source_id=$(sha256sum k32-trained-head.patch | cut -d ' ' -f1)
+            printf 'K32-trained checkpoint on physical K16, loader compatibility %s\n' "$orthrus_source_id"
+        fi
+    fi
+
     if [[ -f "$ORTHRUS_HEAD/conversion.json" ]]; then
         if [[ -f "$RUN_DIR/head-conversion.json" ]]; then
             cmp "$ORTHRUS_HEAD/conversion.json" "$RUN_DIR/head-conversion.json" || {
