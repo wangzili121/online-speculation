@@ -608,6 +608,12 @@ capture_hbm() {
 
 failures=()
 for arm in "${arms[@]}"; do
+    if [[ -n "$core" && "$arm" == orthrus && -f "$RUN_DIR/kv-effective.json" ]] &&
+        "$BENCH_PYTHON" -c 'import json,sys; sys.exit(any(v["status"] == "READY" for v in json.load(open(sys.argv[1])).values()))' "$RUN_DIR/kv-effective.json"; then
+        printf 'SKIPPED_KV\n' >"$RUN_DIR/resource-status.txt"
+        echo "Both arms skipped. See $RUN_DIR/kv-effective.json"
+        exit 0
+    fi
     arm_concurrency=$CONCURRENCY
     if [[ "$arm" == orthrus-m64 ]]; then arm_concurrency=8; fi
     wait_for_cards

@@ -33,7 +33,7 @@ class AuditTests(unittest.TestCase):
         fixture = dict(rows={"a": [dict(tokens=range(100000))] * 8})
         p = core.profile("speed", counts, fixture)
         self.assertEqual(p["kv"], core.LARGE_POOL)
-        self.assertEqual(core.profile("speed", (4,), fixture)["kv"], 524288)
+        self.assertEqual(core.profile("speed", (4,), fixture)["kv"], 532480)
         fixture["rows"]["b"] = [dict(tokens=range(140000))] * 8
         plan = core.capacity_plan(fixture, p, counts)
         self.assertEqual(plan["a/c8"]["status"], "READY")

@@ -63,6 +63,11 @@ class DeploymentTests(unittest.TestCase):
             for group in ((1,), (4, 8), (16,), (32,)):
                 for suite in (*core.WIDTHS, "deepspec", "speed", "longswe"):
                     profiles.append(core.profile(suite, group))
+                if max(group) <= 8:
+                    profiles.append(core.profile("deepspec-w8", group))
+                    for budget in core.LONG_POOLS:
+                        profiles.append(dict(core.profile("speed", group), kv=budget))
+                        profiles.append(dict(core.profile("longswe", group), kv=budget))
                 for prefix in (True, False):
                     profiles.append(core.blueprint_profile(group, 262144, 2048, prefix))
                 if max(group) <= 8:

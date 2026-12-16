@@ -10,11 +10,12 @@ mode=${1:-check}
 case "$mode" in
     setup) exec bash setup.sh ;;
     smoke|full|check) ;;
-    *) echo "Usage: bash run-core.sh setup|check|smoke|full [short|deepspec|speed|longswe]" >&2; exit 2 ;;
+    *) echo "Usage: bash run-core.sh setup|check|smoke|full [short|deepspec|deepspec-w8|speed|longswe]" >&2; exit 2 ;;
 esac
 export CORE_SUITE=${2:-short} ARM=both BENCH_SUITE=deepspec BLUEPRINT_PROFILE=short DEEPSPEC_M64=0 DATASET_LIMIT=64
 preview=()
 case "$CORE_SUITE" in
+    deepspec-w8) groups=(1,4,8) ;;
     short|deepspec) groups=(1,4,8 16 32) ;;
     speed|longswe)
         : "${CORE_FIXTURE:?Set CORE_FIXTURE to a frozen prompt JSON for this length group}"
@@ -44,7 +45,7 @@ for group in "${groups[@]}"; do
 done
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 export ORTHRUS_HEAD
-ORTHRUS_HEAD=$(bash prepare-head.sh)
+ORTHRUS_HEAD=${CORE_FROZEN_HEAD:-$(bash prepare-head.sh)}
 root="$RUN_DIR/$CORE_SUITE-$mode"
 if [[ "$CORE_SUITE" == speed || "$CORE_SUITE" == longswe ]]; then
     root="$root-w${LONG_VERIFY_WIDTH:-8}"

@@ -15,7 +15,7 @@ from prepare import digest
 
 class CoreTests(unittest.TestCase):
     def test_short(self):
-        for counts, slots, dual, cap in (((1, 4, 8), 8, False, 15), ((16,), 16, True, 7), ((32,), 32, False, 15)):
+        for counts, slots, dual, cap in (((1, 4, 8), 8, False, 15), ((16,), 16, True, 7), ((32,), 32, True, 7)):
             p = core.profile("short", counts)
             self.assertEqual((p["slots"], p["dual"], p["cap"]), (slots, dual, cap))
             self.assertEqual(p["vllm_capture_sizes"][-1], 4 * slots)
@@ -26,7 +26,7 @@ class CoreTests(unittest.TestCase):
         for counts in ((1,), (4, 8), (16,), (32,)):
             narrow, full = (core.profile(s, counts) for s in core.WIDTHS)
             self.assertEqual((narrow["cap"], full["cap"]), (7, 15))
-            self.assertEqual(narrow["dual"], counts == (16,))
+            self.assertEqual(narrow["dual"], max(counts) >= 16)
             self.assertFalse(full["dual"])
             for key in ("slots", "kv", "context", "output", "vllm_capture_sizes", "vllm_step", "vllm_async"):
                 self.assertEqual(narrow[key], full[key])
@@ -74,7 +74,7 @@ class CoreTests(unittest.TestCase):
             rows = [dict(id=str(i), tokens=[8] * 131072) for i in range(4)]
             fixture = dict(suite="longswe", context=262144, revision="test", max_tokens=4096,
                            source_sha256={"demo": digest(b"demo")}, rows={"demo": rows}, eos=[17], model_files=files)
-            p = core.profile("longswe", (1, 4))
+            p = core.profile("longswe", (1, 4), fixture)
             core.check_fixture(fixture, p, (1, 4), model)
             with self.assertRaisesRegex(ValueError, "KV"):
                 core.check_fixture(fixture, dict(p, kv=532480), (1, 4), model)

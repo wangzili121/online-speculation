@@ -257,6 +257,7 @@ async def run(args):
     slots = profile["slots"] if profile else 8
     timeout = 3600 if fixture["context"] > CONTEXT else 240
     m64_dispatches = 0
+    effective_plan = args.output / "kv-effective.json"
     limits = httpx.Limits(max_connections=slots + int(bool(audit)), max_keepalive_connections=slots)
     async with httpx.AsyncClient(base_url=args.url, trust_env=False, timeout=httpx.Timeout(timeout),
                                  limits=limits) as client:
@@ -276,6 +277,26 @@ async def run(args):
                 expected.update(max_num_batched_tokens=profile["step"], kv_admission_budget_tokens=profile["kv"])
             if any(cfg.get(key) != value for key, value in expected.items()):
                 raise ValueError(f"Unexpected effective PyPTO config: {cfg}")
+        if audit and args.arm == "mtp3":
+            response = await client.get("/metrics")
+            response.raise_for_status()
+            kv = kv_audit.vllm_config(response.text)
+            page = kv.get("effective_attention_block_size") or kv.get("block_size")
+            available = kv.get("kv_cache_size_tokens")
+            for cell, entry in plan.items():
+                if entry["status"] != "READY" or not (page and available):
+                    continue
+                dataset, concurrency = cell.rsplit("/c", 1)
+                needed = core_profile.required_tokens(fixture["rows"][dataset], int(concurrency),
+                                                      profile["output"], page)
+                if needed > available:
+                    entry.update(status="SKIPPED_KV", reason="vLLM KV capacity",
+                                 required_tokens=needed, budget=available)
+            if effective_plan.is_file() and json.loads(effective_plan.read_bytes()) != plan:
+                raise ValueError("vLLM capacity changed during resume. Use a new stage directory.")
+            write_json(effective_plan, plan)
+        elif audit:
+            plan = json.loads(effective_plan.read_bytes())
         names = ("gsm8k", "livecodebench") if args.smoke else DATASETS
         for dataset in (core_profile.datasets(fixture, profile, args.smoke) if profile else names):
             reference_hash = None
@@ -388,7 +409,7 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         names = core_profile.datasets(fixture, profile, smoke)
         common += ("core_profile",)
     audit = core and profile.get("resource_audit")
-    plan = core_profile.capacity_plan(fixture, profile, concurrency) if audit else {}
+    plan = json.loads((output / "kv-effective.json").read_bytes()) if audit else {}
     skipped = []
     for dataset in names:
         serial_hash = None
@@ -469,12 +490,12 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(table)
-    output_policy = "按串行 AR 的逐题输出长度生成，忽略 EOS" if base["provenance"]["output_policy"] == "fixed_ar_length" else "自然 EOS"
+    output_policy = "按串行 AR 的逐题输出长度生成，忽略 EOS" if length_reference else "自然 EOS"
     lines = ["# TP4 Qwen3.8-27B SSE", "", output_policy, ""]
     if core:
         lines.extend([f"K16，每轮最多验证 {profile['cap']} 个候选，{profile['slots']} 槽，"
                       f"Dual-View {'开启' if profile['dual'] else '关闭'}。"
-                      f"上下文 {profile['context']}，输出上限 {base['provenance']['max_tokens']}。", ""])
+                      f"上下文 {profile['context']}，输出上限 {32 if smoke else profile['output']}。", ""])
     reuse_path = output / "baseline-reuse.json"
     if reuse_path.is_file():
         reuse = json.loads(reuse_path.read_bytes())
@@ -507,14 +528,14 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
             "{orthrus_draft_accepted_per_round:.2f} | {output_length_differences} |".format(ar_values=ar_values, gain_display=gain_display, **row))
     if audit:
         review = [r for r in table if r["resource_status"] != "PASS"]
-        status = "REVIEW" if review else "PARTIAL" if skipped else "PASS"
+        status = "SKIPPED_KV" if not table else "REVIEW" if review else "PARTIAL" if skipped else "PASS"
         (output / "resource-status.txt").write_text(status + "\n")
         lines.extend(["", "## 资源核对", "",
                       f"vLLM 单步预算 {profile['vllm_step']}，PyPTO 单步预算 {profile['step']}。"
                       "有效分页、KV 估算需求、抢占、容量回退、在途和服务采样见 summary.csv。"
                       "显存快照在计时外采集，未测峰值。缺测或需复核的行不报相对收益。", ""])
         lines.extend(f"- {r['dataset']} C{r['concurrency']} 需复核，{r['resource_notes']}" for r in review)
-        lines.extend(f"- {cell} 两端跳过，KV 需求 {plan[cell]['required_tokens']} 超过 {plan[cell]['budget']}"
+        lines.extend(f"- {cell} 两端跳过，{plan[cell]['reason']}（需求 {plan[cell]['required_tokens']}，预算 {plan[cell]['budget']}）"
                      for cell in skipped)
     if include_m64:
         lines += [

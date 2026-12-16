@@ -85,6 +85,7 @@ def read_source(cache, dataset, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--long", action="store_true", help="Freeze both long suites to a directory")
     parser.add_argument("--model", type=Path)
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--output", type=Path)
@@ -107,6 +108,13 @@ def main():
     stop_ids = [eos] if isinstance(eos, int) else eos
     if not stop_ids or tokenizer.eos_token_id not in stop_ids:
         raise ValueError("The PyPTO EOS set would differ from the DeepSpec generation_config EOS set")
+    if args.long:
+        from long_fixture import freeze
+
+        if args.limit <= 0 or args.datasets:
+            parser.error("Long fixture generation requires a positive per-bucket limit")
+        freeze(args.model, args.data, args.output, args.limit, tokenizer, stop_ids)
+        return
     model_files = {name: digest((args.model / name).read_bytes())
                    for name in ("config.json", "generation_config.json", "model.safetensors.index.json")}
     if args.limit < 0:
