@@ -28,6 +28,10 @@ group() {
         deepspec)
             launch "$cards" deepspec "$counts,$other" || return
             launch "$cards" deepspec-w8 "$counts" ;;
+        long-pilot)
+            local suite=longswe
+            if [[ "$cards" == 0,1,2,3 ]]; then suite=speed; fi
+            launch "$cards" "$suite" 1,4,8 ;;
         long)
             launch "$cards" speed "$counts,$other" || return
             launch "$cards" longswe "$counts,$other" ;;
@@ -36,12 +40,16 @@ group() {
 
 case "${1:-}" in
     deepspec) ;;
-    long)
+    long|long-pilot)
         test -s "$LONG_FIXTURE_DIR/speed.json"
         test -s "$LONG_FIXTURE_DIR/longswe.json" ;;
 
-    *) echo "Usage: bash run-formal.sh deepspec|long [check|smoke|full]" >&2; exit 2 ;;
+    *) echo "Usage: bash run-formal.sh deepspec|long|long-pilot [check|smoke|full]" >&2; exit 2 ;;
 esac
+if [[ "$1" == long-pilot ]]; then
+    "${BENCH_PYTHON:-python3}" prepare-pilot.py "$LONG_FIXTURE_DIR" "$root/fixtures"
+    export LONG_FIXTURE_DIR="$root/fixtures"
+fi
 CORE_FROZEN_HEAD=$(bash prepare-head.sh)
 export CORE_FROZEN_HEAD
 if [[ -f "$root/head-conversion.json" ]]; then
