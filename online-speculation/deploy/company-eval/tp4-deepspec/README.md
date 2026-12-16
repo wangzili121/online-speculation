@@ -172,3 +172,5 @@ directory. Only use cards 0–3 when idle. Keep timed workloads off the host
 during cold builds if measuring performance.
 
 `bash run-long-w16.sh <4567/longswe-full-w8/c1-4-8>` 复测 LongSWE 试测的 W16。先在新代码执行 `bash run-core.sh setup`，然后用新 RUN_DIR。只启动 Orthrus。脚本检查旧 fixture、head、主机、卡号、绑核、MTP 镜像、启动配置和资源计划，保留原始 MTP3 JSON。物理验证由 W8 改到 W16 时，长档 Draft 使用 FP32 通信和 17 个 checkpoint 槽，静态 NZ 保持开启。
+
+SPEED-Bench 的 W16 入口为 `bash run-long-w16.sh <0123/speed-full-w8/c1-4-8> speed`。从该 W8 阶段读取全部四个分桶的原始 fixture，使用 0–3 卡和 C1/C4/C8。LongSWE 仍使用默认参数与 4–7 卡。
