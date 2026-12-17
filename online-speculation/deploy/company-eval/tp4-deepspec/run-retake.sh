@@ -11,6 +11,7 @@ unset CORE_MTP_BASELINE CORE_RETAKE_BASELINE CORE_DRAFT_WINDOW_TOKENS
 export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
 export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
 export TP4_PARALLEL=1
+export TP4_ALLOW_PARALLEL_STARTUP=${TP4_ALLOW_PARALLEL_STARTUP:-1}
 unset PYPTO_ORTHRUS_CACHE_TASK_ARGS
 lane=${1:-}
 case "$lane" in
@@ -21,14 +22,28 @@ esac
 mkdir -p "$RUN_DIR/$lane" "$BENCH_STATE"
 root=$(cd -- "$RUN_DIR/$lane" && pwd -P)
 exec 8>"$root/.overnight.lock"
-flock -n 8
-# The two drivers can share source/runtime setup without racing for setup.sh.
-(
-    flock 9
-    if [[ ! -s "$BENCH_STATE/pypto-image" || ! -f "$BENCH_STATE/serving-$CORE_SOURCE_REV/$PYPTO_SUBDIR/run.sh" ]]; then
-        bash run-core.sh setup
-    fi
-) 9>"$BENCH_STATE/.overnight-bootstrap.lock"
+flock -n 8 || { echo "Retake lane already running: $root" >&2; exit 2; }
+# The revision-keyed source and converted head already exist for a warm retest.
+# Only a caller that actually needs setup should contend for the bootstrap lock.
+setup_ready() {
+    [[ -s "$BENCH_STATE/pypto-image" &&
+       -f "$BENCH_STATE/serving-$CORE_SOURCE_REV/$PYPTO_SUBDIR/run.sh" &&
+       -s "$HEAD_CONVERTER_DIR/serving/orthrus/checkpoint.py" ]] &&
+        [[ $(git -C "$BENCH_STATE/serving-$CORE_SOURCE_REV" rev-parse HEAD) == "$CORE_SOURCE_REV" ]]
+}
+if setup_ready; then
+    echo "Using prepared source and runtime: $CORE_SOURCE_REV"
+else
+    (
+        if ! flock -n 9; then
+            echo "Waiting for shared setup lock (up to 300 seconds): $BENCH_STATE/.overnight-bootstrap.lock"
+            flock -w 300 9 || { echo "Shared setup lock timed out" >&2; exit 2; }
+        fi
+        if ! setup_ready; then
+            bash run-core.sh setup
+        fi
+    ) 9>"$BENCH_STATE/.overnight-bootstrap.lock"
+fi
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 export CORE_FROZEN_HEAD
 CORE_FROZEN_HEAD=$(bash prepare-head.sh)

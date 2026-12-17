@@ -14,6 +14,7 @@ test -s "$HEAD_CONVERTER_DIR/serving/orthrus/checkpoint.py" || {
 }
 
 python=${BENCH_PYTHON:-python3}
+printf 'Checking four HEAD_PT shard SHA256 values in %s\n' "$head_source" >&2
 input_hashes=$("$python" - "$head_source" <<'PY'
 import hashlib
 import json
@@ -41,9 +42,6 @@ cache_key=$(printf '%s\n' "$input_hashes" "$HEAD_CONVERTER_REV" \
 cache_root="$BENCH_STATE/heads"
 mkdir -p "$cache_root"
 target="$cache_root/$cache_key"
-exec 8>"$cache_root/$cache_key.lock"
-flock 8
-
 check_converted() {
     "$python" - "$1" "$input_hashes" <<'PY'
 import json
@@ -61,6 +59,18 @@ print(f"Orthrus training step {meta['training_step']}, source TP{meta['input_tp'
 PY
 }
 
+# The converter publishes a completed directory by atomic rename.
+# Readers of an existing immutable export do not need the writer's lock.
+if [[ -d "$target" ]]; then
+    check_converted "$target"
+    printf '%s\n' "$target"
+    exit
+fi
+exec 8>"$cache_root/$cache_key.lock"
+if ! flock -n 8; then
+    printf 'Waiting for head conversion lock (up to 300 seconds): %s\n' "$cache_root/$cache_key.lock" >&2
+    flock -w 300 8 || { echo "Head conversion lock timed out" >&2; exit 2; }
+fi
 if [[ ! -d "$target" ]]; then
     printf 'Converting current checkpoint files in %s\n' "$head_source" >&2
     scratch=$(mktemp -d "$cache_root/.conversion.XXXXXXXX")

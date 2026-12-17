@@ -282,8 +282,13 @@ done
 
 wait_for_cards() {
     local snapshot card attempt ready
+    printf 'Checking idle physical cards %s\n' "$NPU_DEVICES"
     for ((attempt=0; attempt<12; attempt++)); do
-        snapshot=$("$npu_smi" info)
+        if ! snapshot=$(timeout 10s "$npu_smi" info); then
+            echo "npu-smi info failed or timed out; attempt $((attempt+1))/12" >&2
+            sleep 5
+            continue
+        fi
         ready=1
         for card in "${card_ids[@]}"; do
             if ! printf '%s\n' "$snapshot" | grep -Eq "No running processes found in NPU ${card}([[:space:]|]|$)"; then
@@ -293,6 +298,7 @@ wait_for_cards() {
         if [[ "$ready" == 1 ]]; then
             return 0
         fi
+        printf 'Waiting for physical cards %s to become idle (%s/12)\n' "$NPU_DEVICES" "$((attempt+1))"
         sleep 5
     done
     printf 'Cannot confirm all four cards are idle. Check npu-smi info.\n' >&2
@@ -701,6 +707,7 @@ for arm in "${arms[@]}"; do
         # Both groups can compile together or measure together, never across phases.
         exec 5>"$lock_dir/start-0123" 6>"$lock_dir/start-4567"
         if [[ "$group" == 0123 ]]; then startup_fd=5; else startup_fd=6; fi
+        echo "Waiting for cross-group startup barrier: $lock_dir/start-$group"
         flock -x "$startup_fd"
     fi
     printf '\nStarting %s on physical cards %s\n' "$arm" "$NPU_DEVICES"
@@ -733,7 +740,9 @@ for arm in "${arms[@]}"; do
     fi
     server_pid=$!
     healthy=0
-    for ((attempt=0; attempt<1200; attempt++)); do
+    start_wait=$SECONDS
+    next_progress=60
+    while (( SECONDS - start_wait < 2400 )); do
         if ! kill -0 "$server_pid" 2>/dev/null; then
             server_status=0
             wait "$server_pid" || server_status=$?
@@ -746,11 +755,17 @@ for arm in "${arms[@]}"; do
             healthy=1
             break
         fi
+        if (( SECONDS - start_wait >= next_progress )); then
+            printf 'Waiting for %s health: %ss elapsed. Server log: %s/%s-server.log\n' \
+                "$arm" "$((SECONDS-start_wait))" "$RUN_DIR" "$arm"
+            next_progress=$((SECONDS-start_wait+60))
+        fi
         sleep 2
     done
-    [[ "$healthy" == 1 ]] || { printf "%s health check timed out\n" "$arm" >&2; exit 1; }
+    [[ "$healthy" == 1 ]] || { printf "%s health check timed out after 2400s\n" "$arm" >&2; exit 1; }
     if (( phase_lock )); then
         flock -u "$startup_fd"
+        echo "Waiting for other startup to finish before timing $arm"
         flock -s 5
         flock -s 6
     fi

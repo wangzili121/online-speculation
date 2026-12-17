@@ -52,7 +52,7 @@ if [[ "$CORE_SUITE" == speed || "$CORE_SUITE" == longswe ]]; then
 fi
 mkdir -p "$root"
 exec 7>"$root/.plan.lock"
-flock -n 7
+flock -n 7 || { echo "Benchmark stage already running: $root" >&2; exit 2; }
 if [[ -e "$root/head-conversion.json" ]]; then
     cmp "$ORTHRUS_HEAD/conversion.json" "$root/head-conversion.json"
 else
