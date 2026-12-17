@@ -6,6 +6,8 @@ import os
 import re
 from pathlib import Path
 
+import native_mtp
+
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
 
 SHORT = ("gsm8k", "math500", "humaneval", "livecodebench", "mt-bench")
@@ -47,16 +49,16 @@ def capacity_plan(fixture, p, counts):
 def profile(suite, counts, fixture=None):
     if suite not in SUITES:
         raise ValueError(f"Expected one of {SUITES}")
-    if not counts or len(set(counts)) != len(counts) or not set(counts) <= {1, 4, 8, 16, 32}:
-        raise ValueError("Expected distinct C1/4/8/16/32")
+    if not counts or len(set(counts)) != len(counts) or not set(counts) <= {1, 2, 4, 8, 16, 32}:
+        raise ValueError("Expected distinct C1/2/4/8/16/32")
     slots = max(8, max(counts))
     if slots > 8 and len(counts) != 1:
         raise ValueError("Use separate service launches for the 8, 16 and 32 slot graphs")
     short = suite not in LONG
     dual = slots >= 16 and suite != "w16"
     if os.getenv("CORE_GROUPED_CLOSED", "0") == "1":
-        if suite != "deepspec" or slots < 16:
-            raise ValueError("Grouped closed-loop requires DeepSpec C16/C32")
+        if suite not in ("deepspec", *LONG) or slots < 16:
+            raise ValueError("Grouped closed-loop requires C16/C32")
         dual = False
     if suite == "deepspec-w8" and dual:
         raise ValueError("Use the main DeepSpec Dual-View arm at C16/C32")
@@ -64,7 +66,7 @@ def profile(suite, counts, fixture=None):
     output = 4096 if suite == "longswe" else OUTPUT
     kv = CONTEXT * slots if short else (LARGE_POOL if dual else LONG_POOLS[0])
     if not short and fixture:
-        choices = (LARGE_POOL,) if dual else LONG_POOLS if max(counts) == 8 else LONG_POOLS[:2]
+        choices = (LARGE_POOL,) if slots > 8 else LONG_POOLS if max(counts) == 8 else LONG_POOLS[:2]
         demands = [required_tokens(rows, c, output, 128)
                    for rows in fixture["rows"].values() for c in counts if len(rows) >= c]
         # Choose the smallest pool covering all cohorts that can fit.
@@ -104,6 +106,9 @@ def profile(suite, counts, fixture=None):
         raise ValueError("PYPTO_ORTHRUS_CACHE_TASK_ARGS must be 0 or 1")
     if cache == "0":
         launch["cache_task_args"] = False
+    if native_mtp.enabled():
+        launch["mtp_backend"] = "pypto"
+        launch["mtp_flags"] = native_mtp.flags(slots)
     if suite not in WIDTHS:
         launch["resource_audit"] = 1
     return launch
@@ -112,7 +117,8 @@ def profile(suite, counts, fixture=None):
 def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
     if agentx_width not in (8, 16):
         raise ValueError("Expected AgentX W8 or W16")
-    if agentx_width == 16 and (context != 262144 or not prefix or max(counts) > 8):
+    if agentx_width == 16 and (context != 262144 or not prefix or
+            (max(counts) > 8 and os.getenv("CORE_GROUPED_CLOSED", "0") != "1")):
         raise ValueError("AgentX W16 requires a long prefix-cached service with at most 8 slots")
     p = profile("speed" if context == 262144 else "short", counts)
     if p["context"] != context or (prefix and context != 262144):
@@ -121,7 +127,7 @@ def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
     if agentx_width == 16:
         p["cap"] = 15
     if context == 262144:
-        p["kv"] = LARGE_POOL if p["dual"] else 524288
+        p["kv"] = LARGE_POOL if p["slots"] > 8 else 524288
     return p
 
 

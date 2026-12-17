@@ -15,6 +15,8 @@ BENCH_IMAGE=${BENCH_IMAGE-$PYPTO_IMAGE}
 PORT=${PORT:-auto}
 CONCURRENCY=${CONCURRENCY:-1,4,8}
 core=${CORE_SUITE:-}
+native_mtp=0
+if [[ "${CORE_MTP_BACKEND:-vllm}" == pypto ]]; then native_mtp=1; fi
 cpu_opts=()
 group=${NPU_DEVICES//,/}
 if [[ "${TP4_PARALLEL:-0}" == 1 ]]; then
@@ -196,7 +198,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -306,7 +308,8 @@ wait_for_cards() {
 }
 
 # This keeps source, data and runtime preparation outside the timed region.
-if [[ "$arm_selection" != orthrus && "$arm_selection" != orthrus-m64 ]]; then
+if [[ "$arm_selection" != orthrus && "$arm_selection" != orthrus-m64 ]] &&
+   { (( ! native_mtp )) || [[ "$BENCH_SUITE" != deepspec ]]; }; then
     docker_id=$(vllm_image_id)
 fi
 bench -c 'import httpx'
@@ -491,6 +494,14 @@ start_pypto() {
     jit_cache=$(cd "$jit_cache" && pwd -P)
     printf '%s\n' "$jit_cache" >"$RUN_DIR/$spec-jit-path.txt"
     local spec_args=(--speculative-method none)
+    local native_flags=()
+    if [[ "$spec" == mtp3 ]] && (( native_mtp )); then
+        spec_args+=(--mtp-draft-count 3 --kv-pool-tokens "$KV_BUDGET")
+        if [[ "$prefix_flag" == --enable-prefix-caching ]]; then
+            spec_args+=(--prefix-cache-entries 16)
+        fi
+        readarray -t native_flags < <("$BENCH_PYTHON" -c 'import native_mtp,sys; print(*[f"{k}={v}" for k,v in native_mtp.flags(int(sys.argv[1])).items()],sep="\n")' "$slots")
+    fi
     if [[ "$spec" == orthrus* ]]; then
         if [[ -n "${orthrus_source:-}" ]]; then
             server_source="$orthrus_source"
@@ -498,6 +509,10 @@ start_pypto() {
         fi
         if [[ "$spec" == orthrus-m64 ]]; then m64=1; fi
         spec_args=(--speculative-method orthrus --orthrus-head "$ORTHRUS_HEAD")
+        if (( native_mtp )); then
+            spec_args+=(--kv-pool-tokens "$KV_BUDGET")
+            if [[ "$prefix_flag" == --enable-prefix-caching ]]; then spec_args+=(--prefix-cache-entries 16); fi
+        fi
         if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
             spec_args+=(--orthrus-dual-view "$dual_view" --orthrus-verify-max-candidates "$verify_cap")
             if [[ -n "$core" && "${CORE_DRAFT_WINDOW_TOKENS:-0}" != 0 ]]; then
@@ -553,6 +568,7 @@ start_pypto() {
         if [[ "${CORE_PAGED_HISTORY_NZ:-0}" == 1 ]]; then
             opts+=(-e TP4_PAGED_HISTORY_NZ=1)
         fi
+        for flag in "${native_flags[@]}"; do opts+=(-e "$flag"); done
         opts+=(-e "TP4_EVAL_M64_VERIFY=$m64" -e "TP4_LONG_FUSED_VOCAB=${TP4_LONG_FUSED_VOCAB:-0}"
             -v "$jit_cache:/eval-jit-cache")
         opts+=(-e EVAL_CONTEXT -e "TP4_EVAL_ARM=$spec" -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
@@ -604,6 +620,21 @@ if [[ "$arm_selection" != mtp3 ]]; then
     if [[ -n "$PYPTO_IMAGE" ]]; then
         pypto_id=$(docker image inspect --format '{{.Id}}' "$PYPTO_IMAGE")
         TP4_BOUND_CPUS="${cpus:-}" bash setup.sh --check-runtime "$pypto_id" >"$RUN_DIR/pypto-runtime.log"
+    fi
+    if (( native_mtp )) && [[ "$arm_selection" == both ]]; then
+        (start_pypto mtp3 --check-config) >"$RUN_DIR/mtp3-config.json"
+        "$BENCH_PYTHON" - "$RUN_DIR/mtp3-config.json" "$slots" "$EVAL_CONTEXT" "$MAX_OUTPUT" "$STEP_BUDGET" "$KV_BUDGET" "$prefix_flag" <<'PYCFG'
+import json,sys
+from pathlib import Path
+cfg=json.loads(Path(sys.argv[1]).read_bytes())
+slots,context,output,step,kv=map(int,sys.argv[2:7])
+expected=dict(tp=4,dp=1,ep=1,max_num_seqs=slots,max_model_len=context,max_output_tokens=output,
+              mtp_draft_count=3,kv_page_tokens=128,max_num_batched_tokens=step,
+              kv_admission_budget_tokens=kv,kv_pool_tokens=kv,prefix_cache=sys.argv[7]=="--enable-prefix-caching")
+if any(cfg.get(k)!=v for k,v in expected.items()):
+    raise ValueError(f"Unexpected native MTP3 config: {cfg}")
+print("Checked native PyPTO MTP3 profile", expected)
+PYCFG
     fi
     if [[ "$arm_selection" != ar ]]; then
         (start_pypto orthrus --check-config) >"$RUN_DIR/pypto-config.json"
@@ -679,9 +710,14 @@ if [[ -n "$reuse_long" ]]; then
     arms=(orthrus)
 fi
 
+if (( native_mtp )); then
+    mtp_identity="$GIT_REV/$pypto_id/native-mtp3/tp4"
+else
+    mtp_identity="$VLLM_IMAGE/${docker_id:-}/mtp3/tp4"
+fi
 if [[ -n "$reuse_retake" ]]; then
     decision=$(BENCH_HOST=$(hostname) "$BENCH_PYTHON" retake_baseline.py "$reuse_retake" "$RUN_DIR" \
-        "$NPU_DEVICES" "$CONCURRENCY" "$VLLM_IMAGE/$docker_id/mtp3/tp4" "$head_hash")
+        "$NPU_DEVICES" "$CONCURRENCY" "$mtp_identity" "$head_hash")
     case "$decision" in
         reuse) arms=(orthrus) ;;
         fill) arms=(mtp3 orthrus) ;;
@@ -689,7 +725,7 @@ if [[ -n "$reuse_retake" ]]; then
     esac
 fi
 
-if [[ "$BENCH_SUITE" == agentx && -n "${CORE_AGENTX_BASELINE:-}" && "$arm_selection" == both ]]; then
+if (( ! native_mtp )) && [[ "$BENCH_SUITE" == agentx && -n "${CORE_AGENTX_BASELINE:-}" && "$arm_selection" == both ]]; then
     decision=$("$BENCH_PYTHON" reuse-agentx.py "$CORE_AGENTX_BASELINE" "$RUN_DIR" "$MODEL_ROOT" \
         "$BENCH_STATE/aiperf/trace-weka-full.json" "$NPU_DEVICES" "$VLLM_IMAGE/$docker_id/mtp3/tp4" "$CONCURRENCY")
     case "$decision" in
@@ -729,9 +765,14 @@ for arm in "${arms[@]}"; do
     printf '\nStarting %s on physical cards %s\n' "$arm" "$NPU_DEVICES"
     if [[ "$arm" == mtp3 ]]; then
         container="qwen38-deepspec-${PORT}-$$"
-        identity="$VLLM_IMAGE/$docker_id/mtp3/tp4"
+        identity="$mtp_identity"
         if [[ -n "$core" ]]; then identity="$identity/core-$profile_id"; fi
-        (start_vllm) >>"$RUN_DIR/mtp3-server.log" 2>&1 &
+        if (( wave_bp && native_mtp )); then identity="$identity/wave2-$profile_id"; fi
+        if (( native_mtp )); then
+            (start_pypto mtp3) >>"$RUN_DIR/mtp3-server.log" 2>&1 &
+        else
+            (start_vllm) >>"$RUN_DIR/mtp3-server.log" 2>&1 &
+        fi
     else
         [[ -z "$PYPTO_IMAGE" ]] || container="qwen38-deepspec-pypto-${PORT}-$$"
         identity="$GIT_REV/$pypto_id/${head_hash:-}/$arm/tp4"
@@ -794,7 +835,7 @@ for arm in "${arms[@]}"; do
     else
         if [[ ! -d "$RUN_DIR/$arm" || "$BENCH_SUITE" == agentx ]]; then
             deployed_step=$STEP_BUDGET
-            if [[ "$arm" == mtp3 ]]; then deployed_step=$vllm_step; fi
+            if [[ "$arm" == mtp3 ]] && (( ! native_mtp )); then deployed_step=$vllm_step; fi
             bench - "$RUN_DIR/$arm-deployment.json" "$arm" "$NPU_DEVICES" "$MODEL_ROOT" "$identity" "${head_hash:-}" "$EVAL_CONTEXT" "$prefix_flag" "$deployed_step" "$KV_BUDGET" "$slots" <<'PYMETA'
 import json, hashlib, os, socket, sys
 from pathlib import Path
@@ -819,7 +860,7 @@ PYMETA
             # The client container has no NPU devices.
             client_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
                 --entrypoint "$AIPERF_CLIENT/bin/python"
-                -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
+                -e CORE_MTP_BACKEND -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
                 -e "HF_HOME=$BENCH_STATE/aiperf" -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub"
                 -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1
                 -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf" -v "$PWD:$PWD:ro"

@@ -11,6 +11,7 @@ from urllib.request import urlopen
 
 from blueprint import AGENTX_DATASET, AGENTX_DURATION, ARMS, CHAT, TOKENIZER, read_json
 from prepare import write_json
+import native_mtp
 
 DATASET_REPO = "semianalysisai/cc-traces-weka-062126"
 DATASET_REVISION = "23f152f6f0f9399a85901b89a6458def0ef16729"
@@ -112,6 +113,16 @@ def mtp_counter(cell, metric):
 
 
 def acceptance(cell, arm="orthrus"):
+    if arm == "mtp3" and native_mtp.enabled():
+        try:
+            before, after = (native_mtp.counters(read_json(cell / f"metrics-{boundary}.txt"))
+                             for boundary in ("before", "after"))
+            rounds, accepted = after["rounds"] - before["rounds"], after["accepted"] - before["accepted"]
+            if rounds <= 0 or accepted < 0:
+                return None
+            return dict(rounds=rounds, accepted=accepted, accepted_per_request_round=accepted / rounds)
+        except (OSError, KeyError, ValueError, TypeError):
+            return None
     if arm == "mtp3":
         rounds = mtp_counter(cell, "vllm:spec_decode_num_drafts")
         accepted = mtp_counter(cell, "vllm:spec_decode_num_accepted_tokens")
@@ -178,7 +189,17 @@ def summarize(root):
             if arm in ("orthrus", "mtp3"):
                 cells[cell.name][arm]["acceptance"] = acceptance(cell, arm)
             if arm == "mtp3":
-                cells[cell.name][arm]["preemptions"] = mtp_counter(cell, "vllm:num_preemptions")
+                if native_mtp.enabled():
+                    try:
+                        before, after = (native_mtp.counters(read_json(cell / f"metrics-{boundary}.txt"))
+                                         for boundary in ("before","after"))
+                        cells[cell.name][arm]["runtime_checks"] = {
+                            k: after[k]-before[k] for k in ("errors","cancelled","target_replay_mismatches","prefix_fallbacks")
+                            if k in before and k in after}
+                    except (OSError, KeyError, ValueError, TypeError):
+                        pass
+                else:
+                    cells[cell.name][arm]["preemptions"] = mtp_counter(cell, "vllm:num_preemptions")
             if arm == "orthrus":
                 try:
                     before, after = (read_json(cell / f"metrics-{boundary}.txt")["tp4"]

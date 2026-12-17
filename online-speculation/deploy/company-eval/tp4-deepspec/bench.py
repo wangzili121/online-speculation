@@ -12,6 +12,7 @@ from pathlib import Path
 from time import monotonic, perf_counter_ns
 
 import core_profile
+import native_mtp
 import retake_baseline
 import kv_audit
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
@@ -84,6 +85,11 @@ async def counters(client, arm, profile=None, evidence=None):
         if evidence is not None:
             kv_audit.capture_metrics(arm, response, counts, evidence)
         return counts
+    if arm == "mtp3" and native_mtp.enabled():
+        counts = native_mtp.counters(response.json())
+        if evidence is not None:
+            kv_audit.capture_metrics(arm, response, counts, evidence)
+        return counts
     counts = {}
     for key, name in dict(METRICS, preemptions="vllm:num_preemptions").items():
         pattern = rf"^{re.escape(name)}(?:_total)?(?:\{{[^\n]*\}})?\s+(\S+)"
@@ -106,7 +112,7 @@ async def completion(client, args, row, max_tokens, eos):
     payload = dict(model=args.model_name, prompt=tokens, max_tokens=max_tokens,
                    temperature=0, top_p=1, ignore_eos=fixed_length, stream=True,
                    stream_options={"include_usage": True})
-    if args.arm == "mtp3":
+    if args.arm == "mtp3" and not native_mtp.enabled():
         payload.update(return_token_ids=True, top_k=-1, repetition_penalty=1.0)
         if not fixed_length:
             payload["stop_token_ids"] = eos
@@ -272,7 +278,7 @@ async def run(args):
                                  limits=limits) as client:
         model = await ready(client, args.server_pid, args.ready_timeout, args.model_name, fixture["context"])
         health = None
-        if args.arm != "mtp3":
+        if args.arm != "mtp3" or native_mtp.enabled():
             response = await client.get("/health")
             response.raise_for_status()
             health = response.json()
@@ -281,19 +287,26 @@ async def run(args):
             expected = dict(tp=4, dp=1, ep=1, devices=list(map(int, runtime_devices.split(","))),
                             max_model_len=fixture["context"], max_output_tokens=fixture["max_tokens"], max_num_seqs=slots,
                             max_num_batched_tokens=2048, kv_page_tokens=128, prefix_cache=False,
-                            speculative_method="none" if args.arm == "ar" else "orthrus", mtp_draft_count=0)
+                            speculative_method="none" if args.arm in ("ar", "mtp3") else "orthrus",
+                            mtp_draft_count=3 if args.arm == "mtp3" else 0)
             if "speculative_method" not in cfg:
                 expected.pop("speculative_method")
             if profile:
                 expected.update(max_num_batched_tokens=profile["step"], kv_admission_budget_tokens=profile["kv"])
+                if native_mtp.enabled():
+                    expected["kv_pool_tokens"] = profile["kv"]
             if any(cfg.get(key) != value for key, value in expected.items()):
                 raise ValueError(f"Unexpected effective PyPTO config: {cfg}")
         if audit and args.arm == "mtp3":
             response = await client.get("/metrics")
             response.raise_for_status()
-            kv = kv_audit.vllm_config(response.text)
-            page = kv.get("effective_attention_block_size") or kv.get("block_size")
-            available = kv.get("kv_cache_size_tokens")
+            if native_mtp.enabled():
+                kv = kv_audit.native_mtp_capacity(response.json())
+                page, available = 128, kv["admission_budget_pages"] * 128
+            else:
+                kv = kv_audit.vllm_config(response.text)
+                page = kv.get("effective_attention_block_size") or kv.get("block_size")
+                available = kv.get("kv_cache_size_tokens")
             for cell, entry in plan.items():
                 if entry["status"] != "READY" or not (page and available):
                     continue
@@ -301,10 +314,10 @@ async def run(args):
                 needed = core_profile.required_tokens(fixture["rows"][dataset], int(concurrency),
                                                       profile["output"], page)
                 if needed > available:
-                    entry.update(status="SKIPPED_KV", reason="vLLM KV capacity",
+                    entry.update(status="SKIPPED_KV", reason="PyPTO MTP3 KV capacity" if native_mtp.enabled() else "vLLM KV capacity",
                                  required_tokens=needed, budget=available)
             if effective_plan.is_file() and json.loads(effective_plan.read_bytes()) != plan:
-                raise ValueError("vLLM capacity changed during resume. Use a new stage directory.")
+                raise ValueError("MTP3 capacity changed during resume. Use a new stage directory.")
             write_json(effective_plan, plan)
         elif audit:
             plan = json.loads(effective_plan.read_bytes())
@@ -385,6 +398,9 @@ async def run(args):
                 if args.arm != "ar" and (min(stats.values()) < 0 or not (0 < stats["rounds"] <= stats["proposed"])
                         or not (0 <= stats["accepted"] <= stats["proposed"])):
                     raise ValueError(f"{args.arm}: invalid or inactive speculation counters {stats}")
+                if args.arm == "mtp3" and native_mtp.enabled():
+                    if stats["proposed"] > 3 * stats["rounds"]:
+                        raise ValueError("Native MTP3 proposed more than three drafts per round")
                 if profile and args.arm == "orthrus":
                     if stats.get("nonfinite_fallbacks") or stats["proposed"] > profile["cap"] * stats["rounds"]:
                         raise ValueError(f"{dataset}: nonfinite fallback or proposals above the declared cap")
@@ -598,8 +614,9 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         status = "SKIPPED_KV" if not table else "REVIEW" if review else "PARTIAL" if skipped else "PASS"
         (output / "resource-status.txt").write_text(status + "\n")
         lines.extend(["", "## 资源核对", "",
-                      f"vLLM 单步预算 {profile['vllm_step']}，PyPTO 单步预算 {profile['step']}。"
-                      "有效分页、KV 估算需求、抢占、容量回退、在途和服务采样见 summary.csv。"
+                      (f"原生 PyPTO MTP3 与 Orthrus 单步预算均为 {profile['step']}，共同 KV 准入预算 {profile['kv']}。"
+                       if native_mtp.enabled() else f"vLLM 单步预算 {profile['vllm_step']}，PyPTO 单步预算 {profile['step']}。")
+                      + "有效分页、KV 估算需求、抢占、容量回退、在途和服务采样见 summary.csv。"
                       "显存快照在计时外采集，未测峰值。缺测或需复核的行不报相对收益。", ""])
         lines.extend(f"- {r['dataset']} C{r['concurrency']} 需复核，{r['resource_notes']}" for r in review)
         lines.extend(f"- {cell} 两端跳过，{plan[cell]['reason']}（需求 {plan[cell]['required_tokens']}，预算 {plan[cell]['budget']}）"

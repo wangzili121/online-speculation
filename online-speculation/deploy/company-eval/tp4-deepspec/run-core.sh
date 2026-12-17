@@ -25,7 +25,7 @@ case "$CORE_SUITE" in
     *) echo "Unknown core suite $CORE_SUITE" >&2; exit 2 ;;
 esac
 if [[ -n "${CONCURRENCY:-}" ]]; then
-    [[ "$CONCURRENCY" =~ ^(1|4|8|16|32)(,(1|4|8|16|32))*$ ]] || exit 2
+    [[ "$CONCURRENCY" =~ ^(1|2|4|8|16|32)(,(1|2|4|8|16|32))*$ ]] || exit 2
     IFS=, read -ra counts <<<"$CONCURRENCY"
     small=
     wide=()

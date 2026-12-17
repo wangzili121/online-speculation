@@ -18,8 +18,10 @@ def load(path):
 
 
 def comparable(profile):
-    return {key: value for key, value in profile.items()
-            if key not in ("cap", "draft_window_tokens", "draft_window_policy", "paged_history_nz", "dual", "step")}
+    excluded = {"cap", "draft_window_tokens", "draft_window_policy", "paged_history_nz", "dual"}
+    if profile.get("mtp_backend") != "pypto":
+        excluded.add("step")
+    return {key: value for key, value in profile.items() if key not in excluded}
 
 
 def entry(root, relative, raw, profile):
@@ -61,7 +63,7 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash):
         historical = old_plan[cell]
         if historical["status"] != "READY":
             require(historical == planned or (planned["status"] == "READY" and
-                    historical["status"] == "SKIPPED_KV" and historical["reason"] == "vLLM KV capacity"),
+                    historical["status"] == "SKIPPED_KV" and historical["reason"] in ("vLLM KV capacity", "PyPTO MTP3 KV capacity")),
                     f"{cell} capacity differs")
             continue
         require(planned == historical, f"{cell} capacity differs")

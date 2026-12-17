@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from core_profile import required_tokens
+import native_mtp
 from prepare import write_json
 
 
@@ -45,9 +46,20 @@ def vllm_config(text):
     return data
 
 
+def native_mtp_capacity(payload):
+    cache = payload["tp4"]["cache"]
+    return dict(admission_budget_pages=int(cache["admission_budget_pages"]),
+                pool_pages=int(cache["free_blocks"] + cache["used_blocks"] + 1),
+                peak_used_pages=cache.get("peak_used_pages"),
+                peak_admitted_pages=cache.get("peak_admitted_pages"))
+
+
 def capture_metrics(arm, response, stats, evidence):
     if arm == "mtp3":
-        evidence.update(vllm_config(response.text))
+        if native_mtp.enabled():
+            evidence.update(native_mtp_capacity(response.json()))
+        else:
+            evidence.update(vllm_config(response.text))
     else:
         tp = response.json()["tp4"]
         cache = tp.get("cache", {})
@@ -68,7 +80,7 @@ async def monitor(client, arm, evidence):
         try:
             res = await client.get("/metrics", timeout=1.5)
             res.raise_for_status()
-            if arm == "mtp3":
+            if arm == "mtp3" and not native_mtp.enabled():
                 def gauge(name):
                     values = re.findall(rf"^vllm:{name}(?:\{{[^\n]*\}})?\s+(\S+)", res.text, re.M)
                     if not values:
@@ -108,11 +120,24 @@ def audit(row, base, orthrus, rows):
             row[f"{prefix}_ready_max_card_hbm_mb"] = max(v["used_mb"] for v in snapshot.values())
         if info.get("samples", 0) >= 3 and info.get("running", 0) < n and info.get("waiting", 0):
             issues.append(prefix + " 采样见排队且未见满并发")
-    if a.get("enable_prefix_caching") != "False" or a.get("gpu_memory_utilization") != "0.85":
-        issues.append("vLLM 缓存配置未核实")
-    for key, label in (("mtp3_preemptions", "MTP3 抢占"),
-                       ("orthrus_capacity_fallbacks", "Orthrus 容量回退"),
-                       ("orthrus_decode_grant_stalls", "Orthrus 等待 KV")):
+    checks = [("orthrus_capacity_fallbacks", "Orthrus 容量回退"),
+              ("orthrus_decode_grant_stalls", "Orthrus 等待 KV")]
+    if native_mtp.enabled():
+        checks.extend((("mtp3_errors", "MTP3 请求错误"), ("mtp3_cancelled", "MTP3 请求取消"),
+                       ("mtp3_target_replay_mismatches", "MTP3 target replay mismatch")))
+        mtp_cfg = base.get("health", {}).get("config", {})
+        if (mtp_cfg.get("prefix_cache") is not False or mtp_cfg.get("mtp_draft_count") != 3
+                or mtp_cfg.get("kv_admission_budget_tokens") != cfg.get("kv_admission_budget_tokens")):
+            issues.append("原生 MTP3 配置未核实")
+        row["mtp3_pool_pages"] = a.get("pool_pages")
+        row["mtp3_available_tokens"] = min(a.get("pool_pages", 1)-1, a.get("admission_budget_pages",0)) * 128
+        if row["mtp3_available_tokens"] < required_tokens(rows,n,output,128):
+            issues.append("原生 MTP3 准入容量不足")
+    else:
+        if a.get("enable_prefix_caching") != "False" or a.get("gpu_memory_utilization") != "0.85":
+            issues.append("vLLM 缓存配置未核实")
+        checks.append(("mtp3_preemptions", "MTP3 抢占"))
+    for key, label in checks:
         if row.get(key) is None:
             issues.append(label + "未采集")
         elif row[key]:
@@ -125,7 +150,9 @@ def audit(row, base, orthrus, rows):
                vllm_utilization=a.get("gpu_memory_utilization"), vllm_mamba_block=a.get("mamba_block_size"),
                pypto_page=cfg["kv_page_tokens"], pypto_attention_bytes_rank=b.get("kv_bytes_per_rank"),
                pypto_process_peak_used_pages=b.get("peak_used_pages"))
-    if not page or not available:
+    if native_mtp.enabled():
+        pass
+    elif not page or not available:
         issues.append("vLLM 实际分页或容量未知")
     else:
         # Hybrid cache capacity is an estimate. Admission also depends on GDN state.
