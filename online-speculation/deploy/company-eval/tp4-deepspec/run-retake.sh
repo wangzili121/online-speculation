@@ -59,7 +59,6 @@ stage() {
     local dest="$base/$suite-full$suffix/c${counts//,/-}" fixture="$old_fixture" window=0
     if [[ "$suite" != deepspec ]]; then
         fixture="$root/fixtures/$suite.json"
-        window=8192
     fi
     # A stage never launched last night (or stopped before MTP3) has no cells to reuse.
     if [[ -n "$baseline" && ! -d "$baseline/mtp3" ]]; then baseline=""; fi
