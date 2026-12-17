@@ -144,6 +144,11 @@ if [[ "$BENCH_SUITE/$BLUEPRINT_PROFILE" == deepspec/matched ]]; then
     length_args=(--length-reference "$LENGTH_REFERENCE")
 fi
 reuse_long=${CORE_MTP_BASELINE:-}
+reuse_retake=${CORE_RETAKE_BASELINE:-}
+if [[ -n "$reuse_retake" ]]; then
+    [[ "$MODE" == full && "$arm_selection" == both && -n "${cpus:-}" && -z "$reuse_long" ]]
+    reuse_retake=$(cd -- "$reuse_retake" && pwd -P)
+fi
 if [[ -n "$reuse_long" ]]; then
     if [[ "$MODE" != full || ( "$core" != speed && "$core" != longswe && "$core" != deepspec ) ||
           "$arm_selection" != both || -z "${cpus:-}" ]]; then
@@ -161,7 +166,7 @@ if [[ "$BENCH_SUITE" == deepspec && "$MODE" == full && -n "${DEEPSPEC_BASELINE_R
     DEEPSPEC_BASELINE_RUN=$(cd -- "$DEEPSPEC_BASELINE_RUN" && pwd -P)
     reuse_baseline=1
 fi
-if [[ "$diagnose" == 0 && "$BENCH_SUITE" == deepspec && "$core" != speed && "$core" != longswe ]]; then
+if [[ "$diagnose" == 0 && "$BENCH_SUITE" == deepspec && "$core" != speed && "$core" != longswe && -z "${CORE_REPLAY_FIXTURE:-}" ]]; then
     "$BENCH_PYTHON" prepare.py --data "$DATA_DIR" --sources-only "${dataset_args[@]}"
 fi
 if [[ "$arm_selection" != mtp3 ]]; then
@@ -191,7 +196,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e LONG_VERIFY_WIDTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -316,6 +321,8 @@ if [[ "$BENCH_SUITE" == deepspec ]]; then
     if [[ "$diagnose" == 1 ]]; then
         cp -- "${TP4_DIAG_ORIGINAL:?Missing original result}/fixture.json" "$incoming"
         core_args+=(--replay-383)
+    elif [[ -n "${CORE_REPLAY_FIXTURE:-}" ]]; then
+        cp -- "$CORE_REPLAY_FIXTURE" "$incoming"
     elif [[ "$core" == speed || "$core" == longswe ]]; then
         cp -- "${CORE_FIXTURE:?Missing tokenized long prompts}" "$incoming"
     else
@@ -389,16 +396,22 @@ PY
         echo "Head differs from the original 383 run" >&2; exit 2
     fi
     printf 'Orthrus head SHA256: %s\n' "$head_hash"
-    if [[ "$PYPTO_REV" == 95a857ab8e6dfe99fc73e7ed9d73e0a3149f46dc ]]; then
+    if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
         trained_block=$("$BENCH_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["block_size"])' \
             "$ORTHRUS_HEAD/manifest.json")
         if [[ "$trained_block" == 32 ]]; then
             # Restore the published K16 compatibility with K32-trained weights.
             orthrus_source="$RUN_DIR/orthrus-k32-compat"
-            mkdir -p "$orthrus_source"
-            cp "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "$orthrus_source/"
-            cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/serving" "$orthrus_source/"
-            git -C "$orthrus_source" apply "$PWD/k32-trained-head.patch"
+            compat_tmp=$(mktemp -d "$RUN_DIR/.k32-compat.XXXXXXXX")
+            cp "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "$compat_tmp/"
+            cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/serving" "$compat_tmp/"
+            git -C "$compat_tmp" apply "$PWD/k32-trained-head.patch"
+            if [[ -d "$orthrus_source" ]]; then
+                diff -qr -x __pycache__ "$compat_tmp" "$orthrus_source"
+                rm -rf -- "$compat_tmp"
+            else
+                mv -- "$compat_tmp" "$orthrus_source"
+            fi
             orthrus_source_id=$(sha256sum k32-trained-head.patch | cut -d ' ' -f1)
             printf 'K32-trained checkpoint on physical K16, loader compatibility %s\n' "$orthrus_source_id"
         fi
@@ -481,6 +494,9 @@ start_pypto() {
         spec_args=(--speculative-method orthrus --orthrus-head "$ORTHRUS_HEAD")
         if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
             spec_args+=(--orthrus-dual-view "$dual_view" --orthrus-verify-max-candidates "$verify_cap")
+            if [[ -n "$core" && "${CORE_DRAFT_WINDOW_TOKENS:-0}" != 0 ]]; then
+                spec_args+=(--orthrus-draft-window-tokens "$CORE_DRAFT_WINDOW_TOKENS")
+            fi
         fi
     fi
     local diag=""
@@ -649,6 +665,16 @@ if [[ -n "$reuse_long" ]]; then
     BENCH_HOST=$(hostname) "$BENCH_PYTHON" reuse-long-mtp.py "$reuse_long" "$RUN_DIR" \
         "$NPU_DEVICES" "$CONCURRENCY" "$VLLM_IMAGE/$docker_id/mtp3/tp4" "$head_hash"
     arms=(orthrus)
+fi
+
+if [[ -n "$reuse_retake" ]]; then
+    decision=$(BENCH_HOST=$(hostname) "$BENCH_PYTHON" retake_baseline.py "$reuse_retake" "$RUN_DIR" \
+        "$NPU_DEVICES" "$CONCURRENCY" "$VLLM_IMAGE/$docker_id/mtp3/tp4" "$head_hash")
+    case "$decision" in
+        reuse) arms=(orthrus) ;;
+        fill) arms=(mtp3 orthrus) ;;
+        *) exit 2 ;;
+    esac
 fi
 
 failures=()

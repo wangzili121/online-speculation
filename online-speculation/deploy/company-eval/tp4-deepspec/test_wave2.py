@@ -79,6 +79,12 @@ class DeploymentTests(unittest.TestCase):
                     profiles.append(core.blueprint_profile(group, 4096, 2048, False))
                     with patch.dict(os.environ, LONG_VERIFY_WIDTH="16"):
                         profiles.append(core.profile("longswe", group))
+            with patch.dict(os.environ, CORE_DRAFT_WINDOW_TOKENS="8192"):
+                for group in ((1,), (4, 8)):
+                    for suite in core.LONG:
+                        for width in ("8", "16"):
+                            with patch.dict(os.environ, LONG_VERIFY_WIDTH=width):
+                                profiles.append(dict(core.profile(suite, group), kv=1048576))
             for p in profiles:
                 with self.subTest(profile=p):
                     env = dict(PATH=os.environ["PATH"], PYTHON=sys.executable)
@@ -90,6 +96,8 @@ class DeploymentTests(unittest.TestCase):
                             "--prefix-cache", str(int(p.get("prefix", False))), "--check-config"]
                     result = subprocess.run(args + ["--speculative-method", "orthrus", "--orthrus-head", tmp,
                             "--orthrus-dual-view", str(int(p["dual"])), "--orthrus-verify-max-candidates", str(p["cap"])]
+                            + (["--orthrus-draft-window-tokens", str(p["draft_window_tokens"])]
+                               if p.get("draft_window_tokens") else [])
                             + (["--prefix-cache-entries","16","--mixed-prefill-chunk-tokens","512"]
                                if p.get("prefix") and p["dual"] else []),
                                             cwd=tmp, env=env, capture_output=True, text=True)

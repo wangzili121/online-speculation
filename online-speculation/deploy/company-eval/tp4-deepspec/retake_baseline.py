@@ -1,0 +1,122 @@
+"""Reuse complete MTP3 cells, allowing a serving-only profile change and partial baselines."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+import core_profile
+from prepare import digest, write_json
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(f"Cannot reuse MTP3: {reason}")
+
+
+def load(path):
+    return json.loads(path.read_bytes())
+
+
+def comparable(profile):
+    return {key: value for key, value in profile.items()
+            if key not in ("cap", "draft_window_tokens")}
+
+
+def entry(root, relative, raw, profile):
+    path = root / "retake-mtp-reuse.json"
+    if not path.exists():
+        return None
+    record = load(path)["reports"].get(str(relative))
+    if record is not None:
+        require(record["sha256"] == digest(raw), f"{relative} changed after reuse")
+        require(comparable(record["profile"]) == comparable(profile), f"{relative} profile changed")
+        require(load(root / relative)["provenance"]["core_profile"] == record["profile"],
+                f"{relative} provenance changed")
+    return record
+
+
+def reuse(source, dest, cards, counts, mtp_launch, head_hash):
+    import bench
+
+    data = (dest / "fixture.json").read_bytes()
+    require(data == (source / "fixture.json").read_bytes(), "fixture differs")
+    require((source / "head-conversion.json").read_bytes() == (dest / "head-conversion.json").read_bytes(),
+            "checkpoint conversion differs")
+    require((source / "cpuset.txt").read_bytes() == (dest / "cpuset.txt").read_bytes(), "CPU affinity differs")
+    p, old = load(dest / "core-profile.json"), load(source / "core-profile.json")
+    require(comparable(p) == comparable(old), "launch profiles differ beyond verifier width/draft window")
+    fixture = json.loads(data)
+    plan = core_profile.capacity_plan(fixture, p, counts)
+    old_plan_path = source / "kv-effective.json"
+    old_plan = load(old_plan_path) if old_plan_path.exists() else plan
+    require(plan.keys() == old_plan.keys(), "different capacity cells")
+    old_launch = mtp_launch + "/core-" + digest((source / "core-profile.json").read_bytes())
+    # Validate the old Orthrus head whenever any completed Orthrus report exists.
+    for path in source.glob("orthrus/*/c*.json"):
+        require(load(path)["provenance"]["launch"].split("/")[2] == head_hash, "Orthrus head digest differs")
+    copied = {}
+    pending = 0
+    for cell, planned in plan.items():
+        historical = old_plan[cell]
+        if historical["status"] != "READY":
+            require(historical == planned or (planned["status"] == "READY" and
+                    historical["status"] == "SKIPPED_KV" and historical["reason"] == "vLLM KV capacity"),
+                    f"{cell} capacity differs")
+            continue
+        require(planned == historical, f"{cell} capacity differs")
+        dataset, label = cell.split("/")
+        relative = Path("mtp3") / dataset / f"{label}.json"
+        path = source / relative
+        if not path.exists():
+            pending += 1
+            continue
+        require(old_plan_path.exists(), f"{cell} missing effective capacity evidence")
+        raw = path.read_bytes()
+        result = json.loads(raw)
+        inherited = entry(source, relative, raw, old)
+        measured_profile = inherited["profile"] if inherited else old
+        launch = inherited["launch"] if inherited else old_launch
+        require(launch.startswith(mtp_launch + "/core-"), f"{cell} MTP3 image differs")
+        expected = dict(bench.result_header(data, fixture, False, cards, False), arm="mtp3",
+                        dataset=dataset, concurrency=int(label[1:]), core_profile=measured_profile,
+                        launch=launch, length_reference_sha256=None)
+        require(result["provenance"] == expected, f"{cell} provenance differs")
+        inputs = [(r["id"], len(r["tokens"])) for r in fixture["rows"][dataset]]
+        summary = result["summary"]
+        require(inputs == [(r["id"], r["prompt_tokens"]) for r in result["requests"]]
+                and summary["requests"] == len(inputs) and summary["output_tokens"] > 0
+                and summary["wall_s"] > 0 and result.get("resources"), f"{cell} incomplete")
+        target = dest / relative
+        require(not target.exists() or target.read_bytes() == raw, f"{cell} conflicts with destination")
+        copied[str(relative)] = dict(sha256=digest(raw), profile=measured_profile, launch=launch)
+    effective = dest / "kv-effective.json"
+    if old_plan_path.exists():
+        require(not effective.exists() or load(effective) == old_plan, "capacity changed on resume")
+        write_json(effective, old_plan)
+    receipt = dict(source=str(source), reports=copied)
+    receipt_path = dest / "retake-mtp-reuse.json"
+    require(not receipt_path.exists() or load(receipt_path) == receipt, "reuse receipt changed on resume")
+    for relative in copied:
+        target = dest / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp")
+        tmp.write_bytes((source / relative).read_bytes())
+        tmp.replace(target)
+    write_json(receipt_path, receipt)
+    print(f"Reused {len(copied)} MTP3 cells; {pending} missing historical cells", file=sys.stderr)
+    # Fresh cells might already be on disk following an interrupted retest.
+    missing = any(not (dest / "mtp3" / d / f"{c}.json").exists()
+                  for cell, e in old_plan.items() if e["status"] == "READY"
+                  for d, c in [cell.split("/")])
+    return "fill" if missing or not effective.exists() else "reuse"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("source", "dest"):
+        parser.add_argument(name, type=Path)
+    for name in ("cards", "counts", "mtp_launch", "head_hash"):
+        parser.add_argument(name)
+    args = parser.parse_args()
+    print(reuse(args.source, args.dest, args.cards, tuple(map(int, args.counts.split(","))),
+                args.mtp_launch, args.head_hash))

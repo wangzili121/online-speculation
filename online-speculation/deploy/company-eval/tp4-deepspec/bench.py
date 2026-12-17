@@ -12,6 +12,7 @@ from pathlib import Path
 from time import monotonic, perf_counter_ns
 
 import core_profile
+import retake_baseline
 import kv_audit
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
 
@@ -331,7 +332,12 @@ async def run(args):
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
                                   launch=args.launch_identity, length_reference_sha256=reference_hash, **header)
                 if path.exists():
-                    saved = json.loads(path.read_bytes())
+                    raw = path.read_bytes()
+                    saved = json.loads(raw)
+                    reused = (retake_baseline.entry(args.output, path.relative_to(args.output), raw, profile)
+                              if args.arm == "mtp3" and profile else None)
+                    if reused:
+                        provenance = dict(provenance, core_profile=reused["profile"], launch=reused["launch"])
                     if saved["provenance"] != provenance:
                         raise ValueError(f"Saved configuration conflicts with {path}")
                     m64_dispatches += saved["summary"].get("eight_target_dispatches", 0)
@@ -436,6 +442,13 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
             base = json.loads(baseline_bytes)
             orthrus = json.loads((output / "orthrus" / filename).read_bytes())
             compared = common
+            retaken = retake_baseline.entry(output, Path("mtp3") / filename, baseline_bytes, profile) if core else None
+            baseline_profile = profile if core else None
+            if retaken:
+                compared = tuple(key for key in common if key != "core_profile")
+                baseline_profile = retaken["profile"]
+                if base["provenance"]["launch"] != retaken["launch"]:
+                    raise ValueError("Reused MTP3 launch differs from receipt")
             if reuse_long:
                 compared = tuple(key for key in common if key != "core_profile")
                 if (not core or profile["cap"] not in (7, 15) or reuse_long["profile"] != dict(profile, cap=22-profile["cap"])
@@ -448,7 +461,7 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
                 raise ValueError(f"Unmatched requests for {dataset} c{active}")
             row = dict(dataset=dataset, concurrency=active, requests=len(left))
             if core:
-                if (base["provenance"]["core_profile"] != (reuse_long["profile"] if reuse_long else profile)
+                if (base["provenance"]["core_profile"] != (reuse_long["profile"] if reuse_long else baseline_profile)
                         or orthrus["provenance"]["core_profile"] != profile):
                     raise ValueError("Results from a different serving profile")
                 row.update(profile)
@@ -517,6 +530,10 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         lines.extend([f"K16，每轮最多验证 {profile['cap']} 个候选，{profile['slots']} 槽，"
                       f"Dual-View {'开启' if profile['dual'] else '关闭'}。"
                       f"上下文 {profile['context']}，输出上限 {32 if smoke else profile['output']}。", ""])
+    retake_path = output / "retake-mtp-reuse.json"
+    if retake_path.exists():
+        receipt = json.loads(retake_path.read_bytes())
+        lines.extend([f"复用 {len(receipt['reports'])} 个同题同卡 MTP3 测点，来源 `{receipt['source']}`。", ""])
     if reuse_long:
         lines.extend([f"MTP3 吞吐沿用同题同卡基线 `{reuse_long['source']}`。", ""])
     reuse_path = output / "baseline-reuse.json"

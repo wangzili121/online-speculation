@@ -75,6 +75,11 @@ def profile(suite, counts, fixture=None):
         if width not in ("8", "16") or (width == "16" and dual):
             raise ValueError("Long W16 requires grouped C1/C4/C8, Dual-View supports only W8")
         launch["cap"] = int(width) - 1
+    window = os.getenv("CORE_DRAFT_WINDOW_TOKENS", "0")
+    if window not in ("0", "8192", "16384") or (window != "0" and (short or dual)):
+        raise ValueError("Draft window requires a long closed-loop profile")
+    if window != "0":
+        launch["draft_window_tokens"] = int(window)
     cache = os.getenv("PYPTO_ORTHRUS_CACHE_TASK_ARGS", "1")
     if cache not in ("0", "1"):
         raise ValueError("PYPTO_ORTHRUS_CACHE_TASK_ARGS must be 0 or 1")
@@ -130,6 +135,10 @@ def check_config(cfg, p, *, legacy_c1=False):
     if not legacy_c1:
         graph = dict(block_size=16, verify_max_candidates=p["cap"], dual_view=p["dual"],
                      short_split_verify=p["context"] == CONTEXT and not p["dual"])
+        if p.get("draft_window_tokens"):
+            graph["draft_window_tokens"] = p["draft_window_tokens"]
+        elif "draft_window_tokens" in cfg["orthrus"]:
+            graph["draft_window_tokens"] = 0
         if p.get("prefix") and p["dual"]:
             expected.update(mixed_prefill_chunk_tokens=512, prefix_cache_policy="lru")
         for expected_fields, actual in ((expected, cfg), (graph, cfg["orthrus"])):
