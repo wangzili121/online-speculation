@@ -16,13 +16,18 @@ def drivers(root, lanes):
             state, _, started = old.process_info(path)
             argv = (path / "cmdline").read_bytes().split(b"\0")
             env = dict(part.split(b"=", 1) for part in (path / "environ").read_bytes().split(b"\0") if b"=" in part)
-            if state == "Z" or len(argv) < 2 or Path(os.fsdecode(argv[0])).name != "bash":
+            if state == "Z" or len(argv) < 2:
                 continue
             if not env.get(b"RUN_DIR"):
                 continue
+            executable = Path(os.fsdecode(argv[0])).name
             script = Path(os.fsdecode(argv[1])).name
             directory = Path(os.fsdecode(env[b"RUN_DIR"])).resolve()
-            if script in ("run-overnight.sh", "run-retake.sh"):
+            if executable == "flock":
+                selected = any(old.within(directory, root / lane) for lane in lanes)
+            elif executable not in ("bash", "sh"):
+                selected = False
+            elif script in ("run-overnight.sh", "run-retake.sh"):
                 selected = (directory == root and len(argv) >= 3
                             and os.fsdecode(argv[2]) in lanes)
             elif script in ("run-core.sh", "run.sh"):

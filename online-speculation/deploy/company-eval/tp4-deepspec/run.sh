@@ -677,6 +677,15 @@ if [[ -n "$reuse_retake" ]]; then
     esac
 fi
 
+phase_lock=0
+if (( ${#cpu_opts[@]} )); then
+    if [[ "${TP4_ALLOW_PARALLEL_STARTUP:-0}" == 1 ]]; then
+        echo "Cross-group startup barrier disabled; card locks and CPU affinity remain active."
+        printf 'independent-startup\n' >"$RUN_DIR/startup-policy.txt"
+    else
+        phase_lock=1
+    fi
+fi
 failures=()
 for arm in "${arms[@]}"; do
     if [[ -n "$core" && "$arm" == orthrus && -f "$RUN_DIR/kv-effective.json" ]] &&
@@ -688,7 +697,7 @@ for arm in "${arms[@]}"; do
     arm_concurrency=$CONCURRENCY
     if [[ "$arm" == orthrus-m64 ]]; then arm_concurrency=8; fi
     wait_for_cards
-    if (( ${#cpu_opts[@]} )); then
+    if (( phase_lock )); then
         # Both groups can compile together or measure together, never across phases.
         exec 5>"$lock_dir/start-0123" 6>"$lock_dir/start-4567"
         if [[ "$group" == 0123 ]]; then startup_fd=5; else startup_fd=6; fi
@@ -740,7 +749,7 @@ for arm in "${arms[@]}"; do
         sleep 2
     done
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out\n" "$arm" >&2; exit 1; }
-    if (( ${#cpu_opts[@]} )); then
+    if (( phase_lock )); then
         flock -u "$startup_fd"
         flock -s 5
         flock -s 6
@@ -806,7 +815,7 @@ PYMETA
     fi
     capture_hbm end
     cleanup
-    if (( ${#cpu_opts[@]} )); then exec 5>&- 6>&-; fi
+    if (( phase_lock )); then exec 5>&- 6>&-; fi
 done
 if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     report_args=()
