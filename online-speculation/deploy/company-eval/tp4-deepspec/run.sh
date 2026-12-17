@@ -196,7 +196,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -502,6 +502,9 @@ start_pypto() {
             spec_args+=(--orthrus-dual-view "$dual_view" --orthrus-verify-max-candidates "$verify_cap")
             if [[ -n "$core" && "${CORE_DRAFT_WINDOW_TOKENS:-0}" != 0 ]]; then
                 spec_args+=(--orthrus-draft-window-tokens "$CORE_DRAFT_WINDOW_TOKENS")
+                if [[ "${CORE_DRAFT_WINDOW_POLICY:-tail}" != tail ]]; then
+                    spec_args+=(--orthrus-draft-window-policy "$CORE_DRAFT_WINDOW_POLICY")
+                fi
             fi
         fi
     fi
@@ -546,6 +549,9 @@ start_pypto() {
         if (( ${#profile_opts[@]} )) && [[ "$spec" == orthrus ]]; then
             opts+=(-e PYPTO_ORTHRUS_PROFILE=k16 -e "ORTHRUS_DUAL_VIEW=$dual_view"
                 -v "$RUN_DIR/core-k16.env:$container_source/configs/orthrus-tp4-k16.env:ro")
+        fi
+        if [[ "${CORE_PAGED_HISTORY_NZ:-0}" == 1 ]]; then
+            opts+=(-e TP4_PAGED_HISTORY_NZ=1)
         fi
         opts+=(-e "TP4_EVAL_M64_VERIFY=$m64" -e "TP4_LONG_FUSED_VOCAB=${TP4_LONG_FUSED_VOCAB:-0}"
             -v "$jit_cache:/eval-jit-cache")
@@ -683,6 +689,16 @@ if [[ -n "$reuse_retake" ]]; then
     esac
 fi
 
+if [[ "$BENCH_SUITE" == agentx && -n "${CORE_AGENTX_BASELINE:-}" && "$arm_selection" == both ]]; then
+    decision=$("$BENCH_PYTHON" reuse-agentx.py "$CORE_AGENTX_BASELINE" "$RUN_DIR" "$MODEL_ROOT" \
+        "$BENCH_STATE/aiperf/trace-weka-full.json" "$NPU_DEVICES" "$VLLM_IMAGE/$docker_id/mtp3/tp4" "$CONCURRENCY")
+    case "$decision" in
+        reuse) arms=(orthrus) ;;
+        fill) arms=(mtp3 orthrus) ;;
+        *) exit 2 ;;
+    esac
+fi
+
 phase_lock=0
 if (( ${#cpu_opts[@]} )); then
     if [[ "${TP4_ALLOW_PARALLEL_STARTUP:-0}" == 1 ]]; then
@@ -776,7 +792,7 @@ for arm in "${arms[@]}"; do
             --orthrus-runtime-devices "$pypto_devices" \
             --launch-identity "$identity" --ready-timeout 10 "${smoke_flag[@]}" "${length_args[@]}"
     else
-        if [[ ! -d "$RUN_DIR/$arm" ]]; then
+        if [[ ! -d "$RUN_DIR/$arm" || "$BENCH_SUITE" == agentx ]]; then
             deployed_step=$STEP_BUDGET
             if [[ "$arm" == mtp3 ]]; then deployed_step=$vllm_step; fi
             bench - "$RUN_DIR/$arm-deployment.json" "$arm" "$NPU_DEVICES" "$MODEL_ROOT" "$identity" "${head_hash:-}" "$EVAL_CONTEXT" "$prefix_flag" "$deployed_step" "$KV_BUDGET" "$slots" <<'PYMETA'
@@ -837,7 +853,7 @@ if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" 
     if (( use_m64 )); then report_args=(--include-m64); fi
     bench bench.py report "${core_args[@]}" --output "$RUN_DIR" --concurrency "$CONCURRENCY" \
         "${smoke_flag[@]}" "${report_args[@]}" "${length_args[@]}"
-elif [[ "$BENCH_SUITE" == agentx && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
+elif [[ "$BENCH_SUITE" == agentx && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     bench blueprint-agentx.py --summarize "$RUN_DIR"
 elif [[ "$BENCH_SUITE" == blueprint && -d "$RUN_DIR/ar" && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     bench blueprint.py summarize --plan "$RUN_DIR/blueprint-plan.json" --profile "$BLUEPRINT_PROFILE" --out "$RUN_DIR"

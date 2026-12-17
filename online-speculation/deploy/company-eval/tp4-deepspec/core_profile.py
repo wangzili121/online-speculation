@@ -35,6 +35,12 @@ def capacity_plan(fixture, p, counts):
             cell = plan[f"{name}/c{count}"]
             if cell["status"] != "READY":
                 cell["reason"] = "insufficient prompts" if len(rows) < count else "PyPTO KV budget"
+    requested = os.getenv("CORE_CELLS", "")
+    if requested:
+        cells = requested.split(",")
+        if len(cells) != len(set(cells)) or not set(cells) <= plan.keys():
+            raise ValueError("Invalid requested benchmark cells")
+        plan = {key: value for key, value in plan.items() if key in cells}
     return plan
 
 
@@ -48,6 +54,10 @@ def profile(suite, counts, fixture=None):
         raise ValueError("Use separate service launches for the 8, 16 and 32 slot graphs")
     short = suite not in LONG
     dual = slots >= 16 and suite != "w16"
+    if os.getenv("CORE_GROUPED_CLOSED", "0") == "1":
+        if suite != "deepspec" or slots < 16:
+            raise ValueError("Grouped closed-loop requires DeepSpec C16/C32")
+        dual = False
     if suite == "deepspec-w8" and dual:
         raise ValueError("Use the main DeepSpec Dual-View arm at C16/C32")
     vllm_step = 2048 if short else 4096
@@ -80,6 +90,15 @@ def profile(suite, counts, fixture=None):
         raise ValueError("Draft window requires a long closed-loop profile")
     if window != "0":
         launch["draft_window_tokens"] = int(window)
+    policy = os.getenv("CORE_DRAFT_WINDOW_POLICY", "tail")
+    if policy not in ("tail", "mean") or (policy == "mean" and (window != "8192" or slots != 8)):
+        raise ValueError("Mean policy requires an 8192-token window and eight slots")
+    if policy != "tail":
+        launch["draft_window_policy"] = policy
+    if os.getenv("CORE_PAGED_HISTORY_NZ", "0") == "1":
+        if short:
+            raise ValueError("Paged history NZ is a long-context option")
+        launch["paged_history_nz"] = True
     cache = os.getenv("PYPTO_ORTHRUS_CACHE_TASK_ARGS", "1")
     if cache not in ("0", "1"):
         raise ValueError("PYPTO_ORTHRUS_CACHE_TASK_ARGS must be 0 or 1")
@@ -139,6 +158,8 @@ def check_config(cfg, p, *, legacy_c1=False):
             graph["draft_window_tokens"] = p["draft_window_tokens"]
         elif "draft_window_tokens" in cfg["orthrus"]:
             graph["draft_window_tokens"] = 0
+        if p.get("draft_window_policy") or "draft_window_policy" in cfg["orthrus"]:
+            graph["draft_window_policy"] = p.get("draft_window_policy", "tail")
         if p.get("prefix") and p["dual"]:
             expected.update(mixed_prefill_chunk_tokens=512, prefix_cache_policy="lru")
         for expected_fields, actual in ((expected, cfg), (graph, cfg["orthrus"])):

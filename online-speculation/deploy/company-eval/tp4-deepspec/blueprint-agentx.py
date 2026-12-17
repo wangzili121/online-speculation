@@ -2,6 +2,9 @@
 
 import argparse
 import json
+import re
+import shutil
+import time
 from pathlib import Path
 import subprocess
 from urllib.request import urlopen
@@ -39,14 +42,24 @@ def snapshot_metrics(url, cell, boundary):
 def run(args):
     args.out.mkdir(parents=True, exist_ok=True)
     read_json(args.trace)
-    write_json(args.out / "deployment.json", read_json(args.deployment))
-    write_json(args.out / "trace.json", read_json(args.trace))
+    for name, path in (("deployment.json", args.deployment), ("trace.json", args.trace)):
+        dest = args.out / name
+        payload = read_json(path)
+        if dest.exists() and read_json(dest) != payload:
+            raise ValueError(f"AgentX resume settings differ: {dest}")
+        write_json(dest, payload)
     failed = []
     concurrency_values = tuple(map(int, args.concurrency.split(",")))
     if len(set(concurrency_values)) != len(concurrency_values) or any(c not in range(1, 9) and c not in (16, 32) for c in concurrency_values):
         raise ValueError("AgentX client concurrency must be distinct and within 1–8, 16 or 32")
     for concurrency in concurrency_values:
         cell = args.out / f"c{concurrency}"
+        if cell.exists():
+            receipt = cell / "validation.json"
+            if receipt.is_file() and read_json(receipt).get("valid"):
+                print(f"Resume AgentX C{concurrency}: {cell}", flush=True)
+                continue
+            cell.rename(args.out / f"incomplete-c{concurrency}-{time.time_ns()}")
         cell.mkdir(exist_ok=False)
         command = [
             args.aiperf, "profile", "--scenario", "inferencex-agentx-mvp",
@@ -84,7 +97,28 @@ def run(args):
         raise SystemExit(f"Invalid AgentX cells: {failed}")
 
 
-def acceptance(cell):
+def mtp_counter(cell, metric):
+    try:
+        values = []
+        for boundary in ("before", "after"):
+            raw = (cell / f"metrics-{boundary}.txt").read_text()
+            matches = re.findall(rf"^{re.escape(metric)}(?:_total)?(?:\{{[^\n]*\}})?\s+(\S+)", raw, re.M)
+            if not matches:
+                return None
+            values.append(sum(int(float(v)) for v in matches))
+        return values[1] - values[0]
+    except (OSError, ValueError):
+        return None
+
+
+def acceptance(cell, arm="orthrus"):
+    if arm == "mtp3":
+        rounds = mtp_counter(cell, "vllm:spec_decode_num_drafts")
+        accepted = mtp_counter(cell, "vllm:spec_decode_num_accepted_tokens")
+        if not rounds or rounds < 0 or accepted is None or accepted < 0:
+            return None
+        return dict(rounds=rounds, accepted=accepted, accepted_per_request_round=accepted / rounds)
+
     try:
         before, after = (
             read_json(cell / f"metrics-{boundary}.txt")["tp4"]["speculative"]
@@ -99,30 +133,64 @@ def acceptance(cell):
     return dict(rounds=rounds, accepted=accepted, accepted_per_request_round=accepted / rounds)
 
 
+def mean_tpot(cell):
+    # AIPerf's record export exposes actual per-request decode duration.
+    path = cell / "aiperf/profile_export.jsonl"
+    if not path.is_file():
+        return None
+    values = []
+    with path.open() as stream:
+        for line in stream:
+            record = json.loads(line).get("metrics", {})
+            duration = record.get("decode_duration", {}).get("value")
+            tokens = record.get("output_sequence_length", {}).get("value")
+            if isinstance(duration, (float, int)) and isinstance(tokens, int) and tokens > 1:
+                values.append(duration / (tokens - 1))
+    return sum(values) / len(values) if values else None
+
+
 def summarize(root):
-    deployments = {arm: read_json(root / arm / "deployment.json") for arm in ARMS}
+    selected = ("ar", "mtp3", "orthrus") if (root / "ar").is_dir() else ("mtp3", "orthrus")
+    deployments = {arm: read_json(root / arm / "deployment.json") for arm in selected}
     fields = ("host", "physical_cards", "tp", "dp", "pd_mode", "model_index_sha256",
               "tokenizer_sha256", "model_context", "max_active", "prefix_cache")
-    for arm in ARMS:
-        if any(deployments[arm][key] != deployments["ar"][key] for key in fields):
+    for arm in selected:
+        if any(deployments[arm][key] != deployments["mtp3"][key] for key in fields):
             raise ValueError(f"Unmatched AgentX deployment: {arm}")
-    traces = {arm: read_json(root / arm / "trace.json") for arm in ARMS}
-    if any(trace != traces["ar"] for trace in traces.values()):
+    traces = {arm: read_json(root / arm / "trace.json") for arm in selected}
+    if any(trace != traces["mtp3"] for trace in traces.values()):
         raise ValueError("AgentX services used different trace manifests")
     cells = {}
-    for arm in ARMS:
+    for arm in selected:
         for cell in sorted((root / arm).glob("c[0-9]*")):
             receipt = read_json(cell / "validation.json")
             profile = cell / "aiperf/profile_export_aiperf.json"
             data = read_json(profile) if profile.is_file() else {}
             keys = ("output_token_throughput", "time_to_first_token", "inter_token_latency",
-                    "request_latency", "request_count", "error_request_count", "cancelled_request_count",
+                    "request_latency", "time_per_output_token", "request_count", "error_request_count", "cancelled_request_count",
                     "overall_usage_prompt_cache_read_pct", "context_overflow_count")
             cells.setdefault(cell.name, {})[arm] = dict(
                 validation=receipt, metrics={key: data[key] for key in keys if key in data},
             )
+            tpot = mean_tpot(cell)
+            if tpot is not None:
+                cells[cell.name][arm]["metrics"]["time_per_output_token"] = {"avg": tpot, "unit": "ms"}
+            if arm in ("orthrus", "mtp3"):
+                cells[cell.name][arm]["acceptance"] = acceptance(cell, arm)
+            if arm == "mtp3":
+                cells[cell.name][arm]["preemptions"] = mtp_counter(cell, "vllm:num_preemptions")
             if arm == "orthrus":
-                cells[cell.name][arm]["acceptance"] = acceptance(cell)
+                try:
+                    before, after = (read_json(cell / f"metrics-{boundary}.txt")["tp4"]
+                                     for boundary in ("before", "after"))
+                    cells[cell.name][arm]["runtime_checks"] = {
+                        key: after[part][key] - before[part][key]
+                        for part, key in (("speculative", "nonfinite_fallbacks"),
+                                          ("speculative", "capacity_fallbacks"), ("cache", "decode_grant_stalls"))
+                        if key in before.get(part, {}) and key in after.get(part, {})
+                    }
+                except (OSError, KeyError, TypeError, ValueError):
+                    pass
     gains = {}
     for cell, arms in cells.items():
         rates = {
@@ -136,7 +204,7 @@ def summarize(root):
                 for arm, rate in rates.items() if arm != "orthrus" and rate
             }
     write_json(root / "summary.json", dict(
-        deployments=deployments, trace=traces["ar"], cells=cells, orthrus_gain_pct=gains,
+        deployments=deployments, trace=traces["mtp3"], cells=cells, orthrus_gain_pct=gains,
     ))
 
 

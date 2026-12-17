@@ -324,6 +324,8 @@ async def run(args):
                     args.length_reference, dataset_rows, dataset, header["fixture_sha256"], fixture["model_files"], args.cards
                 )
             for concurrency in args.concurrency:
+                if audit and f"{dataset}/c{concurrency}" not in plan:
+                    continue
                 if audit and plan[f"{dataset}/c{concurrency}"]["status"] != "READY":
                     print(f"SKIPPED_KV {dataset} c{concurrency}", flush=True)
                     continue
@@ -331,6 +333,19 @@ async def run(args):
                 path = args.output / args.arm / dataset / f"c{concurrency}.json"
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
                                   launch=args.launch_identity, length_reference_sha256=reference_hash, **header)
+                if os.getenv("CORE_MTP_MATCH_LENGTH") == "1" and args.arm == "orthrus":
+                    reference = (args.output / "mtp3" / dataset / f"c{concurrency}.json").read_bytes()
+                    report = json.loads(reference)
+                    records = report["requests"]
+                    if (report["provenance"]["output_policy"] != "natural"
+                            or [(r["id"], len(r["tokens"])) for r in rows] !=
+                               [(r["id"], r["prompt_tokens"]) for r in records]):
+                        raise ValueError("MTP3 length reference differs from frozen input")
+                    lengths = [r["completion_tokens"] for r in records]
+                    if any(type(n) is not int or not 1 <= n <= max_tokens for n in lengths):
+                        raise ValueError("Invalid reference output lengths")
+                    rows = [dict(row, fixed_output_tokens=n) for row, n in zip(rows, lengths)]
+                    provenance.update(output_policy="fixed_mtp_length", length_reference_sha256=digest(reference))
                 if path.exists():
                     raw = path.read_bytes()
                     saved = json.loads(raw)
@@ -434,6 +449,8 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         if length_reference is not None:
             serial_hash = digest((length_reference / "ar" / dataset / "c1.json").read_bytes())
         for active in concurrency:
+            if audit and f"{dataset}/c{active}" not in plan:
+                continue
             if audit and plan[f"{dataset}/c{active}"]["status"] != "READY":
                 skipped.append(f"{dataset}/c{active}")
                 continue
@@ -454,6 +471,14 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
                 if (not core or profile["cap"] not in (7, 15) or reuse_long["profile"] != dict(profile, cap=22-profile["cap"])
                         or reuse_long["reports"][str(Path("mtp3") / filename)] != digest(baseline_bytes)):
                     raise ValueError(f"Invalid reused MTP3 for {dataset} c{active}")
+            if os.getenv("CORE_MTP_MATCH_LENGTH") == "1":
+                if (base["provenance"]["output_policy"] != "natural"
+                        or orthrus["provenance"]["output_policy"] != "fixed_mtp_length"
+                        or orthrus["provenance"]["length_reference_sha256"] != digest(baseline_bytes)
+                        or [r["completion_tokens"] for r in base["requests"]] !=
+                           [r["completion_tokens"] for r in orthrus["requests"]]):
+                    raise ValueError("MTP3 matched output lengths not satisfied")
+                compared = tuple(k for k in compared if k not in ("output_policy", "length_reference_sha256"))
             if any(base["provenance"][k] != orthrus["provenance"][k] for k in compared):
                 raise ValueError(f"Unmatched settings for {dataset} c{active}")
             left, right = base["requests"], orthrus["requests"]
@@ -525,6 +550,8 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         writer.writeheader()
         writer.writerows(table)
     output_policy = "按串行 AR 的逐题输出长度生成，忽略 EOS" if length_reference else "自然 EOS"
+    if os.getenv("CORE_MTP_MATCH_LENGTH") == "1":
+        output_policy = "Orthrus 按同并发 MTP3 自然 EOS 逐题长度生成；MTP3 沿用原自然 EOS 计时"
     lines = ["# TP4 Qwen3.8-27B SSE", "", output_policy, ""]
     if core:
         lines.extend([f"K16，每轮最多验证 {profile['cap']} 个候选，{profile['slots']} 槽，"

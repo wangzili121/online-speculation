@@ -19,7 +19,7 @@ def load(path):
 
 def comparable(profile):
     return {key: value for key, value in profile.items()
-            if key not in ("cap", "draft_window_tokens")}
+            if key not in ("cap", "draft_window_tokens", "draft_window_policy", "paged_history_nz", "dual", "step")}
 
 
 def entry(root, relative, raw, profile):
@@ -49,7 +49,8 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash):
     plan = core_profile.capacity_plan(fixture, p, counts)
     old_plan_path = source / "kv-effective.json"
     old_plan = load(old_plan_path) if old_plan_path.exists() else plan
-    require(plan.keys() == old_plan.keys(), "different capacity cells")
+    require(plan.keys() <= old_plan.keys(), "missing historical capacity cells")
+    old_plan = {key: old_plan[key] for key in plan}
     old_launch = mtp_launch + "/core-" + digest((source / "core-profile.json").read_bytes())
     # Validate the old Orthrus head whenever any completed Orthrus report exists.
     for path in source.glob("orthrus/*/c*.json"):
