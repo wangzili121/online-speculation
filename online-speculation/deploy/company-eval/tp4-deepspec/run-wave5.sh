@@ -185,7 +185,6 @@ agentx() {
 run_long_core() {
     run_longswe_core
     run_speed_core
-    agentx 1,4,8 0
 }
 run_long_high() {
     local c reference
@@ -208,6 +207,9 @@ run_long_high() {
             echo "EXPERIMENTAL FAILED: speed C$c (core results retained)" >&2
     done
     report speed
+}
+run_agentx_high() {
+    local c
     for c in 16 32; do
         agentx "$c" 1 || echo "EXPERIMENTAL FAILED: AgentX C$c (core results retained)" >&2
     done
@@ -221,4 +223,9 @@ else
     phase pypto; run_long_core
     phase vllm; run_long_high
     phase pypto; run_long_high
+    # Finish both fixed-fixture suites before starting the timed trajectory runs.
+    phase vllm; agentx 1,4,8 0
+    phase pypto; agentx 1,4,8 0
+    phase vllm; run_agentx_high
+    phase pypto; run_agentx_high
 fi
