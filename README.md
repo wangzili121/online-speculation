@@ -42,4 +42,4 @@ RESULT=/workspace/models/wangzili/orthrus-eval-work/wave5-gate-$(date +%Y%m%d-%H
 bash yellow_run.sh
 ```
 
-`yellow_run.sh` 沿用黄区现有镜像启动、驱动挂载、HCCL 网卡定位，独立产生新目录中的四份 K16 物理分片和 96-token 自然门控结果。脚本和真实公开 LongSWE 输入已在白区 vLLM 0.32 V1 参考运行时实测；黄区 rc1 和冻结高接受 head 尚待实际复跑。若黄区 runtime 接口存在差异，保留 `run.log` 和异常回执。
+`yellow_run.sh` 沿用黄区现有镜像启动、驱动挂载、HCCL 网卡定位，并将容器工作目录设为可写的 `/results`（黄区 rc1 会创建 `runtime/report`）。独立产生新目录中的四份 K16 物理分片和 96-token 自然门控结果。若第一次运行已转换 `head-tp4-k16/manifest.json`，可通过 `HEAD=/第一次结果目录/head-tp4-k16` 复用已转换权重，并为 RESULT 指定新目录。脚本和真实公开 LongSWE 输入已在白区 vLLM 0.32 V1 参考运行时实测；黄区 rc1 和冻结高接受 head 尚待实际复跑。若黄区 runtime 接口存在差异，保留 `run.log` 和异常回执。
