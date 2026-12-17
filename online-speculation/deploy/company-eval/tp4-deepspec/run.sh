@@ -198,7 +198,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -509,7 +509,7 @@ start_pypto() {
         fi
         if [[ "$spec" == orthrus-m64 ]]; then m64=1; fi
         spec_args=(--speculative-method orthrus --orthrus-head "$ORTHRUS_HEAD")
-        if (( native_mtp )); then
+        if (( native_mtp )) || [[ "${CORE_WAVE5_PAIR:-0}" == 1 ]]; then
             spec_args+=(--kv-pool-tokens "$KV_BUDGET")
             if [[ "$prefix_flag" == --enable-prefix-caching ]]; then spec_args+=(--prefix-cache-entries 16); fi
         fi
@@ -716,8 +716,18 @@ else
     mtp_identity="$VLLM_IMAGE/${docker_id:-}/mtp3/tp4"
 fi
 if [[ -n "$reuse_retake" ]]; then
-    decision=$(BENCH_HOST=$(hostname) "$BENCH_PYTHON" retake_baseline.py "$reuse_retake" "$RUN_DIR" \
-        "$NPU_DEVICES" "$CONCURRENCY" "$mtp_identity" "$head_hash")
+    if ! decision=$(BENCH_HOST=$(hostname) "$BENCH_PYTHON" retake_baseline.py "$reuse_retake" "$RUN_DIR" \
+        "$NPU_DEVICES" "$CONCURRENCY" "$mtp_identity" "$head_hash"); then
+        if [[ "${CORE_WAVE5_PAIR:-0}" != 1 || -e "$RUN_DIR/retake-mtp-reuse.json" || -e "$RUN_DIR/mtp3" || -e "$RUN_DIR/kv-effective.json" ]]; then
+            exit 2
+        fi
+        if [[ "${CORE_MTP_MATCH_LENGTH:-0}" == 1 ]]; then
+            echo "Rejected matched-length natural baseline; cannot choose a different cohort silently." >&2
+            exit 2
+        fi
+        echo "Historical MTP3 reuse rejected; measuring this cohort on its assigned cards." >&2
+        decision=fill
+    fi
     case "$decision" in
         reuse) arms=(orthrus) ;;
         fill) arms=(mtp3 orthrus) ;;
@@ -733,6 +743,30 @@ if (( ! native_mtp )) && [[ "$BENCH_SUITE" == agentx && -n "${CORE_AGENTX_BASELI
         fill) arms=(mtp3 orthrus) ;;
         *) exit 2 ;;
     esac
+fi
+
+if (( native_mtp )) && [[ -n "${CORE_ORTHRUS_BASELINE:-}" ]]; then
+    orth_identity="$GIT_REV/$pypto_id/$head_hash/orthrus/tp4"
+    if [[ -n "${orthrus_source_id:-}" ]]; then orth_identity="$orth_identity/deepspec-verifier-$orthrus_source_id"; fi
+    if [[ "$BENCH_SUITE" == agentx ]]; then
+        cp "$BENCH_STATE/aiperf/trace-weka-full.json" "$RUN_DIR/agentx-trace.json"
+        "$BENCH_PYTHON" reuse_orthrus.py "$CORE_ORTHRUS_BASELINE" "$RUN_DIR" \
+            "$NPU_DEVICES" "$CONCURRENCY" "$head_hash" "$orth_identity" --agentx
+    else
+        BENCH_HOST=$(hostname) "$BENCH_PYTHON" reuse_orthrus.py "$CORE_ORTHRUS_BASELINE" "$RUN_DIR" \
+            "$NPU_DEVICES" "$CONCURRENCY" "$head_hash" "$orth_identity"
+        if "$BENCH_PYTHON" -c 'import json,sys; sys.exit(bool(json.load(open(sys.argv[1]))["reports"]))' "$RUN_DIR/orth-reuse.json"; then
+            "$BENCH_PYTHON" -c 'from pathlib import Path; import sys,json; from prepare import write_json; p=Path(sys.argv[1]); write_json(p/"kv-effective.json",json.loads((p/"orth-reuse.json").read_bytes())["plan"])' "$RUN_DIR"
+            printf 'SKIPPED_KV\n' >"$RUN_DIR/resource-status.txt"
+            exit 0
+        fi
+    fi
+    remaining=()
+    for arm in "${arms[@]}"; do
+        [[ "$arm" != orthrus ]] || continue
+        remaining+=("$arm")
+    done
+    arms=("${remaining[@]}")
 fi
 
 phase_lock=0

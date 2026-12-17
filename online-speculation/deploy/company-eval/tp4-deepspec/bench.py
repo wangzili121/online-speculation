@@ -13,6 +13,7 @@ from time import monotonic, perf_counter_ns
 
 import core_profile
 import native_mtp
+import reuse_orthrus
 import retake_baseline
 import kv_audit
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
@@ -293,7 +294,7 @@ async def run(args):
                 expected.pop("speculative_method")
             if profile:
                 expected.update(max_num_batched_tokens=profile["step"], kv_admission_budget_tokens=profile["kv"])
-                if native_mtp.enabled():
+                if native_mtp.enabled() or profile.get("paired_kv_pool"):
                     expected["kv_pool_tokens"] = profile["kv"]
             if any(cfg.get(key) != value for key, value in expected.items()):
                 raise ValueError(f"Unexpected effective PyPTO config: {cfg}")
@@ -316,6 +317,12 @@ async def run(args):
                 if needed > available:
                     entry.update(status="SKIPPED_KV", reason="PyPTO MTP3 KV capacity" if native_mtp.enabled() else "vLLM KV capacity",
                                  required_tokens=needed, budget=available)
+            orth_receipt = args.output / "orth-reuse.json"
+            if orth_receipt.is_file():
+                source_plan = json.loads(orth_receipt.read_bytes())["plan"]
+                for cell, historical in source_plan.items():
+                    if historical["status"] != "READY":
+                        plan[cell] = historical
             if effective_plan.is_file() and json.loads(effective_plan.read_bytes()) != plan:
                 raise ValueError("MTP3 capacity changed during resume. Use a new stage directory.")
             write_json(effective_plan, plan)
@@ -346,11 +353,14 @@ async def run(args):
                 path = args.output / args.arm / dataset / f"c{concurrency}.json"
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
                                   launch=args.launch_identity, length_reference_sha256=reference_hash, **header)
-                if os.getenv("CORE_MTP_MATCH_LENGTH") == "1" and args.arm == "orthrus":
-                    reference = (args.output / "mtp3" / dataset / f"c{concurrency}.json").read_bytes()
+                matched_native = (native_mtp.enabled() and (args.output/"orth-reuse.json").is_file()
+                                  and args.arm == "mtp3")
+                if os.getenv("CORE_MTP_MATCH_LENGTH") == "1" and (args.arm == "orthrus" or matched_native):
+                    reference_arm = "orthrus" if matched_native else "mtp3"
+                    reference = (args.output / reference_arm / dataset / f"c{concurrency}.json").read_bytes()
                     report = json.loads(reference)
                     records = report["requests"]
-                    if (report["provenance"]["output_policy"] != "natural"
+                    if (report["provenance"]["output_policy"] != ("fixed_mtp_length" if matched_native else "natural")
                             or [(r["id"], len(r["tokens"])) for r in rows] !=
                                [(r["id"], r["prompt_tokens"]) for r in records]):
                         raise ValueError("MTP3 length reference differs from frozen input")
@@ -358,7 +368,8 @@ async def run(args):
                     if any(type(n) is not int or not 1 <= n <= max_tokens for n in lengths):
                         raise ValueError("Invalid reference output lengths")
                     rows = [dict(row, fixed_output_tokens=n) for row, n in zip(rows, lengths)]
-                    provenance.update(output_policy="fixed_mtp_length", length_reference_sha256=digest(reference))
+                    provenance.update(output_policy="fixed_orth_length" if matched_native else "fixed_mtp_length",
+                                      length_reference_sha256=digest(reference))
                 if path.exists():
                     raw = path.read_bytes()
                     saved = json.loads(raw)
@@ -473,7 +484,9 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
             filename = Path(dataset) / f"c{active}.json"
             baseline_bytes = (output / "mtp3" / filename).read_bytes()
             base = json.loads(baseline_bytes)
-            orthrus = json.loads((output / "orthrus" / filename).read_bytes())
+            orth_bytes = (output / "orthrus" / filename).read_bytes()
+            orthrus = json.loads(orth_bytes)
+            orth_reused = reuse_orthrus.entry(output, Path("orthrus") / filename, orth_bytes, profile) if core else None
             compared = common
             retaken = retake_baseline.entry(output, Path("mtp3") / filename, baseline_bytes, profile) if core else None
             baseline_profile = profile if core else None
@@ -487,10 +500,18 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
                 if (not core or profile["cap"] not in (7, 15) or reuse_long["profile"] != dict(profile, cap=22-profile["cap"])
                         or reuse_long["reports"][str(Path("mtp3") / filename)] != digest(baseline_bytes)):
                     raise ValueError(f"Invalid reused MTP3 for {dataset} c{active}")
+            if orth_reused:
+                compared = tuple(key for key in compared if key != "core_profile")
+                if orthrus["provenance"]["launch"] != orth_reused["launch"]:
+                    raise ValueError("Reused Orthrus launch differs from receipt")
             if os.getenv("CORE_MTP_MATCH_LENGTH") == "1":
-                if (base["provenance"]["output_policy"] != "natural"
-                        or orthrus["provenance"]["output_policy"] != "fixed_mtp_length"
-                        or orthrus["provenance"]["length_reference_sha256"] != digest(baseline_bytes)
+                if orth_reused:
+                    valid_reference = (base["provenance"]["output_policy"] == "fixed_orth_length"
+                                       and base["provenance"]["length_reference_sha256"] == digest(orth_bytes))
+                else:
+                    valid_reference = (base["provenance"]["output_policy"] == "natural"
+                                       and orthrus["provenance"]["length_reference_sha256"] == digest(baseline_bytes))
+                if (not valid_reference or orthrus["provenance"]["output_policy"] != "fixed_mtp_length"
                         or [r["completion_tokens"] for r in base["requests"]] !=
                            [r["completion_tokens"] for r in orthrus["requests"]]):
                     raise ValueError("MTP3 matched output lengths not satisfied")
@@ -503,7 +524,7 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
             row = dict(dataset=dataset, concurrency=active, requests=len(left))
             if core:
                 if (base["provenance"]["core_profile"] != (reuse_long["profile"] if reuse_long else baseline_profile)
-                        or orthrus["provenance"]["core_profile"] != profile):
+                        or orthrus["provenance"]["core_profile"] != (orth_reused["profile"] if orth_reused else profile)):
                     raise ValueError("Results from a different serving profile")
                 row.update(profile)
             for prefix, result in (("mtp3", base), ("orthrus", orthrus)):
@@ -567,7 +588,9 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         writer.writerows(table)
     output_policy = "按串行 AR 的逐题输出长度生成，忽略 EOS" if length_reference else "自然 EOS"
     if os.getenv("CORE_MTP_MATCH_LENGTH") == "1":
-        output_policy = "Orthrus 按同并发 MTP3 自然 EOS 逐题长度生成；MTP3 沿用原自然 EOS 计时"
+        output_policy = ("原生 MTP3 按阶段 1 已冻结的 Orthrus 逐题输出长度生成，忽略 EOS；复用阶段 1 Orthrus 实测"
+                         if (output/"orth-reuse.json").is_file() else
+                         "Orthrus 按同并发 MTP3 自然 EOS 逐题长度生成；MTP3 沿用原自然 EOS 计时")
     lines = ["# TP4 Qwen3.8-27B SSE", "", output_policy, ""]
     if core:
         lines.extend([f"K16，每轮最多验证 {profile['cap']} 个候选，{profile['slots']} 槽，"

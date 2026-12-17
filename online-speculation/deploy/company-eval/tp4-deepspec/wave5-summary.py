@@ -24,6 +24,8 @@ def main():
     args = parser.parse_args()
     native = (args.root / "wave5-backend.txt").is_file() and (args.root / "wave5-backend.txt").read_text().strip() == "pypto"
     writer = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
+    if native:
+        print("Native MTP3: the upstream fused batch-verification fast route is limited to the 8192-start page; legacy TP4_MTP_FUSED_VERIFY remains disabled.", file=sys.stderr)
     writer.writerow(("mode", "dataset", "C", "MTP3_tok/s", "Orthrus_tok/s", "vs_MTP3_pct",
                      "MTP3_TTFT_ms", "Orthrus_TTFT_ms", "MTP3_TPOT_ms", "Orthrus_TPOT_ms",
                      "MTP3_accept", "Orthrus_accept", "MTP3异常/抢占", "Orthrus_capacity_fallback",
@@ -57,7 +59,9 @@ def main():
                               if entry["status"] == "SKIPPED_KV" else "PENDING")
                     writer.writerow((label, name, c, *["—"]*12, status))
     if args.suite == "agentx":
-        summaries = sorted((args.root/"agentx").glob("c*/summary.json")) if native else [args.root/"agentx"/"summary.json"]
+        summaries = sorted((args.root/"agentx").glob("c*/summary.json"))
+        if not summaries and (args.root/"agentx"/"summary.json").is_file():
+            summaries = [args.root/"agentx"/"summary.json"]
         merged = {"cells": {}, "orthrus_gain_pct": {}}
         for path in summaries:
             part = json.loads(path.read_bytes())
@@ -95,10 +99,6 @@ def main():
                   file=sys.stderr)
         return
     if args.suite == "deepspec" and not native:
-        for width in (16,8):
-            path = args.previous_deep/f"deep/main/w{width}/deepspec-full/c1-4-8"
-            if (path/"summary.csv").is_file():
-                render(path, f"dc38dd7-W{width}-reused")
         for c in (16,32):
             path = args.previous_deep/f"deep/wide/w8/deepspec-full/c{c}"
             if not (path/"summary.csv").is_file():

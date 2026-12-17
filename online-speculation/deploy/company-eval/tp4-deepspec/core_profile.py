@@ -106,6 +106,8 @@ def profile(suite, counts, fixture=None):
         raise ValueError("PYPTO_ORTHRUS_CACHE_TASK_ARGS must be 0 or 1")
     if cache == "0":
         launch["cache_task_args"] = False
+    if os.getenv("CORE_WAVE5_PAIR") == "1":
+        launch["paired_kv_pool"] = True
     if native_mtp.enabled():
         launch["mtp_backend"] = "pypto"
         launch["mtp_flags"] = native_mtp.flags(slots)
@@ -158,6 +160,8 @@ def check_config(cfg, p, *, legacy_c1=False):
                     kv_admission_budget_tokens=p["kv"], kv_page_tokens=128, prefix_cache=p.get("prefix", False),
                     mtp_draft_count=0)
     if not legacy_c1:
+        if p.get("paired_kv_pool"):
+            expected["kv_pool_tokens"] = p["kv"]
         graph = dict(block_size=16, verify_max_candidates=p["cap"], dual_view=p["dual"],
                      short_split_verify=p["context"] == CONTEXT and not p["dual"])
         if p.get("draft_window_tokens"):

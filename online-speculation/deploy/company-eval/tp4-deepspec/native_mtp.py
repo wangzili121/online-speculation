@@ -2,6 +2,10 @@
 import os
 
 # docs/tp4-mtp3-interval.md: fused MTP3, compact verifier and upstream optimizations.
+# TP4_MTP_FUSED_VERIFY is intentionally not enabled: the legacy per-request
+# branch precedes fused_round in TP4MTPRuntime.decode, and adds another graph.
+# It is not in the current documented 24+1 launch profile. A CLI check alone
+# does not establish state-commit correctness or HBM headroom for their combination.
 FLAGS = (
     "TP4_MTP_ALIGNED_PREFILL", "TP4_MTP_DECODE_BURST",
     "TP4_MTP_REUSE_SUBMITS", "TP4_MTP_REUSE_SINGLE_SUBMITS",

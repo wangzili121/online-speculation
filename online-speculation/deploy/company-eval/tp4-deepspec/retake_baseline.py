@@ -18,7 +18,7 @@ def load(path):
 
 
 def comparable(profile):
-    excluded = {"cap", "draft_window_tokens", "draft_window_policy", "paged_history_nz", "dual"}
+    excluded = {"cap", "draft_window_tokens", "draft_window_policy", "paged_history_nz", "dual", "paired_kv_pool"}
     if profile.get("mtp_backend") != "pypto":
         excluded.add("step")
     return {key: value for key, value in profile.items() if key not in excluded}
