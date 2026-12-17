@@ -85,10 +85,10 @@ if [[ "$lane" == deep ]]; then
     stage deepspec wide 16 8 "$old/deep/wide/w8/deepspec-full/c16"
     stage deepspec wide 32 8 "$old/deep/wide/w8/deepspec-full/c32"
 else
-    for phase in main extension; do
-        if [[ "$phase" == main ]]; then counts=8,4; else counts=1; fi
-        label="c${counts//,/-}"
-        for suite in speed longswe; do
+    for suite in longswe speed; do
+        for phase in main extension; do
+            if [[ "$phase" == main ]]; then counts=8,4; else counts=1; fi
+            label="c${counts//,/-}"
             stage "$suite" "$phase" "$counts" 16 "$old/long/$phase/w8/$suite-full-w8/$label"
             stage "$suite" "$phase" "$counts" 8 "$root/$phase/w16/$suite-full-w16/$label"
         done
