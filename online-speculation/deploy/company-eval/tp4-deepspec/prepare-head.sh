@@ -81,7 +81,9 @@ if [[ ! -d "$target" ]]; then
             "$model" "$here/../modelscope-shards.json" "$scratch/model-view" >&2
         model_mounts=(-v "$model:/model-assets:ro" -v "$scratch/model-view:/model:ro")
     fi
-    docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
+    cpu_opts=()
+    if [[ -n "${TP4_BOUND_CPUS:-}" ]]; then cpu_opts+=(--cpuset-cpus "$TP4_BOUND_CPUS"); fi
+    docker run "${cpu_opts[@]}" --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
         -e HOME=/tmp -e OMP_NUM_THREADS=4 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
         -v "$head_source:/checkpoint:ro" "${model_mounts[@]}" \
         -v "$(dirname "$here"):/company:ro" -v "$HEAD_CONVERTER_DIR:/convert-src:ro" \
