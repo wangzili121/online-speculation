@@ -95,10 +95,6 @@ docker run "${opts[@]}" --entrypoint /bin/bash "$PYPTO_IMAGE" -ec '
     unset ASCEND_RT_VISIBLE_DEVICES
     export PYTHON=/opt/orthrus-runtime/bin/python PYTHONPATH="/eval:${PYTHONPATH:-}"
     cd /result/serving
-    if ! "$PYTHON" -c "import matplotlib" >/dev/null 2>&1 && ! "$PYTHON" -c "import PIL" >/dev/null 2>&1; then
-        "$PYTHON" -m pip install --target /result/plot-deps --disable-pip-version-check pillow
-        export PYTHONPATH="/result/plot-deps:$PYTHONPATH"
-    fi
     if [[ ! -f /result/head/manifest.json ]]; then
         "$PYTHON" -m benchmarks.prepare_orthrus_online_head --model "$1" --head /raw-head --output /result/head
     fi

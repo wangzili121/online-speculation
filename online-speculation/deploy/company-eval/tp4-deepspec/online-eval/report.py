@@ -75,10 +75,17 @@ def plots(root,data):
 
 
 def pillow_plots(root,data):
-    from PIL import Image, ImageDraw
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        Image = ImageDraw = None
+        from png_canvas import Canvas
     colors=['#2368ad','#e78c21','#0c927d','#bc4475','#7456a4']
     def plot(name,panels):
-        im=Image.new('RGB',(1200,420*len(panels)),'white');d=ImageDraw.Draw(im)
+        if Image is None:
+            im=Canvas((1200,420*len(panels)));d=im
+        else:
+            im=Image.new('RGB',(1200,420*len(panels)),'white');d=ImageDraw.Draw(im)
         for i,(title,ys) in enumerate(panels):
             top=420*i;left=80;right=1140;bottom=top+340;start=top+60
             xmax=max(max(x) for _,x,y in ys); ymin=min(min(y) for _,x,y in ys);ymax=max(max(y) for _,x,y in ys); span=max(ymax-ymin,.01)
