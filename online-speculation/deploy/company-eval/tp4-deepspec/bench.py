@@ -269,6 +269,8 @@ async def run(args):
     header = result_header(data, fixture, args.smoke, args.cards, args.length_reference is not None)
     if profile:
         header["core_profile"] = profile
+    if os.getenv("CORE_PR27_SMOKE") == "1":
+        header["diagnostic_sample_count"] = 8
     max_tokens = header["max_tokens"]
     slots = profile["slots"] if profile else 8
     timeout = 3600 if fixture["context"] > CONTEXT else 240
@@ -350,6 +352,8 @@ async def run(args):
                     print(f"SKIPPED_KV {dataset} c{concurrency}", flush=True)
                     continue
                 rows = dataset_rows[:concurrency] if args.smoke else dataset_rows
+                if os.getenv("CORE_PR27_SMOKE") == "1":
+                    rows = rows[:8]
                 path = args.output / args.arm / dataset / f"c{concurrency}.json"
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
                                   launch=args.launch_identity, length_reference_sha256=reference_hash, **header)

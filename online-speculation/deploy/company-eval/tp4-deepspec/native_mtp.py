@@ -26,6 +26,8 @@ def enabled():
 def flags(slots):
     result = dict.fromkeys(FLAGS, 1)
     result["TP4_MTP_WIDE_ROUND"] = int(slots == 32)
+    if os.getenv("CORE_PR27") == "1":
+        result.update(TP4_MTP_PAGED_ROUND=1, TP4_MTP_SHORT_PREFILL=1)
     return result
 
 
@@ -34,11 +36,13 @@ def counters(payload):
     metrics = tp4.get("mtp") or tp4["cache"]["mtp"]
     if not metrics["enabled"] or metrics["draft_count"] != 3:
         raise ValueError("Expected native TP4 MTP3 counters")
+    if os.getenv("CORE_PR27") == "1" and not metrics.get("paged_round"):
+        raise ValueError("PR27 paged MTP3 round is not active")
     result = {name: int(metrics[key]) for name, key in
               (("rounds", "rounds"), ("proposed", "proposed_tokens"), ("accepted", "accepted_tokens"))}
     for key in ("target_replay_mismatches", "prefix_fallbacks", "prefix_restore_failures",
                 "skipped_draft_tokens", "target_batch_launches", "draft_batch_launches",
-                "full_32_verify_steps"):
+                "full_32_verify_steps", "target_batch_requests", "target_packed_commits", "prefix_restore_batches"):
         if key in metrics:
             result[key] = int(metrics[key])
     for key in ("errors", "cancelled"):

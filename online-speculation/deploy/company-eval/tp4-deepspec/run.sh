@@ -20,7 +20,7 @@ if [[ "${CORE_MTP_BACKEND:-vllm}" == pypto ]]; then native_mtp=1; fi
 cpu_opts=()
 group=${NPU_DEVICES//,/}
 if [[ "${TP4_PARALLEL:-0}" == 1 ]]; then
-    cpus=$("$BENCH_PYTHON" cpu_layout.py "$group")
+    cpus=${TP4_EVAL_CPUSET:-$("$BENCH_PYTHON" cpu_layout.py "$group")}
     cpu_opts=(--cpuset-cpus "$cpus")
     echo "TP4 group $group CPU affinity $cpus"
 fi
@@ -198,7 +198,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -486,16 +486,23 @@ start_pypto() {
     local spec="$1"
     shift
     local server_source="$PYPTO_REPO/$PYPTO_SUBDIR" container_source="/serving/$PYPTO_SUBDIR" m64=0
-    local abi jit_cache
+    local abi jit_cache server_repo="$PYPTO_REPO" server_rev="$PYPTO_REV"
+    if [[ "$spec" == mtp3 && "${CORE_PR27:-0}" == 1 ]]; then
+        server_repo="$BENCH_STATE/serving-$PR27_SOURCE_REV"
+        server_rev="$PR27_SOURCE_REV"
+        [[ $(git -C "$server_repo" rev-parse HEAD) == "$server_rev" ]] && git -C "$server_repo" diff --quiet HEAD -- "$PYPTO_SUBDIR" || return 2
+        server_source="$server_repo/$PYPTO_SUBDIR"
+    fi
     abi=$(printf '%s\n' "$pypto_id" "$slots" "$EVAL_CONTEXT" "$KV_BUDGET" "$STEP_BUDGET" "$prefix_flag" \
         "${TP4_LONG_FUSED_VOCAB:-0}" "${orthrus_source_id:-}" "${env_digest:-}" | sha256sum | cut -d ' ' -f1)
-    jit_cache="${PYPTO_CACHE_DIR:-$BENCH_STATE/jit}/$PYPTO_REV/$PYPTO_CORE_PIN/$SIMPLER_PIN/$spec/$abi"
+    jit_cache="${PYPTO_CACHE_DIR:-$BENCH_STATE/jit}/$server_rev/$PYPTO_CORE_PIN/$SIMPLER_PIN/$spec/$abi"
     mkdir -p "$jit_cache"
     jit_cache=$(cd "$jit_cache" && pwd -P)
     printf '%s\n' "$jit_cache" >"$RUN_DIR/$spec-jit-path.txt"
     local spec_args=(--speculative-method none)
     local native_flags=()
     if [[ "$spec" == mtp3 ]] && (( native_mtp )); then
+        if [[ "${CORE_PR27:-0}" == 1 ]]; then spec_args=(); fi
         spec_args+=(--mtp-draft-count 3 --kv-pool-tokens "$KV_BUDGET")
         if [[ "$prefix_flag" == --enable-prefix-caching ]]; then
             spec_args+=(--prefix-cache-entries 16)
@@ -569,12 +576,16 @@ start_pypto() {
             opts+=(-e TP4_PAGED_HISTORY_NZ=1)
         fi
         for flag in "${native_flags[@]}"; do opts+=(-e "$flag"); done
+        if [[ "${CORE_PR27:-0}" == 1 ]]; then
+            opts+=(-e HCCL_IF_BASE_PORT -e HCCL_HOST_SOCKET_PORT_RANGE -e HCCL_NPU_SOCKET_PORT_RANGE -e TMPDIR=/work/tmp)
+            mkdir -p "$RUN_DIR/pypto-work/tmp"
+        fi
         opts+=(-e "TP4_EVAL_M64_VERIFY=$m64" -e "TP4_LONG_FUSED_VOCAB=${TP4_LONG_FUSED_VOCAB:-0}"
             -v "$jit_cache:/eval-jit-cache")
         opts+=(-e EVAL_CONTEXT -e "TP4_EVAL_ARM=$spec" -v "$PWD/orthrus-env.sh:/orthrus-env.sh:ro")
         mkdir -p "$RUN_DIR/pypto-work/ascend-log"
         exec docker run "${cpu_opts[@]}" --rm --pull=never --network=host --runtime=runc --shm-size="$pypto_shm_size" \
-            "${opts[@]}" -v "$PYPTO_REPO:/serving:ro" \
+            "${opts[@]}" -v "$server_repo:/serving:ro" \
             -v "$MODEL_ROOT:$MODEL_ROOT:ro" \
             -v "$RUN_DIR/pypto-work:/work" -w /work --entrypoint /bin/bash "$PYPTO_IMAGE" -c '
             set -eo pipefail
@@ -711,7 +722,9 @@ if [[ -n "$reuse_long" ]]; then
 fi
 
 if (( native_mtp )); then
-    mtp_identity="$GIT_REV/$pypto_id/native-mtp3/tp4"
+    mtp_rev="$GIT_REV"
+    if [[ "${CORE_PR27:-0}" == 1 ]]; then mtp_rev="$PR27_SOURCE_REV"; fi
+    mtp_identity="$mtp_rev/$pypto_id/native-mtp3/tp4"
 else
     mtp_identity="$VLLM_IMAGE/${docker_id:-}/mtp3/tp4"
 fi
@@ -768,6 +781,8 @@ if (( native_mtp )) && [[ -n "${CORE_ORTHRUS_BASELINE:-}" ]]; then
     done
     arms=("${remaining[@]}")
 fi
+
+if [[ "${CORE_PR27_SMOKE:-0}" == 1 ]]; then arms=(mtp3); fi
 
 phase_lock=0
 if (( ${#cpu_opts[@]} )); then
@@ -923,6 +938,11 @@ PYMETA
     cleanup
     if (( phase_lock )); then exec 5>&- 6>&-; fi
 done
+if [[ "${CORE_PR27_SMOKE:-0}" == 1 ]]; then
+    "$BENCH_PYTHON" wave7-summary.py --smoke "$RUN_DIR"
+    printf 'PASS\n' >"$RUN_DIR/resource-status.txt"
+    exit 0
+fi
 if [[ "$BENCH_SUITE" == deepspec && -d "$RUN_DIR/mtp3" && -d "$RUN_DIR/orthrus" ]]; then
     report_args=()
     if (( use_m64 )); then report_args=(--include-m64); fi
