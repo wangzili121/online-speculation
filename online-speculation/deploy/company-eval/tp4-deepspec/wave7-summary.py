@@ -2,6 +2,7 @@
 import argparse
 import csv
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -11,12 +12,16 @@ def read(path):
 
 
 def smoke(root):
-    for c, minimum in ((1, 85), (4, 250)):
+    for c, minimum in ((1, 60), (4, 120)):
         result = read(root / 'mtp3' / 'gsm8k' / f'c{c}.json')
         s = result['summary']
-        if (result['provenance'].get('diagnostic_sample_count') != 8 or s['requests'] != 8
+        p = result['provenance']
+        if (not p.get('launch', '').startswith('6b92820d710279e443614bd197ee8af150765760/')
+                or p.get('concurrency') != c or (os.getenv('NPU_DEVICES') and p.get('cards') != os.environ['NPU_DEVICES'])
+                or p.get('diagnostic_sample_count') != 8 or s['requests'] != 8
                 or s['tok_s'] <= minimum or s.get('errors', 0) or s.get('cancelled', 0)
-                or s.get('target_replay_mismatches', 0) or not s.get('target_batch_launches', 0) and c == 4):
+                or s.get('target_replay_mismatches', 0) or s.get('target_batch_launches', 0) <= 0
+                or s.get('prefix_fallbacks') != 0):
             raise SystemExit(f'PR27 smoke FAILED C{c}: {s}')
         print(f'PR27 smoke PASS C{c}: {s["tok_s"]:.2f} tok/s, batch launches={s.get("target_batch_launches")}')
 

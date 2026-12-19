@@ -67,10 +67,16 @@ cells() {
 }
 # Smoke runs eight natural-EOS GSM8K prompts at both C1 and C4 and refuses
 # to proceed on the old serial baseline, irrespective of accepted length.
-if [[ ! -f "$campaign/smoke/deepspec-full/c1-4/resource-status.txt" ]]; then
+smoke_dir="$campaign/smoke/deepspec-full/c1-4"
+if [[ ! -s "$smoke_dir/mtp3/gsm8k/c1.json" || ! -s "$smoke_dir/mtp3/gsm8k/c4.json" ]]; then
     CORE_PR27_SMOKE=1 RUN_DIR="$campaign/smoke" CONCURRENCY=1,4 CORE_REPLAY_FIXTURE="$fixture_deep" CORE_CELLS=gsm8k/c1,gsm8k/c4 DEEPSPEC_VERIFY_WIDTH=16 CORE_GROUPED_CLOSED=0 CORE_DRAFT_WINDOW_TOKENS=0 CORE_DRAFT_WINDOW_POLICY=tail CORE_PAGED_HISTORY_NZ=0 bash run-core.sh full deepspec
 fi
-python3 wave7-summary.py --smoke "$campaign/smoke/deepspec-full/c1-4"
+cmp "$fixture_deep" "$smoke_dir/fixture.json"
+python3 wave7-summary.py --smoke "$smoke_dir"
+if [[ ! -f "$smoke_dir/resource-status.txt" ]]; then
+    printf 'PASS\n' >"$smoke_dir/resource-status.txt"
+    printf 'c1-4\tPASS\n' >>"$campaign/smoke/deepspec-full/status.tsv"
+fi
 stage deepspec w16-low 1,4,8 16 '' 0 0
 for c in 16 32; do stage deepspec "w16-c$c" "$c" 16 '' 0 1; done
 if [[ "${WAVE7_W8:-0}" == 1 ]]; then
