@@ -2,6 +2,8 @@ import csv
 import importlib.util
 from pathlib import Path
 import tempfile
+import os
+from unittest.mock import patch
 import unittest
 
 import bench
@@ -49,6 +51,14 @@ class PrefillRetakeTests(unittest.TestCase):
             write_json(new/"core-profile.json",dict(p,cap=15))
             with self.assertRaisesRegex(ValueError,"identical effective profile"):
                 retake_baseline.reuse(old,new,"0,1,2,3",counts,launch,"head",True)
+            subset=Path(tmp)/"subset"
+            subset.mkdir()
+            for f in ("fixture.json","core-profile.json","head-conversion.json","cpuset.txt"):
+                (subset/f).write_bytes((old/f).read_bytes())
+            with patch.dict(os.environ,CORE_CELLS="bucket/c4"):
+                self.assertEqual(retake_baseline.reuse(old,subset,"0,1,2,3",counts,launch,"head",True),"reuse")
+            self.assertTrue((subset/"mtp3/bucket/c4.json").exists())
+            self.assertFalse((subset/"mtp3/bucket/c8.json").exists())
 
     def test_merge_13_and_retain_51(self):
         with tempfile.TemporaryDirectory() as tmp:

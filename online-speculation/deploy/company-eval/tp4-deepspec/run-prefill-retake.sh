@@ -2,6 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export CORE_PREFILL_RETAKE=1
+export CORE_BALANCED_RETAKE=${CORE_BALANCED_RETAKE:-0}
 source ./pins.sh
 : "${RUN_DIR:?Choose a separate Prefill retake result directory}" "${WAVE7_BASELINE:?Set the completed Wave7 result directory}"
 export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
@@ -13,6 +14,11 @@ export HCCL_HOST_SOCKET_PORT_RANGE=41000-41099 HCCL_NPU_SOCKET_PORT_RANGE=41100-
 mkdir -p "$RUN_DIR/tmp"
 export RUN_DIR=$(cd "$RUN_DIR" && pwd -P)
 export WAVE7_BASELINE=$(cd "$WAVE7_BASELINE" && pwd -P)
+if [[ "$CORE_BALANCED_RETAKE" == 1 ]]; then
+    : "${PRIOR_PREFILL_RUN:?Provide the active/completed 63493da result directory}"
+    export PRIOR_PREFILL_RUN=$(cd "$PRIOR_PREFILL_RUN" && pwd -P)
+    [[ "$RUN_DIR" != "$PRIOR_PREFILL_RUN" && "$RUN_DIR" != "$PRIOR_PREFILL_RUN/"* ]]
+fi
 [[ "$RUN_DIR" != "$WAVE7_BASELINE" && "$RUN_DIR" != "$WAVE7_BASELINE/"* ]] || exit 2
 export TMPDIR="$RUN_DIR/tmp" MAX_JOBS=8
 if [[ "${1:-}" != bound ]]; then
@@ -22,6 +28,16 @@ fi
 export TP4_BOUND_CPUS="$TP4_EVAL_CPUSET"
 exec 8>"$RUN_DIR/.prefill-retake.lock"
 flock -n 8 || { echo 'Prefill retake already running' >&2; exit 2; }
+if [[ "$CORE_BALANCED_RETAKE" == 1 ]]; then
+    # The preceding driver holds this campaign lock through reporting and cleanup.
+    exec 7<"$PRIOR_PREFILL_RUN/.prefill-retake.lock"
+    echo "Queued behind 63493da: $PRIOR_PREFILL_RUN"
+    while ! flock -s -w 60 7; do
+        echo "Waiting for preceding 0-3 campaign to release its lock ($(date -Is))"
+    done
+    python3 balanced-prefill-summary.py "$WAVE7_BASELINE" "$PRIOR_PREFILL_RUN" "$RUN_DIR" --check-prior
+    flock -u 7; exec 7<&-
+fi
 export CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1 CORE_REQUIRE_MTP_REUSE=1
 export TP4_PARALLEL=1 TP4_ALLOW_PARALLEL_STARTUP=1 CORE_GROUPED_CLOSED=0 CORE_PAGED_HISTORY_NZ=1 LONG_VERIFY_WIDTH=16
 unset CORE_MTP_BASELINE CORE_RETAKE_BASELINE CORE_ORTHRUS_BASELINE CORE_MTP_MATCH_LENGTH CORE_PR27_SMOKE
@@ -62,11 +78,21 @@ stage() {
     printf '%s\n' "$CORE_SOURCE_REV" >"$dest/.prefill-retake-complete"
     printf '%s\t%s\t%s\n' "$suite" "$mode" "$status" | tee -a "$RUN_DIR/status.tsv"
 }
-stage longswe full-c8-4 0 longswe-32k/c8,longswe-32k/c4,longswe-64k/c8,longswe-64k/c4
+if [[ "$CORE_BALANCED_RETAKE" == 1 ]]; then
+    stage longswe full-c8-4 0 longswe-64k/c8,longswe-64k/c4
+else
+    stage longswe full-c8-4 0 longswe-32k/c8,longswe-32k/c4,longswe-64k/c8,longswe-64k/c4
+fi
 stage longswe mean128-c8-4 8192 longswe-128k/c8,longswe-128k/c4
 stage speed mean100-c8-4 8192 throughput_100k-low_entropy/c8,throughput_100k-low_entropy/c4,throughput_100k-high_entropy/c8,throughput_100k-high_entropy/c4
-stage speed full-c8-4 0 throughput_32k-low_entropy/c8,throughput_32k-low_entropy/c4,throughput_32k-high_entropy/c8,throughput_32k-high_entropy/c4
+if [[ "$CORE_BALANCED_RETAKE" != 1 ]]; then
+    stage speed full-c8-4 0 throughput_32k-low_entropy/c8,throughput_32k-low_entropy/c4,throughput_32k-high_entropy/c8,throughput_32k-high_entropy/c4
+fi
 for suite in longswe speed; do
     python3 wave7-summary.py "$RUN_DIR" --suite "$suite" >"$RUN_DIR/$suite-retake.log"
 done
-python3 prefill-retake-summary.py "$WAVE7_BASELINE" "$RUN_DIR"
+if [[ "$CORE_BALANCED_RETAKE" == 1 ]]; then
+    python3 balanced-prefill-summary.py "$WAVE7_BASELINE" "$PRIOR_PREFILL_RUN" "$RUN_DIR"
+else
+    python3 prefill-retake-summary.py "$WAVE7_BASELINE" "$RUN_DIR"
+fi

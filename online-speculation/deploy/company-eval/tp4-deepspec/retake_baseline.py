@@ -54,9 +54,9 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash, require_complete=F
     old_plan_path = source / "kv-effective.json"
     old_plan = load(old_plan_path) if old_plan_path.exists() else plan
     require(plan.keys() <= old_plan.keys(), "missing historical capacity cells")
-    if require_complete:
-        require(old_plan_path.exists() and plan == old_plan, "strict retake capacity plan differs")
     old_plan = {key: old_plan[key] for key in plan}
+    if require_complete:
+        require(old_plan_path.exists() and plan == old_plan, "strict retake selected capacity plan differs")
     old_launch = mtp_launch + "/core-" + digest((source / "core-profile.json").read_bytes())
     # Validate the old Orthrus head whenever any completed Orthrus report exists.
     for path in source.glob("orthrus/*/c*.json"):
