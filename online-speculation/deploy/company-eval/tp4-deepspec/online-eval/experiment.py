@@ -117,7 +117,9 @@ class Service:
         if self.n:
             write_json(self.control,{'target':target})
             env['ORTHRUS_EVAL_CONTROL']=str(self.control)
-            command += ['--orthrus-online-last-n',str(self.n),'--orthrus-online-max-updates',str(max_updates),
+            # First captures can establish many persistent TP collectives.
+            # The inference default of 120s may terminate the first update.
+            command += ['--device-timeout-s','900','--orthrus-online-last-n',str(self.n),'--orthrus-online-max-updates',str(max_updates),
                         '--orthrus-online-update-interval','1','--orthrus-online-publish-every','1',
                         '--orthrus-online-lr',str(self.lr),'--orthrus-online-mask',self.mask,
                         '--orthrus-online-grad-accum','4','--orthrus-online-loss','nemotron_lk',
@@ -183,6 +185,7 @@ async def arm(args,split,name,n,lr,mask,steps,base=None,gate=None,same_requests=
     try:
         s.start(steps[0] if n else 0, steps[0] if screening else 800)
         await s.ready()
+        print(name, "service ready", flush=True)
         if not n:
             await s.measure(stream[:4],eos)
             result=dict(last_n=0,**snapshot(await s.metrics(),0,0),**await frozen_eval(s,split,path/'baseline.json'))
@@ -196,8 +199,23 @@ async def arm(args,split,name,n,lr,mask,steps,base=None,gate=None,same_requests=
                 if used>=len(stream)*16: raise RuntimeError('adaptation stream exhausted 16 deterministic passes')
                 count=min(4,limit-used) if limit is not None else 4
                 rows=[stream[(used+i)%len(stream)] for i in range(count)]
-                r=await s.measure(rows,eos);used+=count;generated+=r['summary']['output_tokens'];elapsed+=r['summary']['wall_s']
-                if used%32==0: print(name,'requests',used,'optimizer steps',online(r['after']).get('updates'),flush=True)
+                if used == 0:
+                    print(name, 'first adaptation cohort started', flush=True)
+                try:
+                    r=await s.measure(rows,eos)
+                except Exception:
+                    print(name, 'adaptation cohort failed at completed requests', used,
+                          'target step', target, 'prompt IDs', [row['id'] for row in rows], flush=True)
+                    try:
+                        response=await s.client.get('/metrics', timeout=5)
+                        response.raise_for_status()
+                        write_json(path/'failure-metrics.json',response.json())
+                    except Exception:
+                        pass
+                    raise
+                used+=count;generated+=r['summary']['output_tokens'];elapsed+=r['summary']['wall_s']
+                if used == count or used%32==0:
+                    print(name,'requests',used,'optimizer steps',online(r['after']).get('updates'),flush=True)
             m=await s.metrics();o=online(m)
             if limit is None and (o['updates']!=target or not (o.get('evaluation_paused') or o.get('stopped'))):
                 raise RuntimeError(f'expected published paused step {target}, got {o}')
