@@ -1,11 +1,12 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from eval_control import EvaluationControl
-from experiment import split_rows, break_even, check_frozen, choose, snapshot
+from experiment import split_rows, break_even, check_frozen, choose, snapshot, screening_report, main, load
 from prepare import write_json
 
 
@@ -58,5 +59,75 @@ class OnlineEvaluationTests(unittest.TestCase):
         p={'tp4':{'memory':[{'sampled_peak_hbm_bytes':2**33}], 'speculative':{'online':{'windows':1,'updates':1,'window_timings':[{'total_ms':8,'snapshot_ms':2}],'skipped_snapshot_ms':5,'skipped_high_accept_windows':1,'timings':[{'loss':.1,'global_grad_norm':.2}]}}}}
         v=snapshot(p,100,1.0)
         self.assertEqual(v['windows_seen'],2);self.assertAlmostEqual(v['cum_update_wall_s'],.015);self.assertEqual(v['peak_hbm_gib'],8)
+
+    def test_cold_and_steady_update_times(self):
+        windows = [dict(total_ms=t,snapshot_ms=10,update=u) for t,u in [(990,None),(90,1),(90,None),(90,2)]]
+        online = dict(updates=2,policy=dict(grad_accum=2),window_timings=windows,
+                      timings=[dict(update=1),dict(update=2)],total_snapshot_ms=40)
+        v = snapshot(dict(tp4=dict(speculative=dict(online=online))), 50, 2.)
+        self.assertAlmostEqual(v['cum_update_wall_s'],1.3)
+        self.assertAlmostEqual(v['first_step_update_wall_s'],1.1)
+        self.assertAlmostEqual(v['post_first_step_update_wall_s'],.2)
+        self.assertEqual(v['steady_mean_window_ms'],100)
+        self.assertAlmostEqual(v['cold_excess_est_s'],.9)
+
+    def test_screen_gate_requires_repeat_and_detach(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            b=dict(heldout_accept_len=3.218)
+            p=dict(heldout_accept_len=3.3,heldout_accept_len_confirm=3.2,cum_update_wall_s=10,detached=True)
+            self.assertIsNone(screening_report(root,b,[p]))
+            self.assertEqual(load(root/'screening-v2.json')['status'],'NO_GO')
+            self.assertIsNone(screening_report(root,b,[dict(p,heldout_accept_len_confirm=None)]))
+            self.assertIsNone(screening_report(root,b,[dict(p,heldout_accept_len_confirm=3.3,detached=False)]))
+            q=dict(p,heldout_accept_len_confirm=3.218)
+            self.assertEqual(screening_report(root,b,[p,q]),q)
+            self.assertEqual(load(root/'screening-v2.json')['status'],'PASS')
+
+    def test_no_go_does_not_start_main_and_preserves_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            args=SimpleNamespace(output=root,split=root/'split.json')
+            write_json(args.split,{})
+            baseline=[dict(heldout_accept_len=3.218)]
+            (root/'baseline').mkdir()
+            write_json(root/'baseline'/'complete.json',baseline)
+            p=dict(heldout_accept_len=3.152,detached=True,cum_update_wall_s=10)
+            async def fake_arm(*args,**kwargs):
+                if args[2]=='baseline': return baseline
+                self.assertTrue(args[2].startswith('screen-'))
+                return [dict(p,lr=args[4],mask=args[5],grad_accum=kwargs['grad_accum'])]
+            with patch('experiment.arm',new=AsyncMock(side_effect=fake_arm)) as mocked:
+                asyncio.run(main(args))
+                self.assertEqual(mocked.await_count,7)
+            self.assertEqual(load(root/'baseline'/'complete.json'),baseline)
+            self.assertEqual(load(root/'screening-v2.json')['status'],'NO_GO')
+            self.assertFalse((root/'results-v2.json').exists())
+
+    def test_go_uses_confirmed_accum_for_every_main_arm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            args=SimpleNamespace(output=root,split=root/'split.json',gate=6)
+            write_json(args.split,{})
+            baseline=dict(heldout_accept_len=3.218,canary_gsm8k_accept_len=7)
+            main_arms=[]
+            async def fake_arm(*args,**kwargs):
+                name,n,lr,mask,steps=args[2:7]
+                if name=='baseline': return [baseline]
+                accum=kwargs['grad_accum']
+                if name.startswith('screen-'):
+                    accept=3.3 if lr==1e-5 and accum==16 else 3.1
+                    return [dict(heldout_accept_len=accept,heldout_accept_len_confirm=accept,detached=True,
+                                 cum_update_wall_s=10,lr=lr,mask=mask,grad_accum=accum)]
+                self.assertEqual((lr,accum,mask),(1e-5,16,'accepted_plus_one'))
+                main_arms.append(name)
+                return [dict(last_n=n,step_U=steps[-1],heldout_accept_len=3.4,heldout_tps_frozen=150,
+                             canary_gsm8k_accept_len=7,adaptation_requests=40,break_even_tokens=100,
+                             cum_update_wall_s=10)]
+            with patch('experiment.arm',new=AsyncMock(side_effect=fake_arm)):
+                asyncio.run(main(args))
+            self.assertEqual(len(main_arms),6)
+            self.assertTrue(all('-a16-' in name for name in main_arms))
+            self.assertEqual(load(root/'results-v2.json')['screening']['grad_accum'],16)
 
 if __name__=='__main__':unittest.main()

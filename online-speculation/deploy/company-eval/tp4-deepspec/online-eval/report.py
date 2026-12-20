@@ -9,10 +9,10 @@ def f(x, digits=2):
     return '—' if x is None else f'{x:.{digits}f}'
 
 
-def report(root):
-    data=json.loads((root/'results.json').read_bytes()); b=data['baseline']; levels=data['levels']; base=b['heldout_tps_frozen']; accept=b['heldout_accept_len']; canary=b['canary_gsm8k_accept_len']
+def report(root, results=None):
+    data=json.loads((results or root/'results.json').read_bytes()); b=data['baseline']; levels=data['levels']; base=b['heldout_tps_frozen']; accept=b['heldout_accept_len']; canary=b['canary_gsm8k_accept_len']
     lines=['# Orthrus online adaptation (step 750, C4, natural EOS)', '',
-           'Acceptance denotes accepted draft tokens per round. HBM is the maximum sampled per-rank usage. Update wall includes observed replay/optimizer/publication and measured snapshots; capture-forward incremental cost is not separately instrumented. Intermediate checkpoints use ordinary inference graphs while retaining optimizer memory; final measurements follow detach. Held-out prompts select hyperparameters and are never used for gradients.', '',
+           'Acceptance denotes accepted draft tokens per round. HBM is the maximum sampled per-rank usage. Update wall includes observed replay/optimizer/publication and measured snapshots; first optimizer step and post-first-step time are reported separately in checkpoints.csv, and cold excess is estimated against steady-window mean; startup and first adaptation cohort are recorded independently; capture-forward incremental cost is not separately instrumented. Intermediate checkpoints use ordinary inference graphs while retaining optimizer memory; final measurements follow detach. Held-out prompts select hyperparameters and are never used for gradients.', '',
            '| Arm | Mean window ms | Peak HBM GiB | U* | Update s | Held-out before → after (Δ) | Frozen tok/s before → after (%) | Break-even tokens | GSM8K Δ |',
            '|---|---:|---:|---:|---:|---:|---:|---:|---:|']
     for label,p in [('Baseline',b),*[(f'last-{n}' if n!='SpeCo' else f'SpeCo last-{v[-1]["last_n"]}',v[-1]) for n,v in levels.items()]]:
@@ -28,7 +28,7 @@ def report(root):
     lines += ['', f'SpeCo equal request-prefix comparison: {g["adaptation_requests"]} requests, ungated {a["step_U"]} steps, gated {g["step_U"]} steps, skipped {g["skipped_windows"]} windows; update time {a["cum_update_wall_s"]:.2f} → {g["cum_update_wall_s"]:.2f} s (saved {f(saving)}%). Gated and ungated may generate different token counts.', '',
               'The net-throughput plot uses measured adaptation wall time through observed checkpoints, then projects continued updating using the last observed interval and stopped inference using final frozen TPS. The table payback is update-overhead-only and uses T_upd/(1/TPS0−1/TPSnew).']
     (root/'REPORT.md').write_text('\n'.join(lines)+'\n')
-    fields=['last_n','step_U','windows_seen','skipped_windows','tokens_generated','cum_update_wall_s','mean_window_ms','peak_hbm_gib','online_train_loss','grad_norm','heldout_accept_len','heldout_tps_frozen','canary_gsm8k_accept_len','break_even_tokens','adaptation_wall_s','adaptation_requests','lr','mask','gate','detached']
+    fields=['last_n','step_U','windows_seen','skipped_windows','tokens_generated','cum_update_wall_s','first_step_update_wall_s','post_first_step_update_wall_s','steady_mean_window_ms','cold_excess_est_s','startup_wall_s','first_adaptation_cohort_wall_s','grad_accum','mean_window_ms','peak_hbm_gib','online_train_loss','grad_norm','heldout_accept_len','heldout_tps_frozen','canary_gsm8k_accept_len','break_even_tokens','adaptation_wall_s','adaptation_requests','lr','mask','gate','detached']
     with (root/'checkpoints.csv').open('w') as out:
         w=csv.DictWriter(out,fieldnames=['arm',*fields],extrasaction='ignore');w.writeheader();w.writerow(dict(arm='Baseline',**b))
         for n,ps in levels.items():
@@ -106,4 +106,4 @@ def pillow_plots(root,data):
 
 
 if __name__=='__main__':
-    root=Path(sys.argv[1]);plots(root,report(root))
+    root=Path(sys.argv[1]);plots(root,report(root,Path(sys.argv[2]) if len(sys.argv)>2 else None))

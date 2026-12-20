@@ -7,7 +7,7 @@ export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
 export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
 export HEAD_PT=${HEAD_PT:-/workspace/models/wangzili/best_tpf_draft}
 export NPU_DEVICES=${NPU_DEVICES:-4,5,6,7}
-: "${RUN_DIR:?Choose a fresh online-evaluation result directory}" "${WAVE5_OVERNIGHT:?Provide prior frozen DeepSpec fixture root}"
+: "${RUN_DIR:?Choose an online-evaluation result directory}" "${WAVE5_OVERNIGHT:?Provide prior frozen DeepSpec fixture root}"
 case "$NPU_DEVICES" in
     4,5,6,7) export PORT=39080 HCCL_IF_BASE_PORT=43000 HCCL_HOST_SOCKET_PORT_RANGE=43000-43099 HCCL_NPU_SOCKET_PORT_RANGE=43100-43199 ;;
     0,1,2,3) export PORT=38080 HCCL_IF_BASE_PORT=44000 HCCL_HOST_SOCKET_PORT_RANGE=44000-44099 HCCL_NPU_SOCKET_PORT_RANGE=44100-44199 ;;
@@ -108,5 +108,9 @@ from experiment import prepare_split
 p=Path(sys.argv[1]);prepare_split(p/"frozen-deepspec.json",p/"pool.json",p/"split.json",sys.argv[2])
 PY
     "$PYTHON" /eval/online-eval/experiment.py --source /result/serving --model "$1" --head /result/head --split /result/split.json --output /result/experiments --port "$2" --gate "$3"
-    "$PYTHON" /eval/online-eval/report.py /result/experiments
+    if [[ -f /result/experiments/results-v2.json ]]; then
+        "$PYTHON" /eval/online-eval/report.py /result/experiments /result/experiments/results-v2.json
+    else
+        echo "Screening stopped before main matrix; see /result/experiments/screening-v2.tsv"
+    fi
 ' _ "$MODEL_ROOT" "$PORT" "${SPECO_GATE:-6}"
