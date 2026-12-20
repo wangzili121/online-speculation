@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from eval_control import EvaluationControl
-from experiment import split_rows, break_even, check_frozen, choose, snapshot, screening_report, main, load
+from experiment import split_rows, break_even, check_frozen, choose, snapshot, screening_report, main, load, checkpoint_interval
 from prepare import write_json
 
 
@@ -60,6 +60,9 @@ class OnlineEvaluationTests(unittest.TestCase):
         v=snapshot(p,100,1.0)
         self.assertEqual(v['windows_seen'],2);self.assertAlmostEqual(v['cum_update_wall_s'],.015);self.assertEqual(v['peak_hbm_gib'],8)
 
+    def test_checkpoint_intervals_match_upstream_acceptance(self):
+        self.assertEqual([checkpoint_interval(n) for n in (1,4,8,16,32)], [0,0,0,0,4])
+
     def test_cold_and_steady_update_times(self):
         windows = [dict(total_ms=t,snapshot_ms=10,update=u) for t,u in [(990,None),(90,1),(90,None),(90,2)]]
         online = dict(updates=2,policy=dict(grad_accum=2),window_timings=windows,
@@ -77,12 +80,12 @@ class OnlineEvaluationTests(unittest.TestCase):
             b=dict(heldout_accept_len=3.218)
             p=dict(heldout_accept_len=3.3,heldout_accept_len_confirm=3.2,cum_update_wall_s=10,detached=True)
             self.assertIsNone(screening_report(root,b,[p]))
-            self.assertEqual(load(root/'screening-v2.json')['status'],'NO_GO')
+            self.assertEqual(load(root/'screening-v3.json')['status'],'NO_GO')
             self.assertIsNone(screening_report(root,b,[dict(p,heldout_accept_len_confirm=None)]))
             self.assertIsNone(screening_report(root,b,[dict(p,heldout_accept_len_confirm=3.3,detached=False)]))
             q=dict(p,heldout_accept_len_confirm=3.218)
             self.assertEqual(screening_report(root,b,[p,q]),q)
-            self.assertEqual(load(root/'screening-v2.json')['status'],'PASS')
+            self.assertEqual(load(root/'screening-v3.json')['status'],'PASS')
 
     def test_no_go_does_not_start_main_and_preserves_baseline(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -101,8 +104,8 @@ class OnlineEvaluationTests(unittest.TestCase):
                 asyncio.run(main(args))
                 self.assertEqual(mocked.await_count,7)
             self.assertEqual(load(root/'baseline'/'complete.json'),baseline)
-            self.assertEqual(load(root/'screening-v2.json')['status'],'NO_GO')
-            self.assertFalse((root/'results-v2.json').exists())
+            self.assertEqual(load(root/'screening-v3.json')['status'],'NO_GO')
+            self.assertFalse((root/'results-v3.json').exists())
 
     def test_go_uses_confirmed_accum_for_every_main_arm(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -128,6 +131,7 @@ class OnlineEvaluationTests(unittest.TestCase):
                 asyncio.run(main(args))
             self.assertEqual(len(main_arms),6)
             self.assertTrue(all('-a16-' in name for name in main_arms))
-            self.assertEqual(load(root/'results-v2.json')['screening']['grad_accum'],16)
+            self.assertTrue(any(name.startswith('last-32') and name.endswith('-ckpt4') for name in main_arms))
+            self.assertEqual(load(root/'results-v3.json')['screening']['grad_accum'],16)
 
 if __name__=='__main__':unittest.main()

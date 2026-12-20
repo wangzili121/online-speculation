@@ -112,6 +112,11 @@ def snapshot(payload, generated, adapt_seconds):
                 published=o.get('published', 0), stopped=o.get('stopped', False), registry=o.get('registry'))
 
 
+def checkpoint_interval(last_n):
+    # Match the upstream TP4 acceptance: only last-32 needs recomputation.
+    return 4 if last_n >= 32 else 0
+
+
 def break_even(t0, t1, update):
     return update/(1/t0-1/t1) if t1 > t0 > 0 else None
 
@@ -141,7 +146,7 @@ class Service:
                         '--orthrus-online-lr',str(self.lr),'--orthrus-online-mask',self.mask,
                         '--orthrus-online-grad-accum',str(self.grad_accum),'--orthrus-online-loss','nemotron_lk',
                         '--orthrus-online-loss-top-k','200','--orthrus-online-lk-eta','0.5',
-                        '--orthrus-online-checkpoint-every','4','--orthrus-online-clip-norm','1',
+                        '--orthrus-online-checkpoint-every',str(checkpoint_interval(self.n)),'--orthrus-online-clip-norm','1',
                         '--orthrus-online-beta2','0.95','--orthrus-online-weight-decay','0.01']
             if self.gate is not None: command += ['--orthrus-online-max-accept-for-update',str(self.gate)]
         write_json(self.path/'command.json',command)
@@ -252,6 +257,7 @@ async def arm(args,split,name,n,lr,mask,steps,base=None,gate=None,same_requests=
                     write_json(s.control,{'detach':True});await s.measure(stream[:4],eos)
                 m=await s.metrics()
             result=dict(last_n=n,lr=lr,mask=mask,gate=gate,grad_accum=grad_accum,
+                        checkpoint_every=checkpoint_interval(n),
                         adaptation_requests=used,startup_wall_s=startup_wall_s,
                         first_adaptation_cohort_wall_s=first_cohort_wall_s,**snapshot(m,generated,elapsed))
             result.update(await frozen_eval(s,split,path/f'eval-u{result["step_U"]}.json',with_canary=not screening))
@@ -310,14 +316,14 @@ def screening_report(output, baseline, points, complete=True):
     eligible = [p for p in points if confirmed_score(p) >= threshold and p.get('detached')]
     winner = max(eligible, key=lambda p:(confirmed_score(p), -p['cum_update_wall_s']), default=None)
     status = ('PASS' if winner else 'NO_GO') if complete else 'RUNNING'
-    write_json(output/'screening-v2.json',dict(status=status,baseline=baseline,winner=winner,points=points))
-    columns = ('lr','grad_accum','mask','heldout_accept_len','heldout_accept_len_confirm',
+    write_json(output/'screening-v3.json',dict(status=status,baseline=baseline,winner=winner,points=points))
+    columns = ('lr','grad_accum','mask','checkpoint_every','heldout_accept_len','heldout_accept_len_confirm',
                'cum_update_wall_s','first_step_update_wall_s','post_first_step_update_wall_s',
                'steady_mean_window_ms','cold_excess_est_s','startup_wall_s','first_adaptation_cohort_wall_s')
     lines = ['\t'.join((*columns,'eligible'))]
     for p in points:
         lines.append('\t'.join(str(p.get(k,'—')) for k in columns) + '\t' + str(p in eligible))
-    (output/'screening-v2.tsv').write_text('\n'.join(lines)+'\n')
+    (output/'screening-v3.tsv').write_text('\n'.join(lines)+'\n')
     return winner
 
 
@@ -328,7 +334,7 @@ async def main(args):
     for accum in SCREEN_ACCUMS:
         for lr in SCREEN_LRS:
             mask='accepted_plus_one'
-            screenings.extend(await arm(args,split,f'screen-{lr:g}-a{accum}-{mask}',4,lr,mask,(100,),baseline,grad_accum=accum))
+            screenings.extend(await arm(args,split,f'screen-{lr:g}-a{accum}-{mask}-ckpt{checkpoint_interval(4)}',4,lr,mask,(100,),baseline,grad_accum=accum))
             screening_report(args.output,baseline,screenings,complete=False)
     winner=screening_report(args.output,baseline,screenings)
     if winner is None:
@@ -339,11 +345,11 @@ async def main(args):
     suffix = f'-lr{lr:g}-a{accum}-{mask}'
     all_points={}
     for n in LEVELS:
-        all_points[str(n)]=await arm(args,split,f'last-{n}{suffix}',n,lr,mask,STEPS,baseline,grad_accum=accum)
-        write_json(args.output/'progress-v2.json',dict(baseline=baseline,levels=all_points))
+        all_points[str(n)]=await arm(args,split,f'last-{n}{suffix}-ckpt{checkpoint_interval(n)}',n,lr,mask,STEPS,baseline,grad_accum=accum)
+        write_json(args.output/'progress-v3.json',dict(baseline=baseline,levels=all_points))
     best=choose([points[-1] for points in all_points.values()],baseline)
-    all_points['SpeCo']=await arm(args,split,f'speco-last-{best["last_n"]}{suffix}-gate{args.gate}-r{best["adaptation_requests"]}',best['last_n'],lr,mask,(best['step_U'],),baseline,gate=args.gate,same_requests=best['adaptation_requests'],grad_accum=accum)
-    write_json(args.output/'results-v2.json',dict(baseline=baseline,levels=all_points,screening=winner,speco_control=best))
+    all_points['SpeCo']=await arm(args,split,f'speco-last-{best["last_n"]}{suffix}-ckpt{checkpoint_interval(best["last_n"])}-gate{args.gate}-r{best["adaptation_requests"]}',best['last_n'],lr,mask,(best['step_U'],),baseline,gate=args.gate,same_requests=best['adaptation_requests'],grad_accum=accum)
+    write_json(args.output/'results-v3.json',dict(baseline=baseline,levels=all_points,screening=winner,speco_control=best))
 
 
 if __name__=='__main__':

@@ -108,9 +108,9 @@ from experiment import prepare_split
 p=Path(sys.argv[1]);prepare_split(p/"frozen-deepspec.json",p/"pool.json",p/"split.json",sys.argv[2])
 PY
     "$PYTHON" /eval/online-eval/experiment.py --source /result/serving --model "$1" --head /result/head --split /result/split.json --output /result/experiments --port "$2" --gate "$3"
-    if [[ -f /result/experiments/results-v2.json ]]; then
-        "$PYTHON" /eval/online-eval/report.py /result/experiments /result/experiments/results-v2.json
+    if [[ -f /result/experiments/results-v3.json ]]; then
+        "$PYTHON" /eval/online-eval/report.py /result/experiments /result/experiments/results-v3.json
     else
-        echo "Screening stopped before main matrix; see /result/experiments/screening-v2.tsv"
+        echo "Screening stopped before main matrix; see /result/experiments/screening-v3.tsv"
     fi
 ' _ "$MODEL_ROOT" "$PORT" "${SPECO_GATE:-6}"
