@@ -7,7 +7,9 @@ export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
 export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
 export HEAD_PT=${HEAD_PT:-/workspace/models/wangzili/best_tpf_draft}
 export NPU_DEVICES=${NPU_DEVICES:-4,5,6,7}
+export ONLINE_OVERNIGHT=${ONLINE_OVERNIGHT:-0}
 export ONLINE_DIAGNOSIS=${ONLINE_DIAGNOSIS:-0}
+if [[ "$ONLINE_OVERNIGHT" == 1 ]]; then export ONLINE_DIAGNOSIS=1; fi
 if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then
     : "${ONLINE_DIAGNOSIS_BASE:?Provide previous online result directory}"
     [[ "$NPU_DEVICES" == 4,5,6,7 ]] || { echo "Diagnosis is reserved for physical cards 4-7" >&2; exit 2; }
@@ -98,13 +100,25 @@ if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then
     if [[ -e "$RUN_DIR/split.json" ]]; then cmp "$ONLINE_DIAGNOSIS_BASE/split.json" "$RUN_DIR/split.json"; else cp "$ONLINE_DIAGNOSIS_BASE/split.json" "$RUN_DIR/split.json"; fi
     original="$ONLINE_DIAGNOSIS_BASE/experiments/baseline/complete.json"
     if [[ -e "$RUN_DIR/original-baseline.json" ]]; then cmp "$original" "$RUN_DIR/original-baseline.json"; else cp "$original" "$RUN_DIR/original-baseline.json"; fi
-    python3 prepare.py --data "$data" --sources-only --datasets livecodebench
+    if [[ "$ONLINE_OVERNIGHT" == 1 ]]; then
+        python3 - "$data" <<'PYDATA'
+import sys
+from pathlib import Path
+from prepare import DATASETS,verified_source
+p=Path(sys.argv[1])
+for name in ("alpaca","livecodebench"):
+    verified_source(p,name,DATASETS[name][1])
+print("Verified local DeepSpec sources; no data download required")
+PYDATA
+    else
+        python3 prepare.py --data "$data" --sources-only --datasets livecodebench
+    fi
 else
     python3 prepare.py --data "$data" --sources-only --datasets alpaca mt-bench arena-hard-v2
 fi
 check_idle
 opts=(--rm --name "orthrus-online-${PORT}-$$" --label "qwen38.deepspec.run=$RUN_DIR" --network host --runtime runc --pull never --shm-size 96g --cpuset-cpus "$TP4_BOUND_CPUS"
-      -e MAX_JOBS=8 -e ONLINE_DIAGNOSIS -e HCCL_IF_BASE_PORT -e HCCL_HOST_SOCKET_PORT_RANGE -e HCCL_NPU_SOCKET_PORT_RANGE
+      -e MAX_JOBS=8 -e ONLINE_DIAGNOSIS -e ONLINE_OVERNIGHT -e HCCL_IF_BASE_PORT -e HCCL_HOST_SOCKET_PORT_RANGE -e HCCL_NPU_SOCKET_PORT_RANGE
       -e PIP_INDEX_URL -e OMP_NUM_THREADS=4 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1
       -e PYPTO_CACHE=1 -e PYPTO_CACHE_DIR=/jit -e TMPDIR=/result/tmp -e ASCEND_PROCESS_LOG_PATH=/result/ascend-log -e ASCEND_GLOBAL_LOG_LEVEL=3
       -v "$PWD:/eval:ro" -v "$RUN_DIR:/result" -v "$raw_head:/raw-head:ro" -v "$data:/data:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro" -v "$BENCH_STATE/jit:/jit")
@@ -152,7 +166,11 @@ if dest.exists(): assert load(dest)==domain
 write_json(dest,domain)
 print("LiveCodeBench domain split",len(domain["adaptation"]),len(domain["heldout"]))
 PY
-        "$PYTHON" /eval/online-eval/diagnosis.py --source /result/serving --model "$1" --head /result/head --split /result/split.json --baseline /result/original-baseline.json --domain /result/domain-split.json --output /result/experiments --port "$2"
+        if [[ "$ONLINE_OVERNIGHT" == 1 ]]; then
+            "$PYTHON" /eval/online-eval/overnight.py --source /result/serving --model "$1" --head /result/head --split /result/split.json --domain /result/domain-split.json --pack /eval/offline-data --data /data --output /result/experiments --port "$2"
+        else
+            "$PYTHON" /eval/online-eval/diagnosis.py --source /result/serving --model "$1" --head /result/head --split /result/split.json --baseline /result/original-baseline.json --domain /result/domain-split.json --output /result/experiments --port "$2"
+        fi
         exit 0
     fi
     "$PYTHON" /eval/prepare.py --model "$1" --data /data --limit 0 --datasets alpaca mt-bench arena-hard-v2 --output /result/pool.json
