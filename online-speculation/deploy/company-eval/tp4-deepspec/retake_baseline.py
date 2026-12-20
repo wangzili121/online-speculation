@@ -37,7 +37,7 @@ def entry(root, relative, raw, profile):
     return record
 
 
-def reuse(source, dest, cards, counts, mtp_launch, head_hash):
+def reuse(source, dest, cards, counts, mtp_launch, head_hash, require_complete=False):
     import bench
 
     data = (dest / "fixture.json").read_bytes()
@@ -47,11 +47,15 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash):
     require((source / "cpuset.txt").read_bytes() == (dest / "cpuset.txt").read_bytes(), "CPU affinity differs")
     p, old = load(dest / "core-profile.json"), load(source / "core-profile.json")
     require(comparable(p) == comparable(old), "launch profiles differ beyond verifier width/draft window")
+    if require_complete:
+        require(p == old, "strict retake requires identical effective profile")
     fixture = json.loads(data)
     plan = core_profile.capacity_plan(fixture, p, counts)
     old_plan_path = source / "kv-effective.json"
     old_plan = load(old_plan_path) if old_plan_path.exists() else plan
     require(plan.keys() <= old_plan.keys(), "missing historical capacity cells")
+    if require_complete:
+        require(old_plan_path.exists() and plan == old_plan, "strict retake capacity plan differs")
     old_plan = {key: old_plan[key] for key in plan}
     old_launch = mtp_launch + "/core-" + digest((source / "core-profile.json").read_bytes())
     # Validate the old Orthrus head whenever any completed Orthrus report exists.
@@ -92,6 +96,8 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash):
         target = dest / relative
         require(not target.exists() or target.read_bytes() == raw, f"{cell} conflicts with destination")
         copied[str(relative)] = dict(sha256=digest(raw), profile=measured_profile, launch=launch)
+    if require_complete:
+        require(pending == 0, f"strict retake missing {pending} historical MTP3 cells")
     effective = dest / "kv-effective.json"
     if old_plan_path.exists():
         require(not effective.exists() or load(effective) == old_plan, "capacity changed on resume")
@@ -120,6 +126,7 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     for name in ("cards", "counts", "mtp_launch", "head_hash"):
         parser.add_argument(name)
+    parser.add_argument("--require-complete", action="store_true")
     args = parser.parse_args()
     print(reuse(args.source, args.dest, args.cards, tuple(map(int, args.counts.split(","))),
-                args.mtp_launch, args.head_hash))
+                args.mtp_launch, args.head_hash, args.require_complete))

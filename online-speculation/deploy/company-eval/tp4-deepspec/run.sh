@@ -147,6 +147,12 @@ if [[ "$BENCH_SUITE/$BLUEPRINT_PROFILE" == deepspec/matched ]]; then
 fi
 reuse_long=${CORE_MTP_BASELINE:-}
 reuse_retake=${CORE_RETAKE_BASELINE:-}
+strict_retake=${CORE_REQUIRE_MTP_REUSE:-0}
+if [[ "$strict_retake" == 1 ]]; then
+    [[ -n "$reuse_retake" && "$native_mtp" == 1 && "${CORE_PR27:-0}" == 1 ]] || {
+        echo "Strict retake requires a native PR27 baseline" >&2; exit 2;
+    }
+fi
 if [[ -n "$reuse_retake" ]]; then
     [[ "$MODE" == full && "$arm_selection" == both && -n "${cpus:-}" && -z "$reuse_long" ]]
     reuse_retake=$(cd -- "$reuse_retake" && pwd -P)
@@ -729,9 +735,11 @@ else
     mtp_identity="$VLLM_IMAGE/${docker_id:-}/mtp3/tp4"
 fi
 if [[ -n "$reuse_retake" ]]; then
+    reuse_opts=()
+    if [[ "$strict_retake" == 1 ]]; then reuse_opts+=(--require-complete); fi
     if ! decision=$(BENCH_HOST=$(hostname) "$BENCH_PYTHON" retake_baseline.py "$reuse_retake" "$RUN_DIR" \
-        "$NPU_DEVICES" "$CONCURRENCY" "$mtp_identity" "$head_hash"); then
-        if [[ "${CORE_WAVE5_PAIR:-0}" != 1 || -e "$RUN_DIR/retake-mtp-reuse.json" || -e "$RUN_DIR/mtp3" || -e "$RUN_DIR/kv-effective.json" ]]; then
+        "$NPU_DEVICES" "$CONCURRENCY" "$mtp_identity" "$head_hash" "${reuse_opts[@]}"); then
+        if [[ "$strict_retake" == 1 || "${CORE_WAVE5_PAIR:-0}" != 1 || -e "$RUN_DIR/retake-mtp-reuse.json" || -e "$RUN_DIR/mtp3" || -e "$RUN_DIR/kv-effective.json" ]]; then
             exit 2
         fi
         if [[ "${CORE_MTP_MATCH_LENGTH:-0}" == 1 ]]; then
@@ -740,6 +748,9 @@ if [[ -n "$reuse_retake" ]]; then
         fi
         echo "Historical MTP3 reuse rejected; measuring this cohort on its assigned cards." >&2
         decision=fill
+    fi
+    if [[ "$strict_retake" == 1 && "$decision" != reuse ]]; then
+        echo "Strict retake refused to run any MTP3 cells" >&2; exit 2
     fi
     case "$decision" in
         reuse) arms=(orthrus) ;;
@@ -792,6 +803,9 @@ if (( ${#cpu_opts[@]} )); then
     else
         phase_lock=1
     fi
+fi
+if [[ "$strict_retake" == 1 && "${arms[*]}" != orthrus ]]; then
+    echo "Strict retake must launch Orthrus only" >&2; exit 2
 fi
 failures=()
 for arm in "${arms[@]}"; do
