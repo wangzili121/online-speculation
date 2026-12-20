@@ -7,6 +7,11 @@ export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
 export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
 export HEAD_PT=${HEAD_PT:-/workspace/models/wangzili/best_tpf_draft}
 export NPU_DEVICES=${NPU_DEVICES:-4,5,6,7}
+export ONLINE_DIAGNOSIS=${ONLINE_DIAGNOSIS:-0}
+if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then
+    : "${ONLINE_DIAGNOSIS_BASE:?Provide previous online result directory}"
+    [[ "$NPU_DEVICES" == 4,5,6,7 ]] || { echo "Diagnosis is reserved for physical cards 4-7" >&2; exit 2; }
+fi
 : "${RUN_DIR:?Choose an online-evaluation result directory}" "${WAVE5_OVERNIGHT:?Provide prior frozen DeepSpec fixture root}"
 case "$NPU_DEVICES" in
     4,5,6,7) export PORT=39080 HCCL_IF_BASE_PORT=43000 HCCL_HOST_SOCKET_PORT_RANGE=43000-43099 HCCL_NPU_SOCKET_PORT_RANGE=43100-43199 ;;
@@ -15,6 +20,13 @@ case "$NPU_DEVICES" in
 esac
 mkdir -p "$RUN_DIR/tmp"
 RUN_DIR=$(cd "$RUN_DIR" && pwd -P); export RUN_DIR TMPDIR="$RUN_DIR/tmp" MAX_JOBS=8
+if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then
+    ONLINE_DIAGNOSIS_BASE=$(cd "$ONLINE_DIAGNOSIS_BASE" && pwd -P)
+    export ONLINE_DIAGNOSIS_BASE
+    [[ "$RUN_DIR" != "$ONLINE_DIAGNOSIS_BASE" && "$RUN_DIR" != "$ONLINE_DIAGNOSIS_BASE/"* ]]
+    [[ $(cat "$ONLINE_DIAGNOSIS_BASE/physical-cards.txt") == "$NPU_DEVICES" ]]
+    test -f "$ONLINE_DIAGNOSIS_BASE/experiments/baseline/complete.json"
+fi
 if [[ "${1:-}" != bound ]]; then
     export TP4_BOUND_CPUS
     TP4_BOUND_CPUS=$(python3 cpu_layout.py "${NPU_DEVICES//,/}")
@@ -54,11 +66,18 @@ fi
 [[ $(git -C "$PYPTO_REPO" rev-parse HEAD) == "$ONLINE_SOURCE_REV" ]]
 git -C "$PYPTO_REPO" diff --quiet HEAD -- "$PYPTO_SUBDIR"
 source_copy="$RUN_DIR/serving"
-overlay_id=$(sha256sum online-eval/overlay.py online-eval/eval_control.py | sha256sum | cut -d' ' -f1)
+overlay_files=(online-eval/overlay.py online-eval/eval_control.py)
+if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then
+    overlay_files+=(online-eval/diagnostic_overlay.py online-eval/diagnostic_control.py)
+fi
+overlay_id=$(sha256sum "${overlay_files[@]}" | sha256sum | cut -d' ' -f1)
 if [[ ! -f "$source_copy/.evaluation-overlay" ]]; then
     mkdir -p "$source_copy"
     git -C "$PYPTO_REPO" archive HEAD "$PYPTO_SUBDIR" | tar -x -C "$source_copy" --strip-components=1
     python3 online-eval/overlay.py "$source_copy"
+    if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then
+        python3 online-eval/diagnostic_overlay.py "$source_copy"
+    fi
     printf '%s/%s\n' "$ONLINE_SOURCE_REV" "$overlay_id" >"$source_copy/.evaluation-overlay"
 fi
 [[ $(cat "$source_copy/.evaluation-overlay") == "$ONLINE_SOURCE_REV/$overlay_id" ]]
@@ -73,13 +92,23 @@ PY
 fixture="$WAVE5_OVERNIGHT/deep/main/w16/deepspec-full/c1-4-8/fixture.json"
 if [[ -f "$RUN_DIR/frozen-deepspec.json" ]]; then cmp "$fixture" "$RUN_DIR/frozen-deepspec.json"; else cp "$fixture" "$RUN_DIR/frozen-deepspec.json"; fi
 data="$WORK/data"
-python3 prepare.py --data "$data" --sources-only --datasets alpaca mt-bench arena-hard-v2
+if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then
+    cmp "$fixture" "$ONLINE_DIAGNOSIS_BASE/frozen-deepspec.json"
+    cmp "$RUN_DIR/cpuset.txt" "$ONLINE_DIAGNOSIS_BASE/cpuset.txt"
+    if [[ -e "$RUN_DIR/split.json" ]]; then cmp "$ONLINE_DIAGNOSIS_BASE/split.json" "$RUN_DIR/split.json"; else cp "$ONLINE_DIAGNOSIS_BASE/split.json" "$RUN_DIR/split.json"; fi
+    original="$ONLINE_DIAGNOSIS_BASE/experiments/baseline/complete.json"
+    if [[ -e "$RUN_DIR/original-baseline.json" ]]; then cmp "$original" "$RUN_DIR/original-baseline.json"; else cp "$original" "$RUN_DIR/original-baseline.json"; fi
+    python3 prepare.py --data "$data" --sources-only --datasets livecodebench
+else
+    python3 prepare.py --data "$data" --sources-only --datasets alpaca mt-bench arena-hard-v2
+fi
 check_idle
 opts=(--rm --name "orthrus-online-${PORT}-$$" --label "qwen38.deepspec.run=$RUN_DIR" --network host --runtime runc --pull never --shm-size 96g --cpuset-cpus "$TP4_BOUND_CPUS"
-      -e MAX_JOBS=8 -e HCCL_IF_BASE_PORT -e HCCL_HOST_SOCKET_PORT_RANGE -e HCCL_NPU_SOCKET_PORT_RANGE
+      -e MAX_JOBS=8 -e ONLINE_DIAGNOSIS -e HCCL_IF_BASE_PORT -e HCCL_HOST_SOCKET_PORT_RANGE -e HCCL_NPU_SOCKET_PORT_RANGE
       -e PIP_INDEX_URL -e OMP_NUM_THREADS=4 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1
       -e PYPTO_CACHE=1 -e PYPTO_CACHE_DIR=/jit -e TMPDIR=/result/tmp -e ASCEND_PROCESS_LOG_PATH=/result/ascend-log -e ASCEND_GLOBAL_LOG_LEVEL=3
       -v "$PWD:/eval:ro" -v "$RUN_DIR:/result" -v "$raw_head:/raw-head:ro" -v "$data:/data:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro" -v "$BENCH_STATE/jit:/jit")
+if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then opts+=(-v "$ONLINE_DIAGNOSIS_BASE:/previous:ro"); fi
 for dev in /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc; do opts+=(--device "$dev"); done
 for i in "${!cards[@]}"; do opts+=(--device "/dev/davinci${cards[$i]}:/dev/davinci$i"); done
 for mount in /usr/local/Ascend/driver /usr/local/dcmi /etc/ascend_install.info; do [[ ! -e "$mount" ]] || opts+=(-v "$mount:$mount:ro"); done
@@ -99,6 +128,33 @@ docker run "${opts[@]}" --entrypoint /bin/bash "$PYPTO_IMAGE" -ec '
         "$PYTHON" -m benchmarks.prepare_orthrus_online_head --model "$1" --head /raw-head --output /result/head
     fi
     "$PYTHON" -m benchmarks.prepare_orthrus_online_head --model "$1" --head /raw-head --output /result/head --verify-only
+    if [[ "$ONLINE_DIAGNOSIS" == 1 ]]; then
+        "$PYTHON" -m benchmarks.prepare_orthrus_online_head --model "$1" --head /raw-head --output /previous/head --verify-only
+        "$PYTHON" /eval/prepare.py --model "$1" --data /data --limit 0 --datasets livecodebench --output /result/code-pool.json
+        "$PYTHON" - /result "$1" <<PY
+import sys
+from pathlib import Path
+sys.path.insert(0,"/eval/online-eval")
+from diagnosis import domain_split
+from experiment import load
+from prepare import digest,write_json
+from transformers import AutoTokenizer
+p=Path(sys.argv[1]); original=load(p/"split.json"); pool=load(p/"code-pool.json")
+frozen=load(p/"frozen-deepspec.json")
+assert original["frozen_sha256"]==digest((p/"frozen-deepspec.json").read_bytes())
+assert frozen["model_files"]==pool["model_files"] and pool["context"]==4096 and pool["max_tokens"]==2048
+assert original["heldout"]==frozen["rows"]["alpaca"] and original["canary"]==frozen["rows"]["gsm8k"][:16]
+tokenizer=AutoTokenizer.from_pretrained(sys.argv[2],local_files_only=True,trust_remote_code=False)
+normalize=lambda row:" ".join(tokenizer.decode(row["tokens"],skip_special_tokens=True).casefold().split())
+domain=domain_split(original,pool,normalize)
+dest=p/"domain-split.json"
+if dest.exists(): assert load(dest)==domain
+write_json(dest,domain)
+print("LiveCodeBench domain split",len(domain["adaptation"]),len(domain["heldout"]))
+PY
+        "$PYTHON" /eval/online-eval/diagnosis.py --source /result/serving --model "$1" --head /result/head --split /result/split.json --baseline /result/original-baseline.json --domain /result/domain-split.json --output /result/experiments --port "$2"
+        exit 0
+    fi
     "$PYTHON" /eval/prepare.py --model "$1" --data /data --limit 0 --datasets alpaca mt-bench arena-hard-v2 --output /result/pool.json
     "$PYTHON" - /result "$1" <<PY
 import sys

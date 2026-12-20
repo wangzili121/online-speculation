@@ -122,12 +122,13 @@ def break_even(t0, t1, update):
 
 
 class Service:
-    def __init__(self,args,path,n,lr,mask,gate=None,grad_accum=4):
+    def __init__(self,args,path,n,lr,mask,gate=None,grad_accum=4,weight_decay=.01):
         self.args,self.path,self.n,self.lr,self.mask,self.gate=args,path,n,lr,mask,gate
         self.grad_accum = grad_accum
+        self.weight_decay = weight_decay
         self.path.mkdir(parents=True,exist_ok=True)
         self.control=path/'control.json'; self.process=None
-    def start(self,target=0,max_updates=800):
+    def start(self,target=0,max_updates=800,initial_control=None):
         a=self.args
         command=['bash',str(a.source/'run.sh'),'--model-root',str(a.model),'--devices','0,1,2,3','--tp','4',
                  '--speculative-method','orthrus','--orthrus-head',str(a.head),'--orthrus-dual-view','0',
@@ -137,7 +138,7 @@ class Service:
                  '--host','127.0.0.1','--port',str(a.port),'--served-model-name','qwen38-tp4','--startup-timeout-s','2400']
         env=dict(os.environ,TP4_HBM_SAMPLE_BATCHES='16',ORTHRUS_ONLINE_MAX_UPDATES='0')
         if self.n:
-            write_json(self.control,{'target':target})
+            write_json(self.control,initial_control if initial_control is not None else {'target':target})
             env['ORTHRUS_EVAL_CONTROL']=str(self.control)
             # First captures can establish many persistent TP collectives.
             # The inference default of 120s may terminate the first update.
@@ -147,7 +148,7 @@ class Service:
                         '--orthrus-online-grad-accum',str(self.grad_accum),'--orthrus-online-loss','nemotron_lk',
                         '--orthrus-online-loss-top-k','200','--orthrus-online-lk-eta','0.5',
                         '--orthrus-online-checkpoint-every',str(checkpoint_interval(self.n)),'--orthrus-online-clip-norm','1',
-                        '--orthrus-online-beta2','0.95','--orthrus-online-weight-decay','0.01']
+                        '--orthrus-online-beta2','0.95','--orthrus-online-weight-decay',str(self.weight_decay)]
             if self.gate is not None: command += ['--orthrus-online-max-accept-for-update',str(self.gate)]
         write_json(self.path/'command.json',command)
         log=(self.path/'server.log').open('w')
@@ -167,9 +168,9 @@ class Service:
         raise TimeoutError(f'service health timed out: {self.path}')
     async def metrics(self):
         r=await self.client.get('/metrics');r.raise_for_status();return r.json()
-    async def measure(self,rows,eos):
+    async def measure(self,rows,eos,concurrency=4):
         before=await self.metrics()
-        records,seconds,peak=await cohort(self.client,SimpleNamespace(model_name='qwen38-tp4',arm='orthrus'),rows,4,2048,eos,False)
+        records,seconds,peak=await cohort(self.client,SimpleNamespace(model_name='qwen38-tp4',arm='orthrus'),rows,concurrency,2048,eos,False)
         after=await self.metrics()
         b,a=before['tp4']['speculative'],after['tp4']['speculative']
         counters={k:a[k]-b[k] for k in ('rounds','accepted','proposed','capacity_fallbacks','nonfinite_fallbacks')}
@@ -196,17 +197,17 @@ async def frozen_eval(service,split,filename,with_canary=True):
                 canary_gsm8k_accept_len=canary['summary']['draft_accepted_per_round'] if canary else None)
 
 
-async def arm(args,split,name,n,lr,mask,steps,base=None,gate=None,same_requests=None,grad_accum=4):
+async def arm(args,split,name,n,lr,mask,steps,base=None,gate=None,same_requests=None,grad_accum=4,weight_decay=.01,extend=True):
     path=args.output/name
     done=path/'complete.json'
     if done.is_file(): return load(done)
     if path.exists(): path.rename(path.with_name(path.name+f'.incomplete-{time.time_ns()}'))
-    s=Service(args,path,n,lr,mask,gate,grad_accum)
+    s=Service(args,path,n,lr,mask,gate,grad_accum,weight_decay)
     screening=name.startswith("screen-")
     stream=split['adaptation']; eos=split['eos']; points=[]; used=generated=0; elapsed=0.0
     try:
         started = time.monotonic()
-        s.start(steps[0] if n else 0, steps[0] if screening else 800)
+        s.start(steps[0] if n else 0, steps[0] if screening else (800 if extend else steps[-1]))
         await s.ready()
         startup_wall_s = time.monotonic()-started
         first_cohort_wall_s = None
@@ -257,16 +258,16 @@ async def arm(args,split,name,n,lr,mask,steps,base=None,gate=None,same_requests=
                     write_json(s.control,{'detach':True});await s.measure(stream[:4],eos)
                 m=await s.metrics()
             result=dict(last_n=n,lr=lr,mask=mask,gate=gate,grad_accum=grad_accum,
-                        checkpoint_every=checkpoint_interval(n),
+                        checkpoint_every=checkpoint_interval(n),weight_decay=weight_decay,
                         adaptation_requests=used,startup_wall_s=startup_wall_s,
                         first_adaptation_cohort_wall_s=first_cohort_wall_s,**snapshot(m,generated,elapsed))
             result.update(await frozen_eval(s,split,path/f'eval-u{result["step_U"]}.json',with_canary=not screening))
             result['break_even_tokens']=break_even(base['heldout_tps_frozen'],result['heldout_tps_frozen'],result['cum_update_wall_s'])
             points.append(result);write_json(path/'checkpoints.json',points)
             print(name,'checkpoint',result,flush=True)
-            if target==400 and same_requests is None and result['heldout_accept_len']-points[-2]['heldout_accept_len']>=.10:
+            if extend and target==400 and same_requests is None and result['heldout_accept_len']-points[-2]['heldout_accept_len']>=.10:
                 targets.extend([600,800])
-            if target>=400 and same_requests is None and len(points)>=3:
+            if extend and target>=400 and same_requests is None and len(points)>=3:
                 gains=[points[i]['heldout_accept_len']-points[i-1]['heldout_accept_len'] for i in (-2,-1)]
                 if gains[-1]<0 or all(g<.05 for g in gains):
                     break
