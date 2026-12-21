@@ -82,6 +82,12 @@ def run(args):
         if (os.getenv("CORE_PR28") == "1" and deployment["arm"] == "mtp3"
                 and deployment["max_active"] == 32):
             check_full_mtp3(read_json(cell / "metrics-before.txt"))
+        if os.getenv("CORE_PR28_AGENTX_FIXED") == "1" and deployment["arm"] == "orthrus":
+            graph = deployment["orthrus_config"]
+            if not graph.get("compact_heap") or graph.get("reserve_prefill") is not False:
+                raise ValueError("Orthrus compact heap or prefill reservation differs from contract")
+            check_compact_ring(read_json(cell / "metrics-before.txt"))
+            print("Orthrus runtime verified: 1G/4G ring heaps, W16 closed loop, Mean64", flush=True)
         probe = os.getenv("AGENTX_PROBE") == "1"
         if probe:
             command.append("--unsafe-override")
@@ -143,11 +149,15 @@ def check_full_mtp3(snapshot):
     scheduler = snapshot["scheduler"]
     if not {"fit_admissions", "guarded_decodes", "split_batches", "reduced_chunks"} <= scheduler.keys():
         raise ValueError("PR28 scheduler optimizations are not active")
+    check_compact_ring(snapshot)
+    print("PR28 AgentX runtime verified: paged rounds, scheduler fast paths, 1G/4G ring heaps", flush=True)
+
+
+def check_compact_ring(snapshot):
     memory = snapshot["tp4"]["memory"]
     expected_ring = [0, 0, 1 << 30, 4 << 30]
     if len(memory) != 4 or any(rank.get("ring_heap_bytes") != expected_ring for rank in memory):
-        raise ValueError("PR28 compact ring heap not verified")
-    print("PR28 AgentX runtime verified: paged rounds, scheduler fast paths, 1G/4G ring heaps", flush=True)
+        raise ValueError("Compact 1G/4G ring heap not verified on four ranks")
 
 
 def mtp_counter(cell, metric):

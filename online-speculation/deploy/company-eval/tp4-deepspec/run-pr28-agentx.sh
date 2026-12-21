@@ -3,14 +3,22 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1
-source ./pins.sh
 : "${RUN_DIR:?Set a new result directory}"
 export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
+unset CORE_PR28_AGENTX_FIXED
 case "$AGENTX_CAMPAIGN" in
     mtp3-only) ;;
+    orthrus-only)
+        : "${HEAD_PT:?Set updated HEAD_PT}" "${AGENTX_MTP3_BASELINE:?Set the completed PR28 MTP3 AgentX campaign}"
+        export CORE_PR28_AGENTX_FIXED=1
+        export TP4_ORTHRUS_COMPACT_HEAP=1 TP4_ORTHRUS_RESERVE_PREFILL=0
+        AGENTX_MTP3_BASELINE=$(cd "$AGENTX_MTP3_BASELINE" && pwd -P)
+        export AGENTX_MTP3_BASELINE
+        ;;
     paired) : "${HEAD_PT:?Set updated HEAD_PT}" ;;
-    *) echo "Expected AGENTX_CAMPAIGN=mtp3-only or paired" >&2; exit 2 ;;
+    *) echo "Expected AGENTX_CAMPAIGN=mtp3-only, orthrus-only or paired" >&2; exit 2 ;;
 esac
+source ./pins.sh
 export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
 export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
 export NPU_DEVICES=4,5,6,7 HCCL_IF_BASE_PORT=42000
@@ -35,6 +43,7 @@ exec 6>"$BENCH_STATE/pr28-bootstrap.lock"
 flock -w 900 6 || { echo "Timed out waiting for shared source preparation" >&2; exit 2; }
 revs=("$PR27_SOURCE_REV")
 if [[ "$AGENTX_CAMPAIGN" == paired ]]; then revs+=("$CORE_SOURCE_REV"); fi
+if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then revs=("$CORE_SOURCE_REV"); fi
 for rev in "${revs[@]}"; do
     if [[ ! -f "$BENCH_STATE/serving-$rev/$PYPTO_SUBDIR/run.sh" || ! -s "$BENCH_STATE/pypto-image" ]]; then
         PYPTO_REV="$rev" PYPTO_REPO="$BENCH_STATE/serving-$rev" bash setup.sh
@@ -45,7 +54,7 @@ done
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
 flock -u 6
 exec 6>&-
-if [[ "$AGENTX_CAMPAIGN" == paired ]]; then
+if [[ "$AGENTX_CAMPAIGN" != mtp3-only ]]; then
     export ORTHRUS_HEAD
     ORTHRUS_HEAD=$(bash prepare-head.sh)
     if [[ -f "$campaign/head-conversion.json" ]]; then
@@ -112,6 +121,28 @@ if [[ "$AGENTX_CAMPAIGN" == mtp3-only ]]; then
         printf 'mtp3\tC%s\t1835008\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
     done
     echo "PR28 AgentX MTP3 baseline complete: $campaign"
+    exit 0
+fi
+# Use the independently validated compact-heap configuration and the existing formal baseline.
+if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
+    export CORE_AGENTX_SERVER_SLOTS=32
+    trace="$BENCH_STATE/aiperf/$AGENTX_TRACE_RECEIPT"
+    [[ "$campaign" != "$AGENTX_MTP3_BASELINE" && "$campaign" != "$AGENTX_MTP3_BASELINE/"* ]]
+    python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT"
+    printf '%s\n' "$AGENTX_MTP3_BASELINE" >"$campaign/mtp3-baseline-source.txt"
+    printf '1638400\n' >"$campaign/orthrus-kv.txt"
+    for c in 32 16; do
+        dir="$campaign/formal-c$c"
+        mkdir -p "$dir"
+        ln -sfn "$AGENTX_MTP3_BASELINE/formal-c$c/mtp3" "$dir/mtp3"
+        run_case orthrus "$c" 1638400 1800 0 "$dir/orthrus-run"
+        ln -sfn orthrus-run/orthrus "$dir/orthrus"
+        python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT"             --compare "$dir/orthrus" --concurrency "$c"
+        AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir"
+        python3 agentx-pr28-report.py "$dir" | tee "$dir/summary.tsv"
+        printf 'orthrus\tC%s\t1638400\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
+    done
+    echo "Orthrus AgentX formal comparison complete: $campaign"
     exit 0
 fi
 # The upper candidate is the published PR28 MTP3 pool. Larger pools are not certified here.

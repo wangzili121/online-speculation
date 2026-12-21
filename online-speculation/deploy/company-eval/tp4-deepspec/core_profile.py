@@ -143,6 +143,12 @@ def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
             raise ValueError("Invalid explicit AgentX KV capacity")
         p["kv"] = kv
         p["prefix_entries"] = 64
+    if os.getenv("CORE_PR28_AGENTX_FIXED") == "1":
+        if (p["slots"], p["context"], p["step"], p["kv"], p["dual"], p["cap"],
+                p.get("draft_window_tokens"), p.get("draft_window_policy"), p.get("prefix_entries"),
+                p.get("paged_history_nz")) != (32, 262144, 4096, 1638400, False, 15, 8192, "mean", 64, True):
+            raise ValueError("Expected the validated de2fd45 AgentX compact-heap profile")
+        p.update(compact_heap=True, reserve_prefill=False)
     return p
 
 
@@ -185,6 +191,8 @@ def check_config(cfg, p, *, legacy_c1=False):
             graph["draft_window_policy"] = p.get("draft_window_policy", "tail")
         if p.get("prefix_entries"):
             expected.update(prefix_cache_entries=p["prefix_entries"], prefix_cache_policy="lru")
+        if "compact_heap" in p:
+            graph.update(compact_heap=p["compact_heap"], reserve_prefill=p["reserve_prefill"])
         if p.get("prefix") and p["dual"]:
             expected.update(mixed_prefill_chunk_tokens=512, prefix_cache_policy="lru")
         for expected_fields, actual in ((expected, cfg), (graph, cfg["orthrus"])):
