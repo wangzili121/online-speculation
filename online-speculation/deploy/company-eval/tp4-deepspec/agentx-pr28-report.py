@@ -10,7 +10,7 @@ def fmt(value):
 
 columns = ["C", "backend", "valid", "KV_tokens", "output_tok/s", "TTFT_p50_ms", "TTFT_p95_ms",
            "TPOT_p50_ms", "TPOT_p95_ms", "accepted/round", "active_mean", "active_peak",
-           "decode_batch_peak", "completed_decode_overlap_peak", "prefix_hit_pct", "sampled_peak_HBM_GiB", "completed", "vs_MTP3_pct"]
+           "decode_batch_peak", "completed_decode_overlap_peak", "prefix_hit_pct", "sampled_peak_HBM_GiB", "completed", "vs_MTP3_pct", "submission_valid", "acceptance_length", "draft_accept_pct"]
 print(*columns, sep="\t")
 for cell, arms in sorted(data["cells"].items()):
     for arm, result in sorted(arms.items()):
@@ -27,4 +27,8 @@ for cell, arms in sorted(data["cells"].items()):
                   runtime.get("max_decode_batch_size"), runtime.get("completed_decode_overlap_peak"), get("overall_usage_prompt_cache_read_pct"),
                   validation.get("peak_hbm_gib"), validation.get("completed"),
                   data["orthrus_gain_pct"].get(cell, {}).get("mtp3") if arm == "orthrus" else None]
-        print(cell, arm, validation["valid"], *map(fmt, values), sep="\t")
+        accepted = acceptance.get("accepted_per_request_round")
+        proposed = acceptance.get("proposed")
+        print(cell, arm, validation["valid"], *map(fmt, values), validation.get("submission_valid"),
+              fmt(1 + accepted if accepted is not None else None),
+              fmt(100 * acceptance["accepted"] / proposed if proposed else None), sep="\t")

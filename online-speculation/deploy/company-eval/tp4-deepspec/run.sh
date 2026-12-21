@@ -204,7 +204,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_RING_FIX -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -587,7 +587,9 @@ start_pypto() {
         if [[ "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ]]; then
             opts+=(-e TP4_HBM_SAMPLE_BATCHES=32)
         fi
-        if [[ "$spec" == orthrus && "${CORE_PR28_AGENTX_FIXED:-0}" == 1 ]]; then
+        if [[ "$spec" == orthrus && ( "${CORE_PR28_AGENTX_FIXED:-0}" == 1 ||
+              ( "${CORE_PR28_RING_FIX:-0}" == 1 && "$EVAL_CONTEXT" == 262144 &&
+                "$STEP_BUDGET" == 4096 && "$dual_view" == 0 ) ) ]]; then
             opts+=(-e TP4_ORTHRUS_COMPACT_HEAP=1 -e TP4_ORTHRUS_RESERVE_PREFILL=0)
         fi
         for flag in "${native_flags[@]}"; do opts+=(-e "$flag"); done

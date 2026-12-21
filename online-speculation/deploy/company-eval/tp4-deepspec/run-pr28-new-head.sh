@@ -2,8 +2,17 @@
 # Fresh PR23 / PR28 paired evaluation of the new checkpoint.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-unset CORE_PREFILL_RETAKE CORE_BALANCED_RETAKE
+unset CORE_PREFILL_RETAKE CORE_BALANCED_RETAKE CORE_PR28_AGENTX_FIXED CORE_PR28_RING_FIX
 export CORE_PR28=1 CORE_PR27=1
+export PR28_NEW_HEAD_PHASE=${PR28_NEW_HEAD_PHASE:-priority}
+case "$PR28_NEW_HEAD_PHASE" in
+    priority) ;;
+    remaining)
+        : "${PRIOR_PR28_RUN:?Set the preceding new-head priority campaign}"
+        export CORE_PR28_RING_FIX=1
+        ;;
+    *) echo "Expected PR28_NEW_HEAD_PHASE=priority or remaining" >&2; exit 2 ;;
+esac
 source ./pins.sh
 : "${HEAD_PT:?Point HEAD_PT at the new four-shard TP4 checkpoint}" "${RUN_DIR:?Choose a fresh result directory}" "${WAVE7_BASELINE:?Set the completed original Wave7 result directory}"
 export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
@@ -50,6 +59,11 @@ if [[ -f "$RUN_DIR/head-conversion.json" ]]; then
     cmp "$CORE_FROZEN_HEAD/conversion.json" "$RUN_DIR/head-conversion.json"
 else
     cp "$CORE_FROZEN_HEAD/conversion.json" "$RUN_DIR/head-conversion.json"
+fi
+if [[ "$PR28_NEW_HEAD_PHASE" == remaining ]]; then
+    PRIOR_PR28_RUN=$(cd "$PRIOR_PR28_RUN" && pwd -P)
+    [[ "$RUN_DIR" != "$PRIOR_PR28_RUN" && "$RUN_DIR" != "$PRIOR_PR28_RUN/"* ]]
+    cmp "$CORE_FROZEN_HEAD/conversion.json" "$PRIOR_PR28_RUN/head-conversion.json"
 fi
 python3 - "$CORE_FROZEN_HEAD" <<'PY'
 import json,sys
@@ -110,13 +124,39 @@ PYTHON
     printf '%s\t%s\t%s\n' "$suite" "$mode" "$status" | tee -a "$RUN_DIR/status.tsv"
     # Summarize after every completed stage, with native MTP3 and acceptance metrics.
     python3 wave7-summary.py "$RUN_DIR" --suite "$suite" >"$RUN_DIR/$suite-report.log"
+    if [[ "$PR28_NEW_HEAD_PHASE" == remaining ]]; then
+        python3 pr28-combine-results.py "$PRIOR_PR28_RUN" "$RUN_DIR"
+    fi
 }
 # High entropy first; use exactly the original frozen prompt sets.
+if [[ "$PR28_NEW_HEAD_PHASE" == priority ]]; then
+    for counts in 1 4,8; do
+        stage speed "high-32k-c${counts//,/-}" "$counts" throughput_32k-high_entropy 0 "full-c${counts//,/-}"
+    done
+    stage deepspec weak-low 1,4,8 alpaca,livecodebench,arena-hard-v2,mt-bench,aime25 0 w16-low
+    stage deepspec weak-c16 16 alpaca,livecodebench,arena-hard-v2,mt-bench,aime25 0 w16-c16
+    echo "Short/32K PR28 new-head priority evaluation complete: $RUN_DIR"
+    echo "100K/128K Orthrus evaluation deferred pending ring3 fix."
+    exit 0
+fi
 for counts in 1 4,8; do
-    stage speed "high-32k-c${counts//,/-}" "$counts" throughput_32k-high_entropy 0 "full-c${counts//,/-}"
+    stage speed "high-100k-c${counts//,/-}" "$counts" throughput_100k-high_entropy 8192 "mean100-c${counts//,/-}"
 done
-# The 100K/128K work is deferred until the ring3 fix has been verified.
-stage deepspec weak-low 1,4,8 alpaca,livecodebench,arena-hard-v2,mt-bench,aime25 0 w16-low
-stage deepspec weak-c16 16 alpaca,livecodebench,arena-hard-v2,mt-bench,aime25 0 w16-c16
-echo "Short/32K PR28 new-head priority evaluation complete: $RUN_DIR"
-echo "100K/128K Orthrus evaluation deferred pending ring3 fix."
+for counts in 1 4,8; do
+    stage longswe "full64-c${counts//,/-}" "$counts" longswe-64k 0 "full-c${counts//,/-}"
+done
+for counts in 1 4,8; do
+    stage longswe "mean128-c${counts//,/-}" "$counts" longswe-128k 8192 "mean128-c${counts//,/-}"
+done
+for counts in 1 4,8; do
+    stage speed "low-100k-c${counts//,/-}" "$counts" throughput_100k-low_entropy 8192 "mean100-c${counts//,/-}"
+done
+for counts in 1 4,8; do
+    stage speed "low-32k-c${counts//,/-}" "$counts" throughput_32k-low_entropy 0 "full-c${counts//,/-}"
+done
+stage deepspec strong-low 1,4,8 humaneval,gsm8k,math500,mbpp 0 w16-low
+stage deepspec strong-c16 16 humaneval,gsm8k,math500,mbpp 0 w16-c16
+for counts in 1 4,8; do
+    stage longswe "full32-c${counts//,/-}" "$counts" longswe-32k 0 "full-c${counts//,/-}"
+done
+echo "PR28 remaining evaluation complete: $RUN_DIR"

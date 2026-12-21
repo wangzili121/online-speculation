@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1
 : "${RUN_DIR:?Set a new result directory}"
 export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
-unset CORE_PR28_AGENTX_FIXED
+unset CORE_PR28_AGENTX_FIXED CORE_PR28_RING_FIX
 case "$AGENTX_CAMPAIGN" in
     mtp3-only) ;;
     orthrus-only)
@@ -140,6 +140,11 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT"             --compare "$dir/orthrus" --concurrency "$c"
         AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir"
         python3 agentx-pr28-report.py "$dir" | tee "$dir/summary.tsv"
+        {
+            cat "$campaign/formal-c32/summary.tsv"
+            if [[ -f "$campaign/formal-c16/summary.tsv" ]]; then tail -n +2 "$campaign/formal-c16/summary.tsv"; fi
+        } >"$campaign/summary.tsv.tmp"
+        mv "$campaign/summary.tsv.tmp" "$campaign/summary.tsv"
         printf 'orthrus\tC%s\t1638400\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
     done
     echo "Orthrus AgentX formal comparison complete: $campaign"

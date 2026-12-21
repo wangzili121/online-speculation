@@ -182,7 +182,9 @@ def acceptance(cell, arm="orthrus"):
             rounds, accepted = after["rounds"] - before["rounds"], after["accepted"] - before["accepted"]
             if rounds <= 0 or accepted < 0:
                 return None
-            return dict(rounds=rounds, accepted=accepted, accepted_per_request_round=accepted / rounds)
+            proposed = after["proposed"] - before["proposed"]
+            return dict(rounds=rounds, accepted=accepted, proposed=proposed,
+                        accepted_per_request_round=accepted / rounds)
         except (OSError, KeyError, ValueError, TypeError):
             return None
     if arm == "mtp3":
@@ -199,11 +201,13 @@ def acceptance(cell, arm="orthrus"):
         )
         rounds = after["rounds"] - before["rounds"]
         accepted = after["accepted"] - before["accepted"]
+        proposed = after.get("proposed", 0) - before.get("proposed", 0)
     except (OSError, KeyError, TypeError, ValueError):
         return None
     if rounds <= 0 or accepted < 0:
         return None
-    return dict(rounds=rounds, accepted=accepted, accepted_per_request_round=accepted / rounds)
+    return dict(rounds=rounds, accepted=accepted, proposed=proposed,
+                accepted_per_request_round=accepted / rounds)
 
 
 def tpot_metrics(cell):

@@ -67,6 +67,10 @@ def profile(suite, counts, fixture=None):
     kv = CONTEXT * slots if short else (LARGE_POOL if dual else LONG_POOLS[0])
     if not short and fixture:
         choices = (LARGE_POOL,) if slots > 8 else LONG_POOLS if max(counts) == 8 else LONG_POOLS[:2]
+        if os.getenv("CORE_PR28_RING_FIX") == "1" and not dual and slots == 8 and max(counts) == 8:
+            # The compact heap was validated with a 1,638,400-token pool. Only
+            # expand both backends when the frozen cohort exceeds the old ceiling.
+            choices = (*choices, 1638400)
         demands = [required_tokens(rows, c, output, 128)
                    for rows in fixture["rows"].values() for c in counts if len(rows) >= c]
         # Choose the smallest pool covering all cohorts that can fit.
@@ -106,6 +110,8 @@ def profile(suite, counts, fixture=None):
         raise ValueError("PYPTO_ORTHRUS_CACHE_TASK_ARGS must be 0 or 1")
     if cache == "0":
         launch["cache_task_args"] = False
+    if os.getenv("CORE_PR28_RING_FIX") == "1" and not short and not dual:
+        launch.update(compact_heap=True, reserve_prefill=False)
     if os.getenv("CORE_WAVE5_PAIR") == "1":
         launch["paired_kv_pool"] = True
     if native_mtp.enabled():
