@@ -6,6 +6,9 @@ export CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1
 export AGENTX_LIGHT_CAPTURE=${AGENTX_LIGHT_CAPTURE:-1}
 : "${RUN_DIR:?Set a new result directory}"
 export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
+export AGENTX_CONCURRENCIES=${AGENTX_CONCURRENCIES:-32,16}
+case "$AGENTX_CONCURRENCIES" in 32|16|32,16) ;; *) echo "Expected AGENTX_CONCURRENCIES=32, 16 or 32,16" >&2; exit 2 ;; esac
+IFS=, read -ra concurrencies <<<"$AGENTX_CONCURRENCIES"
 unset CORE_PR28_AGENTX_FIXED CORE_PR28_RING_FIX
 case "$AGENTX_CAMPAIGN" in
     mtp3-only) ;;
@@ -112,7 +115,7 @@ probe_arm() {
 if [[ "$AGENTX_CAMPAIGN" == mtp3-only ]]; then
     export CORE_AGENTX_SERVER_SLOTS=32
     printf '1835008\n' >"$campaign/mtp3-kv.txt"
-    for c in 32 16; do
+    for c in "${concurrencies[@]}"; do
         dir="$campaign/formal-c$c"
         mkdir -p "$dir"
         run_case mtp3 "$c" 1835008 1800 0 "$dir/mtp3-run"
@@ -130,10 +133,12 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
     export CORE_AGENTX_SERVER_SLOTS=32
     trace="$BENCH_STATE/aiperf/$AGENTX_TRACE_RECEIPT"
     [[ "$campaign" != "$AGENTX_MTP3_BASELINE" && "$campaign" != "$AGENTX_MTP3_BASELINE/"* ]]
-    python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT"
+    for c in "${concurrencies[@]}"; do
+        python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT" --concurrency "$c"
+    done
     printf '%s\n' "$AGENTX_MTP3_BASELINE" >"$campaign/mtp3-baseline-source.txt"
     printf '1638400\n' >"$campaign/orthrus-kv.txt"
-    for c in 32 16; do
+    for c in "${concurrencies[@]}"; do
         dir="$campaign/formal-c$c"
         mkdir -p "$dir"
         ln -sfn "$AGENTX_MTP3_BASELINE/formal-c$c/mtp3" "$dir/mtp3"
@@ -144,8 +149,12 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         python3 agentx-pr28-report.py "$dir" | tee "$dir/summary.tsv"
         python3 agentx-report-html.py "$campaign" --out "$campaign/agentx-report.html"
         {
-            cat "$campaign/formal-c32/summary.tsv"
-            if [[ -f "$campaign/formal-c16/summary.tsv" ]]; then tail -n +2 "$campaign/formal-c16/summary.tsv"; fi
+            first=1
+            for completed_c in 32 16; do
+                summary="$campaign/formal-c$completed_c/summary.tsv"
+                [[ -f "$summary" ]] || continue
+                if (( first )); then cat "$summary"; first=0; else tail -n +2 "$summary"; fi
+            done
         } >"$campaign/summary.tsv.tmp"
         mv "$campaign/summary.tsv.tmp" "$campaign/summary.tsv"
         printf 'orthrus\tC%s\t1638400\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"

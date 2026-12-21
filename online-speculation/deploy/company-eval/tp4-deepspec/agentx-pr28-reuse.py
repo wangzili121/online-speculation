@@ -95,7 +95,7 @@ def main():
             raise ValueError("Orthrus trace differs from MTP3")
         print(f"Verified matching AgentX C{conc} requests/settings and formal results")
     else:
-        for conc in (32, 16):
+        for conc in ((args.concurrency,) if args.concurrency is not None else (32, 16)):
             verify_baseline(args.baseline, args.trace, args.model, conc)
             print(f"Verified reusable PR28 MTP3 formal baseline C{conc}")
 
