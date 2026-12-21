@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# AIPerf 0.13.0 AgentX capacity trials and formal paired runs.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+export CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1
+source ./pins.sh
+: "${HEAD_PT:?Set updated HEAD_PT}" "${RUN_DIR:?Set a new result directory}"
+export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
+export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
+export NPU_DEVICES=4,5,6,7 HCCL_IF_BASE_PORT=42000
+export HCCL_HOST_SOCKET_PORT_RANGE=42000-42099 HCCL_NPU_SOCKET_PORT_RANGE=42100-42199
+export TP4_PARALLEL=1 TP4_ALLOW_PARALLEL_STARTUP=1 MAX_JOBS=8
+export AGENTX_PORT=39070
+export AGENTX_CLIENT_RECEIPT=client-pr28 AGENTX_TRACE_RECEIPT=trace-weka-256k.json AGENTX_PREFIX_ENTRIES=64
+unset CORE_AGENTX_BASELINE CORE_ORTHRUS_BASELINE CORE_MTP_BASELINE CORE_PREFILL_RETAKE CORE_BALANCED_RETAKE TP4_MTP_PREFILL_PRESSURE TP4_HOST_PROFILE
+mkdir -p "$RUN_DIR/tmp"
+export RUN_DIR=$(cd "$RUN_DIR" && pwd -P)
+export TMPDIR="$RUN_DIR/tmp"
+if [[ "${1:-}" != bound ]]; then
+    export TP4_EVAL_CPUSET=$(python3 cpu_layout.py 4567)
+    exec taskset -c "$TP4_EVAL_CPUSET" bash "$0" bound
+fi
+export TP4_BOUND_CPUS="$TP4_EVAL_CPUSET"
+exec 8>"$RUN_DIR/.agentx-campaign.lock"
+flock -n 8 || { echo 'AgentX campaign already running'; exit 2; }
+campaign=$RUN_DIR
+mkdir -p "$BENCH_STATE"
+exec 6>"$BENCH_STATE/pr28-bootstrap.lock"
+flock -w 900 6 || { echo "Timed out waiting for shared source preparation" >&2; exit 2; }
+for rev in "$CORE_SOURCE_REV" "$PR27_SOURCE_REV"; do
+    if [[ ! -f "$BENCH_STATE/serving-$rev/$PYPTO_SUBDIR/run.sh" || ! -s "$BENCH_STATE/pypto-image" ]]; then
+        PYPTO_REV="$rev" PYPTO_REPO="$BENCH_STATE/serving-$rev" bash setup.sh
+    fi
+    [[ $(git -C "$BENCH_STATE/serving-$rev" rev-parse HEAD) == "$rev" ]]
+    git -C "$BENCH_STATE/serving-$rev" diff --quiet HEAD -- "$PYPTO_SUBDIR"
+done
+export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
+export ORTHRUS_HEAD
+ORTHRUS_HEAD=$(bash prepare-head.sh)
+flock -u 6
+exec 6>&-
+if [[ -f "$campaign/head-conversion.json" ]]; then
+    cmp "$ORTHRUS_HEAD/conversion.json" "$campaign/head-conversion.json"
+else
+    cp "$ORTHRUS_HEAD/conversion.json" "$campaign/head-conversion.json"
+fi
+bash setup-aiperf.sh agentx
+run_case() {
+    local arm=$1 conc=$2 kv=$3 duration=$4 probe=$5 dest=$6 grouped=0
+    if (( conc > 8 )); then grouped=1; fi
+    mkdir -p "$dest"
+    printf '%s\tC%s\t%s\t%s\tRUNNING\n' "$arm" "$conc" "$kv" "$duration" | tee -a "$campaign/status.tsv"
+    RUN_DIR="$dest" AGENTX_CONCURRENCY="$conc" AGENTX_ARM="$arm" CORE_AGENTX_KV_BUDGET="$kv" \
+        AGENTX_DURATION_SECONDS="$duration" AGENTX_PROBE="$probe" CORE_GROUPED_CLOSED="$grouped" \
+        CORE_PAGED_HISTORY_NZ=1 CORE_DRAFT_WINDOW_TOKENS=8192 CORE_DRAFT_WINDOW_POLICY=mean \
+        bash run-agentx.sh 16
+}
+probe_arm() {
+    local arm=$1 kv dest receipt
+    shift
+    for kv in "$@"; do
+        dest="$campaign/probe/$arm-$kv"
+        receipt="$dest/$arm/c32/validation.json"
+        if [[ -f "$receipt" ]] && python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1]))["probe_pass"])' "$receipt"; then
+            echo "$kv" >"$campaign/$arm-kv.txt"
+            return
+        fi
+        if run_case "$arm" 32 "$kv" 600 1 "$dest"; then
+            if python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1]))["probe_pass"])' "$receipt"; then
+                echo "$kv" >"$campaign/$arm-kv.txt"
+                printf '%s\tC32\t%s\t600\tPASS\n' "$arm" "$kv" | tee -a "$campaign/status.tsv"
+                return
+            fi
+        fi
+        # Reduce the pool only for explicit memory/capacity failures; preserve other faults.
+        if { [[ -f "$receipt" ]] && python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(not ((s.get("peak_hbm_gib") or 0) >= 63))' "$receipt"; } ||
+            { [[ -f "$dest/$arm-server.log" ]] && grep -qiE 'out of memory|memory allocation failed|alloc.*failed.*HBM|ACL_ERROR_RT_MEMORY_ALLOCATION' "$dest/$arm-server.log"; }; then
+            printf '%s\tC32\t%s\t600\tCAPACITY_REJECTED\n' "$arm" "$kv" | tee -a "$campaign/status.tsv"
+        else
+            echo "Capacity trial failed for an unclassified reason: $dest" >&2
+            return 1
+        fi
+    done
+    echo "No safe tested C32 KV pool for $arm" >&2
+    return 1
+}
+# The upper candidate is the published PR28 MTP3 pool. Larger pools are not certified here.
+probe_arm mtp3 1835008 1703936 1572864 1310720 1048576
+probe_arm orthrus 1835008 1703936 1572864 1310720 1048576
+for c in 32 8; do
+    dir="$campaign/formal-c$c"
+    mkdir -p "$dir"
+    for arm in mtp3 orthrus; do
+        kv=$(cat "$campaign/$arm-kv.txt")
+        if [[ "$c" == 8 && "$kv" -gt 1048576 ]]; then kv=1048576; fi
+        run_case "$arm" "$c" "$kv" 1800 0 "$dir/$arm-run"
+        ln -sfn "$arm-run/$arm" "$dir/$arm"
+        printf '%s\tC%s\t%s\t1800\tPASS\n' "$arm" "$c" "$kv" | tee -a "$campaign/status.tsv"
+    done
+    AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir"
+    python3 agentx-pr28-report.py "$dir" | tee "$dir/summary.tsv"
+done

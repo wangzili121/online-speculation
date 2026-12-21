@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import shutil
 import time
@@ -13,8 +14,8 @@ from blueprint import AGENTX_DATASET, AGENTX_DURATION, ARMS, CHAT, TOKENIZER, re
 from prepare import write_json
 import native_mtp
 
-DATASET_REPO = "semianalysisai/cc-traces-weka-062126"
-DATASET_REVISION = "23f152f6f0f9399a85901b89a6458def0ef16729"
+DATASET_REPO = "semianalysisai/cc-traces-weka-062126-256k" if os.getenv("CORE_PR28") == "1" else "semianalysisai/cc-traces-weka-062126"
+DATASET_REVISION = "8fecd2fc56694469f758f0afbbb6335ad3043740" if os.getenv("CORE_PR28") == "1" else "23f152f6f0f9399a85901b89a6458def0ef16729"
 
 
 def prepare_trace(path):
@@ -77,22 +78,57 @@ def run(args):
         ]
         write_json(cell / "command.json", command)
         snapshot_metrics(args.url, cell, "before")
-        with (cell / "client.log").open("w") as log:
-            result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False)
+        probe = os.getenv("AGENTX_PROBE") == "1"
+        if probe:
+            command.append("--unsafe-override")
+            write_json(cell / "command.json", command)
+        with (cell / "client.log").open("w") as log, (cell / "runtime-samples.jsonl").open("w") as samples:
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                while process.poll() is None:
+                    try:
+                        with urlopen(args.url + "/metrics", timeout=5) as response:
+                            sample = json.loads(response.read())
+                        samples.write(json.dumps({"time": time.time(), "scheduler": sample.get("scheduler"),
+                                                  "memory": sample.get("tp4", {}).get("memory"),
+                                                  "cache": sample.get("tp4", {}).get("cache"),
+                                                  "max_decode_batch_size": sample.get("tp4", {}).get("max_decode_batch_size")}) + "\n")
+                        samples.flush()
+                    except (OSError, ValueError):
+                        pass
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=30)
+            returncode = process.returncode
         snapshot_metrics(args.url, cell, "after")
         profile = cell / "aiperf/profile_export_aiperf.json"
         data = read_json(profile) if profile.is_file() else {}
         metadata = data.get("metadata", {})
         completed = data.get("request_count", {}).get("avg") or 0
-        valid = (result.returncode == 0 and completed > 0 and not data.get("was_cancelled")
+        valid = (returncode == 0 and completed > 0 and not data.get("was_cancelled")
                  and metadata.get("submission_valid") is True)
+        peak = []
+        for line in (cell / "runtime-samples.jsonl").read_text().splitlines():
+            for rank in json.loads(line).get("memory") or []:
+                v = rank.get("sampled_peak_hbm_bytes") or rank.get("used_hbm_bytes")
+                if isinstance(v, (int, float)) and v > 0:
+                    peak.append(v / 2**30)
+        error_count = data.get("error_request_count", {}).get("avg") or 0
+        # A short unsafe-override profile remains exploratory, even if it completes.
+        probe_pass = bool(probe and data and completed > 0 and error_count == 0 and peak
+                          and max(peak) < 63 and returncode == 0 and not data.get("was_cancelled"))
         write_json(cell / "validation.json", dict(
-            valid=valid, returncode=result.returncode,
+            valid=valid, probe_pass=probe_pass, peak_hbm_gib=max(peak) if peak else None, returncode=returncode,
             completed=completed, submission_valid=metadata.get("submission_valid"),
             invalid_reasons=metadata.get("submission_invalid_reasons"), errors=data.get("error_summary"),
         ))
         print(f"AgentX C{concurrency}: completed={completed}, valid={valid}", flush=True)
-        if not valid:
+        if not valid and not probe_pass:
             failed.append(concurrency)
     if failed:
         raise SystemExit(f"Invalid AgentX cells: {failed}")
@@ -144,7 +180,7 @@ def acceptance(cell, arm="orthrus"):
     return dict(rounds=rounds, accepted=accepted, accepted_per_request_round=accepted / rounds)
 
 
-def mean_tpot(cell):
+def tpot_metrics(cell):
     # AIPerf's record export exposes actual per-request decode duration.
     path = cell / "aiperf/profile_export.jsonl"
     if not path.is_file():
@@ -157,7 +193,49 @@ def mean_tpot(cell):
             tokens = record.get("output_sequence_length", {}).get("value")
             if isinstance(duration, (float, int)) and isinstance(tokens, int) and tokens > 1:
                 values.append(duration / (tokens - 1))
-    return sum(values) / len(values) if values else None
+    if not values:
+        return None
+    values.sort()
+    def percentile(q):
+        pos = (len(values) - 1) * q
+        low = int(pos)
+        return values[low] + (values[min(low + 1, len(values) - 1)] - values[low]) * (pos - low)
+    return {"avg": sum(values) / len(values), "p50": percentile(.5), "p95": percentile(.95), "unit": "ms"}
+
+
+def runtime_samples(cell):
+    path = cell / "runtime-samples.jsonl"
+    if not path.is_file():
+        return {}
+    samples = [json.loads(line) for line in path.read_text().splitlines()]
+    active = [s["scheduler"]["active"] for s in samples if s.get("scheduler") and "active" in s["scheduler"]]
+    queued = [s["scheduler"]["queued"] for s in samples if s.get("scheduler") and "queued" in s["scheduler"]]
+    decodes = [s["max_decode_batch_size"] for s in samples if isinstance(s.get("max_decode_batch_size"), int)]
+    # Reconstruct the overlap of completed requests' decode intervals from AIPerf records.
+    # This is a lower bound on simultaneous decoding when requests are cancelled.
+    events = []
+    records = cell / "aiperf/profile_export.jsonl"
+    if records.is_file():
+        with records.open() as stream:
+            for line in stream:
+                record = json.loads(line)
+                meta = record.get("metadata", record)
+                metrics = record.get("metrics", {})
+                start = meta.get("request_start_ns")
+                end = meta.get("request_end_ns")
+                ttft = metrics.get("time_to_first_token", {}).get("value")
+                if all(isinstance(v, (float, int)) for v in (start, end, ttft)):
+                    first = start + int(ttft * 1_000_000)
+                    if first < end:
+                        events.extend(((first, 1), (end, -1)))
+    current = peak = 0
+    for _, change in sorted(events):
+        current += change
+        peak = max(peak, current)
+    return dict(active_mean=sum(active)/len(active) if active else None,
+                active_peak=max(active, default=None), queued_peak=max(queued, default=None),
+                max_decode_batch_size=max(decodes, default=None),
+                completed_decode_overlap_peak=peak if events else None)
 
 
 def summarize(root):
@@ -183,9 +261,10 @@ def summarize(root):
             cells.setdefault(cell.name, {})[arm] = dict(
                 validation=receipt, metrics={key: data[key] for key in keys if key in data},
             )
-            tpot = mean_tpot(cell)
+            tpot = tpot_metrics(cell)
             if tpot is not None:
-                cells[cell.name][arm]["metrics"]["time_per_output_token"] = {"avg": tpot, "unit": "ms"}
+                cells[cell.name][arm]["metrics"]["time_per_output_token"] = tpot
+            cells[cell.name][arm]["runtime_samples"] = runtime_samples(cell)
             if arm in ("orthrus", "mtp3"):
                 cells[cell.name][arm]["acceptance"] = acceptance(cell, arm)
             if arm == "mtp3":

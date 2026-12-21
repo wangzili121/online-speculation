@@ -93,7 +93,7 @@ def profile(suite, counts, fixture=None):
     if window != "0":
         launch["draft_window_tokens"] = int(window)
     policy = os.getenv("CORE_DRAFT_WINDOW_POLICY", "tail")
-    if policy not in ("tail", "mean") or (policy == "mean" and (window != "8192" or slots != 8)):
+    if policy not in ("tail", "mean") or (policy == "mean" and (window != "8192" or (slots != 8 and os.getenv("CORE_PR28") != "1"))):
         raise ValueError("Mean policy requires an 8192-token window and eight slots")
     if policy != "tail":
         launch["draft_window_policy"] = policy
@@ -110,7 +110,7 @@ def profile(suite, counts, fixture=None):
         launch["paired_kv_pool"] = True
     if native_mtp.enabled():
         launch["mtp_backend"] = "pypto"
-        launch["mtp_flags"] = native_mtp.flags(slots)
+        launch["mtp_flags"] = native_mtp.flags(slots, launch["step"])
     if suite not in WIDTHS:
         launch["resource_audit"] = 1
     return launch
@@ -130,6 +130,12 @@ def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
         p["cap"] = 15
     if context == 262144:
         p["kv"] = LARGE_POOL if p["slots"] > 8 else 524288
+    if os.getenv("CORE_PR28") == "1" and os.getenv("CORE_AGENTX_KV_BUDGET"):
+        kv = int(os.environ["CORE_AGENTX_KV_BUDGET"])
+        if context != 262144 or not prefix or kv % 128 or not context <= kv <= context * p["slots"]:
+            raise ValueError("Invalid explicit AgentX KV capacity")
+        p["kv"] = kv
+        p["prefix_entries"] = 64
     return p
 
 
@@ -170,6 +176,8 @@ def check_config(cfg, p, *, legacy_c1=False):
             graph["draft_window_tokens"] = 0
         if p.get("draft_window_policy") or "draft_window_policy" in cfg["orthrus"]:
             graph["draft_window_policy"] = p.get("draft_window_policy", "tail")
+        if p.get("prefix_entries"):
+            expected.update(prefix_cache_entries=p["prefix_entries"], prefix_cache_policy="lru")
         if p.get("prefix") and p["dual"]:
             expected.update(mixed_prefill_chunk_tokens=512, prefix_cache_policy="lru")
         for expected_fields, actual in ((expected, cfg), (graph, cfg["orthrus"])):

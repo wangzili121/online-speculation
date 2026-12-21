@@ -204,7 +204,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -367,7 +367,7 @@ else
     else
         cp -- "$BLUEPRINT_PLAN" "$RUN_DIR/blueprint-plan.json"
     fi
-    if [[ "$BENCH_SUITE" == agentx && ! -s "$BENCH_STATE/aiperf/trace-weka-full.json" ]]; then
+    if [[ "$BENCH_SUITE" == agentx && ! -s "$BENCH_STATE/aiperf/${AGENTX_TRACE_RECEIPT:-trace-weka-full.json}" ]]; then
         printf 'Run bash setup-aiperf.sh agentx first\n' >&2
         exit 2
     fi
@@ -382,7 +382,7 @@ else
             git -C "$overlay" apply "$PWD/agentx-chat-ignore-eos.patch"
         fi
     fi
-    read -r AIPERF_CLIENT <"$BENCH_STATE/aiperf/client"
+    read -r AIPERF_CLIENT <"$BENCH_STATE/aiperf/${AGENTX_CLIENT_RECEIPT:-client}"
 fi
 if [[ "$arm_selection" != mtp3 && "$arm_selection" != ar ]]; then
 head_hash=$(bench - "$ORTHRUS_HEAD" "$MODEL_ROOT" <<'PY'
@@ -485,6 +485,9 @@ pypto_args=(--model-root "$MODEL_ROOT"
     --mixed-prefill-chunk-tokens 0 --kv-page-tokens 128 --kv-admission-budget-tokens "$KV_BUDGET"
     "$prefix_flag" --startup-timeout-s 2400 --simpler-device-strace 0 --clock-alignment 0
     --host 127.0.0.1 --port "$PORT" --served-model-name qwen38-tp4)
+if [[ "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ]]; then
+    pypto_args+=(--prefix-cache-policy lru --prefix-cache-max-mib 0 --queue-timeout-s 0 --device-timeout-s 120)
+fi
 if (( wave_bp )) && [[ "$dual_view" == 1 && "$prefix_flag" == --enable-prefix-caching ]]; then
     pypto_args+=(--mixed-prefill-chunk-tokens 512 --prefix-cache-entries 16)
 fi
@@ -511,9 +514,9 @@ start_pypto() {
         if [[ "${CORE_PR27:-0}" == 1 ]]; then spec_args=(); fi
         spec_args+=(--mtp-draft-count 3 --kv-pool-tokens "$KV_BUDGET")
         if [[ "$prefix_flag" == --enable-prefix-caching ]]; then
-            spec_args+=(--prefix-cache-entries 16)
+            spec_args+=(--prefix-cache-entries "${AGENTX_PREFIX_ENTRIES:-16}")
         fi
-        readarray -t native_flags < <("$BENCH_PYTHON" -c 'import native_mtp,sys; print(*[f"{k}={v}" for k,v in native_mtp.flags(int(sys.argv[1])).items()],sep="\n")' "$slots")
+        readarray -t native_flags < <("$BENCH_PYTHON" -c 'import native_mtp,sys; print(*[f"{k}={v}" for k,v in native_mtp.flags(int(sys.argv[1]),int(sys.argv[2])).items()],sep="\n")' "$slots" "$STEP_BUDGET")
     fi
     if [[ "$spec" == orthrus* ]]; then
         if [[ -n "${orthrus_source:-}" ]]; then
@@ -524,11 +527,11 @@ start_pypto() {
         spec_args=(--speculative-method orthrus --orthrus-head "$ORTHRUS_HEAD")
         if (( native_mtp )) || [[ "${CORE_WAVE5_PAIR:-0}" == 1 ]]; then
             spec_args+=(--kv-pool-tokens "$KV_BUDGET")
-            if [[ "$prefix_flag" == --enable-prefix-caching ]]; then spec_args+=(--prefix-cache-entries 16); fi
+            if [[ "$prefix_flag" == --enable-prefix-caching ]]; then spec_args+=(--prefix-cache-entries "${AGENTX_PREFIX_ENTRIES:-16}"); fi
         fi
         if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
             spec_args+=(--orthrus-dual-view "$dual_view" --orthrus-verify-max-candidates "$verify_cap")
-            if [[ -n "$core" && "${CORE_DRAFT_WINDOW_TOKENS:-0}" != 0 ]]; then
+            if [[ ( -n "$core" || ( "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ) ) && "${CORE_DRAFT_WINDOW_TOKENS:-0}" != 0 ]]; then
                 spec_args+=(--orthrus-draft-window-tokens "$CORE_DRAFT_WINDOW_TOKENS")
                 if [[ "${CORE_DRAFT_WINDOW_POLICY:-tail}" != tail ]]; then
                     spec_args+=(--orthrus-draft-window-policy "$CORE_DRAFT_WINDOW_POLICY")
@@ -581,6 +584,9 @@ start_pypto() {
         if [[ "${CORE_PAGED_HISTORY_NZ:-0}" == 1 ]]; then
             opts+=(-e TP4_PAGED_HISTORY_NZ=1)
         fi
+        if [[ "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ]]; then
+            opts+=(-e TP4_HBM_SAMPLE_BATCHES=32)
+        fi
         for flag in "${native_flags[@]}"; do opts+=(-e "$flag"); done
         if [[ "${CORE_PR27:-0}" == 1 ]]; then
             opts+=(-e HCCL_IF_BASE_PORT -e HCCL_HOST_SOCKET_PORT_RANGE -e HCCL_NPU_SOCKET_PORT_RANGE -e TMPDIR=/work/tmp)
@@ -602,7 +608,8 @@ start_pypto() {
             if [[ "${TP4_STANDARD_CLI:-0}" != 1 && "${PYPTO_ORTHRUS_PROFILE:-}" != k16 ]]; then
                 source /orthrus-env.sh "$TP4_EVAL_ARM"
             fi
-            export TP4_HOST_PROFILE=0 PYPTO_RUNTIME_LOG=warn
+            unset TP4_HOST_PROFILE TP4_MTP_PREFILL_PRESSURE
+            export PYPTO_RUNTIME_LOG=warn
             export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/eval-jit-cache SIMPLER_HOST_STRACE_ENABLE=0
             export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
             if [[ "${TP4_DEVICE_PREFLIGHT:-0}" == 1 ]]; then
@@ -623,7 +630,7 @@ PYJIT
     fi
     unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE PYPTO_PROG_BUILD_DIR
     if [[ "$PYPTO_REV" != "$CORE_SOURCE_REV" ]]; then source ./orthrus-env.sh "$spec"; fi
-    export TP4_HOST_PROFILE=0
+    unset TP4_HOST_PROFILE TP4_MTP_PREFILL_PRESSURE
     export PYPTO_RUNTIME_LOG=warn SIMPLER_HOST_STRACE_ENABLE=0 TORCH_DEVICE_BACKEND_AUTOLOAD=0
     export OMP_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
     mkdir -p "$RUN_DIR/pypto-work/ascend-log"
@@ -632,28 +639,31 @@ PYJIT
     export TP4_EVAL_M64_VERIFY="$m64"
     exec bash "$server_source/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
 }
-if [[ "$arm_selection" != mtp3 ]]; then
+if [[ "$arm_selection" != mtp3 || "$native_mtp" == 1 ]]; then
+    if [[ "$arm_selection" == mtp3 ]]; then GIT_REV=$(git -C "$PYPTO_REPO" rev-parse HEAD); fi
     pypto_id=host
     if [[ -n "$PYPTO_IMAGE" ]]; then
         pypto_id=$(docker image inspect --format '{{.Id}}' "$PYPTO_IMAGE")
         TP4_BOUND_CPUS="${cpus:-}" bash setup.sh --check-runtime "$pypto_id" >"$RUN_DIR/pypto-runtime.log"
     fi
-    if (( native_mtp )) && [[ "$arm_selection" == both ]]; then
+    if (( native_mtp )) && [[ "$arm_selection" == both || "$arm_selection" == mtp3 ]]; then
         (start_pypto mtp3 --check-config) >"$RUN_DIR/mtp3-config.json"
         "$BENCH_PYTHON" - "$RUN_DIR/mtp3-config.json" "$slots" "$EVAL_CONTEXT" "$MAX_OUTPUT" "$STEP_BUDGET" "$KV_BUDGET" "$prefix_flag" <<'PYCFG'
-import json,sys
+import json,os,sys
 from pathlib import Path
 cfg=json.loads(Path(sys.argv[1]).read_bytes())
 slots,context,output,step,kv=map(int,sys.argv[2:7])
 expected=dict(tp=4,dp=1,ep=1,max_num_seqs=slots,max_model_len=context,max_output_tokens=output,
               mtp_draft_count=3,kv_page_tokens=128,max_num_batched_tokens=step,
               kv_admission_budget_tokens=kv,kv_pool_tokens=kv,prefix_cache=sys.argv[7]=="--enable-prefix-caching")
+if os.getenv("CORE_PR28") == "1" and expected["prefix_cache"]:
+    expected.update(prefix_cache_entries=64, prefix_cache_policy="lru")
 if any(cfg.get(k)!=v for k,v in expected.items()):
     raise ValueError(f"Unexpected native MTP3 config: {cfg}")
 print("Checked native PyPTO MTP3 profile", expected)
 PYCFG
     fi
-    if [[ "$arm_selection" != ar ]]; then
+    if [[ "$arm_selection" != ar && "$arm_selection" != mtp3 ]]; then
         (start_pypto orthrus --check-config) >"$RUN_DIR/pypto-config.json"
         if (( use_m64 )); then
             (start_pypto orthrus-m64 --check-config) >"$RUN_DIR/orthrus-m64-config.json"
@@ -765,7 +775,7 @@ fi
 
 if (( ! native_mtp )) && [[ "$BENCH_SUITE" == agentx && -n "${CORE_AGENTX_BASELINE:-}" && "$arm_selection" == both ]]; then
     decision=$("$BENCH_PYTHON" reuse-agentx.py "$CORE_AGENTX_BASELINE" "$RUN_DIR" "$MODEL_ROOT" \
-        "$BENCH_STATE/aiperf/trace-weka-full.json" "$NPU_DEVICES" "$VLLM_IMAGE/$docker_id/mtp3/tp4" "$CONCURRENCY")
+        "$BENCH_STATE/aiperf/${AGENTX_TRACE_RECEIPT:-trace-weka-full.json}" "$NPU_DEVICES" "$VLLM_IMAGE/$docker_id/mtp3/tp4" "$CONCURRENCY")
     case "$decision" in
         reuse) arms=(orthrus) ;;
         fill) arms=(mtp3 orthrus) ;;
@@ -777,7 +787,7 @@ if (( native_mtp )) && [[ -n "${CORE_ORTHRUS_BASELINE:-}" ]]; then
     orth_identity="$GIT_REV/$pypto_id/$head_hash/orthrus/tp4"
     if [[ -n "${orthrus_source_id:-}" ]]; then orth_identity="$orth_identity/deepspec-verifier-$orthrus_source_id"; fi
     if [[ "$BENCH_SUITE" == agentx ]]; then
-        cp "$BENCH_STATE/aiperf/trace-weka-full.json" "$RUN_DIR/agentx-trace.json"
+        cp "$BENCH_STATE/aiperf/${AGENTX_TRACE_RECEIPT:-trace-weka-full.json}" "$RUN_DIR/agentx-trace.json"
         "$BENCH_PYTHON" reuse_orthrus.py "$CORE_ORTHRUS_BASELINE" "$RUN_DIR" \
             "$NPU_DEVICES" "$CONCURRENCY" "$head_hash" "$orth_identity" --agentx
     else
@@ -915,7 +925,10 @@ data = dict(arm=arm, host=os.getenv("BENCH_HOST") or socket.gethostname(),
             model_index_sha256=digest("model.safetensors.index.json"),
             tokenizer_sha256=digest("tokenizer.json"), software=software,
             model_context=int(context), max_active=int(slots), prefix_cache=prefix == "--enable-prefix-caching",
-            step_budget=int(step), pypto_kv_admission_tokens=int(kv) if arm != "mtp3" else None)
+            step_budget=int(step), pypto_kv_admission_tokens=int(kv) if arm != "mtp3" or os.getenv("CORE_MTP_BACKEND") == "pypto" else None)
+if arm == "mtp3" and os.getenv("CORE_MTP_BACKEND") == "pypto":
+    import native_mtp
+    data["mtp_flags"] = native_mtp.flags(int(slots), int(step))
 if arm == "orthrus":
     data["head_sha256"] = head
     config_path = Path(result).parent / "pypto-config.json"
@@ -927,7 +940,7 @@ PYMETA
             # The client container has no NPU devices.
             client_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
                 --entrypoint "$AIPERF_CLIENT/bin/python"
-                -e CORE_MTP_BACKEND -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
+                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
                 -e "HF_HOME=$BENCH_STATE/aiperf" -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub"
                 -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1
                 -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf" -v "$PWD:$PWD:ro"
@@ -940,7 +953,7 @@ PYMETA
                     -e "AIPERF_DATASET_MMAP_CACHE_DIR=$BENCH_STATE/aiperf/mmap"
                 )
                 docker run "${cpu_opts[@]}" "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint-agentx.py" \
-                    "${client_args[@]}" --trace "$BENCH_STATE/aiperf/trace-weka-full.json" --concurrency "$CONCURRENCY" \
+                    "${client_args[@]}" --trace "$BENCH_STATE/aiperf/${AGENTX_TRACE_RECEIPT:-trace-weka-full.json}" --concurrency "$CONCURRENCY" \
                     --deployment "$RUN_DIR/$arm-deployment.json" || failures+=("$arm")
             else
                 docker run "${cpu_opts[@]}" "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint.py" run \

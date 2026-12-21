@@ -2,16 +2,18 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 from urllib.request import urlopen
 
 from prepare import write_json
 
-REVISION = "d7bb51fb2843921db2b48702cfaa9ce08bfc1dfe"
+REVISION = "65939dbfc4f864f52302090d8b4bbae0ef393a91" if os.getenv("CORE_PR28") == "1" else "d7bb51fb2843921db2b48702cfaa9ce08bfc1dfe"
 ARMS = ("ar", "mtp3", "orthrus")
 CONTEXT, MAX_ACTIVE, AGENTX_DURATION = 262144, 8, 1800
-AGENTX_DATASET = "semianalysis_cc_traces_weka_062126"
+AGENTX_DATASET = "semianalysis_cc_traces_weka_062126_256k" if os.getenv("CORE_PR28") == "1" else "semianalysis_cc_traces_weka_062126"
+AGENTX_DURATION = int(os.getenv("AGENTX_DURATION_SECONDS", str(AGENTX_DURATION)))
 TOKENIZER = "co-agent-serving/Qwen3.8-27B"
 CHAT = {
     "ignore_eos": True, "temperature": 0,
@@ -72,7 +74,7 @@ def plan(args):
     if len(set(matrix)) != len(matrix) or any(c < 1 or c > limit for c in matrix):
         raise ValueError("Choose distinct AgentX session concurrency values in the supported range")
     contract = dict(
-        blueprint_revision=REVISION, result_class="exploratory", goal="compare against same-card vLLM-Ascend MTP3",
+        blueprint_revision=REVISION, result_class="exploratory", goal="compare against same-card PyPTO MTP3" if os.getenv("CORE_PR28") == "1" else "compare against same-card vLLM-Ascend MTP3",
         acceptance_thresholds=None, pd_mode="pd-hybrid", tp=4, max_active=limit, max_context=CONTEXT,
         short_service_context=4096, long_orthrus_fused_vocab=bool(args.long_fused_vocab),
         endpoint="chat", streaming=True, prompt_corpus="coding",

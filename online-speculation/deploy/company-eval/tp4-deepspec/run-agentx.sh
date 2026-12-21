@@ -9,7 +9,7 @@ case "$AGENTX_VERIFY_WIDTH" in 8|16) ;; *) echo "Usage: bash run-agentx.sh [16|8
 export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
 export PYPTO_REV="$CORE_SOURCE_REV" PYPTO_REPO="$BENCH_STATE/serving-$CORE_SOURCE_REV"
 export NPU_DEVICES=${NPU_DEVICES:-4,5,6,7} CONCURRENCY=${AGENTX_CONCURRENCY:-1,4,8} TP4_PARALLEL=1
-export BENCH_SUITE=agentx BLUEPRINT_PROFILE=trace ARM=${AGENTX_ARM:-all} DEEPSPEC_M64=0 PORT=auto
+export BENCH_SUITE=agentx BLUEPRINT_PROFILE=trace ARM=${AGENTX_ARM:-all} DEEPSPEC_M64=0 PORT=${AGENTX_PORT:-auto}
 mkdir -p "$RUN_DIR"
 RUN_DIR=$(cd -- "$RUN_DIR" && pwd -P)
 export BLUEPRINT_PLAN="$RUN_DIR/blueprint-contract.json"

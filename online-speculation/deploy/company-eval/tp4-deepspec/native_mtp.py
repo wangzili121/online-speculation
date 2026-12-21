@@ -23,11 +23,16 @@ def enabled():
     return os.getenv("CORE_MTP_BACKEND", "vllm") == "pypto"
 
 
-def flags(slots):
+def flags(slots, step=4096):
     result = dict.fromkeys(FLAGS, 1)
     result["TP4_MTP_WIDE_ROUND"] = int(slots == 32)
     if os.getenv("CORE_PR27") == "1":
         result.update(TP4_MTP_PAGED_ROUND=1, TP4_MTP_SHORT_PREFILL=1)
+    if os.getenv("CORE_PR28") == "1":
+        eligible = slots == 32 and step == 4096
+        result.update({name: int(eligible) for name in (
+            "TP4_MTP_COMPACT_HEAP", "TP4_MTP_FIT_ADMISSION", "TP4_MTP_SHORT_DECODE",
+            "TP4_MTP_RESERVE_PREFILL", "TP4_MTP_INTERLEAVE")})
     return result
 
 
