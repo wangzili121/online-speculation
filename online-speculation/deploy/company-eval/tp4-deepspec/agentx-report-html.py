@@ -198,9 +198,13 @@ def unique_source(records):
 
 def render_concurrency(name, arms):
     summary=[]; resource=[]; detail=[]; hist=[]; drain=[]
+    fixed=any(d["validation"].get("fixed_tree_replay") for d in arms.values())
+    if fixed:
+        name += " · Fixed 32-tree custom replay"
     for arm,d in arms.items():
         p=d["profile"]; c=d["counters"]; dep=d["deployment"]
-        summary.append([arm,metric(p,"output_token_throughput"),metric(p,"time_to_first_token","p50"),metric(p,"time_to_first_token","p95"),
+        rate = d["validation"].get("fixed_validation",{}) or {}
+        summary.append([arm,rate.get("output_tok_s",metric(p,"output_token_throughput")),metric(p,"time_to_first_token","p50"),metric(p,"time_to_first_token","p95"),
             metric(p,"time_per_output_token","p50") or percentile([r["tpot"] for r in d["records"]],.5),
             metric(p,"time_per_output_token","p95") or percentile([r["tpot"] for r in d["records"]],.95),
             c["accepted_per_round"],c["rate"],metric(p,"overall_usage_prompt_cache_read_pct"),c["server_cache_hit"],

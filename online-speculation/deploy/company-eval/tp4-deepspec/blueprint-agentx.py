@@ -7,6 +7,7 @@ import re
 import shutil
 import time
 from pathlib import Path
+from importlib import import_module
 import subprocess
 import tempfile
 from urllib.request import urlopen
@@ -79,6 +80,12 @@ def run(args):
             "--no-gpu-telemetry", "--no-server-metrics", "--export-level", "records",
             "--record-processors", "1", "--artifact-dir", str(cell / "aiperf"),
         ]
+        fixed32 = os.getenv("AGENTX_FIXED32") == "1"
+        if fixed32:
+            if concurrency != 32:
+                raise ValueError("Fixed-tree replay requires C32")
+            command += ["--unsafe-override", "--dataset-sampling-strategy", "sequential",
+                        "--trajectory-start-min-ratio", "0", "--trajectory-start-max-ratio", "0"]
         write_json(cell / "command.json", command)
         light = os.getenv("AGENTX_LIGHT_CAPTURE") == "1"
         if light:
@@ -101,9 +108,12 @@ def run(args):
             write_json(cell / "command.json", command)
         if light:
             with tempfile.TemporaryDirectory(prefix=".client-capture-", dir=cell) as temp:
-                agentx_capture.prepare_overlay(Path(temp))
+                agentx_capture.prepare_overlay(Path(temp), fixed32=fixed32)
                 env = dict(os.environ, PYTHONPATH=temp, AGENTX_CAPTURE_DIR=str(cell),
                            AGENTX_CAPTURE_URL=args.url)
+                expected = args.out.parent / "expected-fixed-trees.json"
+                if fixed32 and expected.is_file():
+                    env["AGENTX_FIXED32_EXPECTED"] = str(expected)
                 with (cell / "client.log").open("w") as log:
                     process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=env)
                     try:
@@ -152,6 +162,11 @@ def run(args):
         completed = data.get("request_count", {}).get("avg") or 0
         valid = (returncode == 0 and completed > 0 and not data.get("was_cancelled")
                  and metadata.get("submission_valid") is True)
+        fixed_validation = None
+        if fixed32:
+            fixed_validation, _ = import_module("agentx-fixed32").check(cell, data)
+            valid = returncode == 0 and fixed_validation["complete"]
+            write_json(cell / "fixed-validation.json", fixed_validation)
         peak = []
         samples_path = cell / "runtime-samples.jsonl"
         for line in samples_path.read_text().splitlines() if samples_path.is_file() else ():
@@ -169,6 +184,7 @@ def run(args):
             valid=valid, probe_pass=probe_pass, peak_hbm_gib=max(peak) if peak else None, returncode=returncode,
             completed=completed, submission_valid=metadata.get("submission_valid"),
             invalid_reasons=metadata.get("submission_invalid_reasons"), errors=data.get("error_summary"),
+            fixed_tree_replay=fixed32, fixed_validation=fixed_validation,
         ))
         if light and valid:
             # AIPerf records export already contains source and tree identities.
@@ -344,6 +360,11 @@ def summarize(root):
             cells.setdefault(cell.name, {})[arm] = dict(
                 validation=receipt, metrics={key: data[key] for key in keys if key in data},
             )
+            if receipt.get("fixed_tree_replay") and receipt.get("fixed_validation"):
+                metrics = cells[cell.name][arm]["metrics"]
+                metrics["aiperf_output_token_throughput"] = metrics.get("output_token_throughput")
+                metrics["output_token_throughput"] = {
+                    "avg": receipt["fixed_validation"]["output_tok_s"], "unit": "tokens/s"}
             tpot = tpot_metrics(cell)
             if tpot is not None:
                 cells[cell.name][arm]["metrics"]["time_per_output_token"] = tpot

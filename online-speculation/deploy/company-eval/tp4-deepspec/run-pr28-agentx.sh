@@ -9,7 +9,7 @@ export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
 export AGENTX_CONCURRENCIES=${AGENTX_CONCURRENCIES:-32,16}
 case "$AGENTX_CONCURRENCIES" in 32|16|32,16) ;; *) echo "Expected AGENTX_CONCURRENCIES=32, 16 or 32,16" >&2; exit 2 ;; esac
 IFS=, read -ra concurrencies <<<"$AGENTX_CONCURRENCIES"
-unset CORE_PR28_AGENTX_FIXED CORE_PR28_RING_FIX
+unset CORE_PR28_AGENTX_FIXED CORE_PR28_RING_FIX AGENTX_FIXED32
 case "$AGENTX_CAMPAIGN" in
     mtp3-only) ;;
     orthrus-only)
@@ -19,8 +19,15 @@ case "$AGENTX_CAMPAIGN" in
         AGENTX_MTP3_BASELINE=$(cd "$AGENTX_MTP3_BASELINE" && pwd -P)
         export AGENTX_MTP3_BASELINE
         ;;
+    fixed32)
+        : "${HEAD_PT:?Set updated HEAD_PT}" "${PRIOR_AGENTX_C32:?Set completed official C32 comparison}"
+        export CORE_PR28_AGENTX_FIXED=1 AGENTX_FIXED32=1 AGENTX_LIGHT_CAPTURE=1
+        export TP4_ORTHRUS_COMPACT_HEAP=1 TP4_ORTHRUS_RESERVE_PREFILL=0
+        PRIOR_AGENTX_C32=$(cd "$PRIOR_AGENTX_C32" && pwd -P)
+        export PRIOR_AGENTX_C32
+        ;;
     paired) : "${HEAD_PT:?Set updated HEAD_PT}"; export AGENTX_LIGHT_CAPTURE=0 ;;
-    *) echo "Expected AGENTX_CAMPAIGN=mtp3-only, orthrus-only or paired" >&2; exit 2 ;;
+    *) echo "Expected AGENTX_CAMPAIGN=mtp3-only, orthrus-only, fixed32 or paired" >&2; exit 2 ;;
 esac
 source ./pins.sh
 export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
@@ -46,7 +53,7 @@ mkdir -p "$BENCH_STATE"
 exec 6>"$BENCH_STATE/pr28-bootstrap.lock"
 flock -w 900 6 || { echo "Timed out waiting for shared source preparation" >&2; exit 2; }
 revs=("$PR27_SOURCE_REV")
-if [[ "$AGENTX_CAMPAIGN" == paired ]]; then revs+=("$CORE_SOURCE_REV"); fi
+if [[ "$AGENTX_CAMPAIGN" == paired || "$AGENTX_CAMPAIGN" == fixed32 ]]; then revs+=("$CORE_SOURCE_REV"); fi
 if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then revs=("$CORE_SOURCE_REV"); fi
 for rev in "${revs[@]}"; do
     if [[ ! -f "$BENCH_STATE/serving-$rev/$PYPTO_SUBDIR/run.sh" || ! -s "$BENCH_STATE/pypto-image" ]]; then
@@ -72,11 +79,13 @@ fi
 bash setup-aiperf.sh agentx
 run_case() {
     local arm=$1 conc=$2 kv=$3 duration=$4 probe=$5 dest=$6 grouped=0 window=0 policy=tail
+    local fixed_profile=${CORE_PR28_AGENTX_FIXED:-0}
+    if [[ "$arm" == mtp3 ]]; then fixed_profile=0; fi
     if (( conc > 8 )); then grouped=1; fi
     if [[ "$arm" == orthrus ]]; then window=8192; policy=mean; fi
     mkdir -p "$dest"
     printf '%s\tC%s\t%s\t%s\tRUNNING\n' "$arm" "$conc" "$kv" "$duration" | tee -a "$campaign/status.tsv"
-    RUN_DIR="$dest" AGENTX_CONCURRENCY="$conc" AGENTX_ARM="$arm" CORE_AGENTX_KV_BUDGET="$kv" \
+    RUN_DIR="$dest" AGENTX_CONCURRENCY="$conc" AGENTX_ARM="$arm" CORE_AGENTX_KV_BUDGET="$kv" CORE_PR28_AGENTX_FIXED="$fixed_profile" \
         AGENTX_DURATION_SECONDS="$duration" AGENTX_PROBE="$probe" CORE_GROUPED_CLOSED="$grouped" \
         CORE_PAGED_HISTORY_NZ=1 CORE_DRAFT_WINDOW_TOKENS="$window" CORE_DRAFT_WINDOW_POLICY="$policy" \
         bash run-agentx.sh 16
@@ -160,6 +169,44 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         printf 'orthrus\tC%s\t1638400\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
     done
     echo "Orthrus AgentX formal comparison complete: $campaign"
+    exit 0
+fi
+# Complete fixed-tree custom replay. The 48h duration is only a stop guard.
+if [[ "$AGENTX_CAMPAIGN" == fixed32 ]]; then
+    export CORE_AGENTX_SERVER_SLOTS=32
+    [[ "$campaign" != "$PRIOR_AGENTX_C32" && "$campaign" != "$PRIOR_AGENTX_C32/"* ]]
+    cmp "$ORTHRUS_HEAD/conversion.json" "$PRIOR_AGENTX_C32/head-conversion.json"
+    python3 - "$PRIOR_AGENTX_C32" <<'PY'
+import json,sys
+from pathlib import Path
+root=Path(sys.argv[1])/"formal-c32"
+for arm in ("mtp3","orthrus"):
+    v=json.loads((root/arm/"c32/validation.json").read_bytes())
+    d=json.loads((root/arm/"deployment.json").read_bytes())
+    expected="de2fd45cd5fd32b4d3c26e525f8407d5d0cfc585" if arm=="orthrus" else "27b5d34e7ba4cc5dcc472c8e8fd0e436c82d43bf"
+    if (not v.get("valid") or v.get("submission_valid") is not True or d.get("physical_cards") != [4,5,6,7]
+        or not d.get("software","").startswith(expected+"/")):
+        raise SystemExit(f"Official C32 prerequisite invalid: {arm}")
+print("Both formal C32 prerequisites verified")
+PY
+    printf '%s\n' "$PRIOR_AGENTX_C32" >"$campaign/official-c32-source.txt"
+    dir="$campaign/formal-c32"
+    mkdir -p "$dir"
+    # Run the repaired Orthrus first, freeze its manifest for the PR28 arm.
+    run_case orthrus 32 1638400 172800 0 "$dir/orthrus-run"
+    ln -sfn orthrus-run/orthrus "$dir/orthrus"
+    python3 agentx-report-html.py "$campaign" --out "$campaign/agentx-report.html"
+    printf 'orthrus\tC32\t1638400\t172800\tFIXED32_PASS\n' | tee -a "$campaign/status.tsv"
+    mkdir -p "$dir/mtp3-run"
+    cp "$dir/orthrus/c32/fixed-trees.json" "$dir/mtp3-run/expected-fixed-trees.json"
+    run_case mtp3 32 1835008 172800 0 "$dir/mtp3-run"
+    ln -sfn mtp3-run/mtp3 "$dir/mtp3"
+    python3 agentx-fixed32.py "$dir/orthrus/c32" "$dir/mtp3/c32" >"$campaign/fixed-comparison.json"
+    AGENTX_DURATION_SECONDS=172800 python3 blueprint-agentx.py --summarize "$dir"
+    python3 agentx-pr28-report.py "$dir" | tee "$campaign/summary.tsv"
+    python3 agentx-report-html.py "$campaign" --out "$campaign/agentx-report.html"
+    printf 'mtp3\tC32\t1835008\t172800\tFIXED32_PASS\n' | tee -a "$campaign/status.tsv"
+    echo "Fixed 32-tree AgentX comparison complete: $campaign"
     exit 0
 fi
 # The upper candidate is the published PR28 MTP3 pool. Larger pools are not certified here.

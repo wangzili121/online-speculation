@@ -46,7 +46,50 @@ def capture_tree(root_correlation_id):
     TREE_DRAINS.append({"root_correlation_id": root_correlation_id, "time_ns": time.time_ns()})
 
 
-def prepare_overlay(root):
+def freeze_fixed_trees(source, uses_tree_registry):
+    """Freeze and verify the initial 32 timestamped trees before any profile credit."""
+    if not uses_tree_registry:
+        raise RuntimeError("Fixed-tree replay requires the session-tree registry")
+    trajectories = source.trajectories
+    if len(trajectories) != 32 or len({t.conversation_id for t in trajectories}) != 32:
+        raise RuntimeError("Expected 32 distinct root trajectories")
+    trees = []
+    for lane, trajectory in enumerate(trajectories):
+        root = trajectory.conversation_id
+        snapshot = trajectory.snapshot
+        if snapshot is None or trajectory.start_turn_index != 0:
+            raise RuntimeError(f"Fixed-tree lane {lane} did not start at turn zero")
+        if not any(state.conversation_id == root and state.next_turn_index == 0 for state in snapshot.states):
+            raise RuntimeError(f"Fixed-tree lane {lane} has no root at turn zero")
+        if any(state.next_turn_index != 0 or state.warmup_turn_index is not None for state in snapshot.states):
+            raise RuntimeError(f"Fixed-tree lane {lane} would skip or warm up a request")
+        sessions = [{"id": cid, "requests": len(source.get_metadata(cid).turns)}
+                    for cid in sorted(source._collect_trace_conversation_ids(root))]
+        trees.append({"lane": lane, "root": root, "sessions": sessions})
+    manifest = {
+        "roots": len(trees),
+        "children": sum(len(tree["sessions"])-1 for tree in trees),
+        "requests": sum(session["requests"] for tree in trees for session in tree["sessions"]),
+        "trees": trees,
+    }
+    path = Path(os.environ["AGENTX_CAPTURE_DIR"]) / "fixed-trees.json"
+    path.write_text(json.dumps(manifest, indent=2) + "\n")
+    if (manifest["roots"], manifest["children"], manifest["requests"]) != (32, 187, 4198):
+        raise RuntimeError(f"Fixed cohort differs from published 32/187/4198: {manifest['roots']}/{manifest['children']}/{manifest['requests']}; see {path}")
+    expected = os.getenv("AGENTX_FIXED32_EXPECTED")
+    if expected and json.loads(Path(expected).read_text()) != manifest:
+        raise RuntimeError("Fixed-tree manifest differs from the first backend")
+    print("Fixed cohort verified: 32 roots, 187 children, 4198 planned requests", flush=True)
+
+
+def fixed_tree_drained():
+    roots = [entry["root_correlation_id"] for entry in TREE_DRAINS]
+    if len(set(roots)) != len(roots) or len(roots) > 32:
+        raise RuntimeError("Duplicate or unexpected fixed-tree drain")
+    return len(roots) == 32
+
+
+def prepare_overlay(root, *, fixed32=False):
     """Make a temporary client-only source overlay; do not modify the installed AIPerf."""
     from importlib.metadata import version
     if version("aiperf") != "0.13.0":
@@ -87,6 +130,25 @@ def prepare_overlay(root):
             from agentx_capture_hook import capture_tree
             capture_tree(root_corr)
 ''' + anchor, 1)
+    if fixed32:
+        setup = """        if self.config.phase == CreditPhase.PROFILING:
+            for trajectory in self.conversation_source.trajectories:
+"""
+        recycle = "        self.scheduler.schedule_later(0.0, self._dispatch_recycled_on_lane(lane))\n"
+        if text.count(setup) != 1 or text.count(recycle) != 1:
+            raise RuntimeError("AIPerf fixed-tree control flow changed")
+        text = text.replace(setup, """        if self.config.phase == CreditPhase.PROFILING:
+            from agentx_capture_hook import freeze_fixed_trees
+            freeze_fixed_trees(self.conversation_source, self._has_tree_registry)
+            for trajectory in self.conversation_source.trajectories:
+""", 1)
+        text = text.replace(recycle, """        if self.config.phase == CreditPhase.PROFILING:
+            from agentx_capture_hook import fixed_tree_drained
+            if fixed_tree_drained():
+                self.credit_issuer.stop_issuing()
+                self.credit_issuer.signal_sending_complete()
+            return
+""" + recycle, 1)
     strategy.write_text(text)
 
 

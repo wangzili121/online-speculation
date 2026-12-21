@@ -12,6 +12,13 @@ case "${1:-}" in
         group=4567
         cards=(4 5 6 7)
         ;;
+    fixed32)
+        : "${PRIOR_AGENTX_C32:?Set the completed official C32 Orthrus campaign}"
+        prior=$PRIOR_AGENTX_C32
+        lock=.agentx-campaign.lock
+        group=4567
+        cards=(4 5 6 7)
+        ;;
     remaining)
         : "${PRIOR_PR28_RUN:?Set the active PR28 priority campaign}"
         prior=$PRIOR_PR28_RUN
@@ -19,7 +26,7 @@ case "${1:-}" in
         group=0123
         cards=(0 1 2 3)
         ;;
-    *) echo "Usage: bash run-pr28-queued.sh agentx|remaining" >&2; exit 2 ;;
+    *) echo "Usage: bash run-pr28-queued.sh agentx|fixed32|remaining" >&2; exit 2 ;;
 esac
 prior=$(cd "$prior" && pwd -P)
 mkdir -p "$RUN_DIR" "$BENCH_STATE"
@@ -40,6 +47,10 @@ if [[ "$1" == agentx ]]; then
             echo "Predecessor MTP3 C$c did not finish validly: $prior" >&2; exit 2;
         }
     done
+elif [[ "$1" == fixed32 ]]; then
+    awk '$1=="orthrus" && $2=="C32" {status=$5} END{exit status!="PASS"}' "$prior/status.tsv" || {
+        echo "Official Orthrus C32 did not finish validly: $prior" >&2; exit 2;
+    }
 else
     for entry in 'speed high-32k-c1' 'speed high-32k-c4-8' 'deepspec weak-low' 'deepspec weak-c16'; do
         read -r suite stage <<<"$entry"
@@ -66,6 +77,9 @@ while true; do
 done
 if [[ "$1" == agentx ]]; then
     export AGENTX_MTP3_BASELINE="$prior" AGENTX_CAMPAIGN=orthrus-only
+    exec bash run-pr28-agentx.sh
+elif [[ "$1" == fixed32 ]]; then
+    export PRIOR_AGENTX_C32="$prior" AGENTX_CAMPAIGN=fixed32 AGENTX_CONCURRENCIES=32
     exec bash run-pr28-agentx.sh
 else
     export PRIOR_PR28_RUN="$prior" PR28_NEW_HEAD_PHASE=remaining
