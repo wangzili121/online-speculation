@@ -37,13 +37,18 @@ def entry(root, relative, raw, profile):
     return record
 
 
-def reuse(source, dest, cards, counts, mtp_launch, head_hash, require_complete=False):
+def reuse(source, dest, cards, counts, mtp_launch, head_hash, require_complete=False, allow_new_head=False):
     import bench
 
     data = (dest / "fixture.json").read_bytes()
     require(data == (source / "fixture.json").read_bytes(), "fixture differs")
-    require((source / "head-conversion.json").read_bytes() == (dest / "head-conversion.json").read_bytes(),
-            "checkpoint conversion differs")
+    old_conversion = (source / "head-conversion.json").read_bytes()
+    new_conversion = (dest / "head-conversion.json").read_bytes()
+    if allow_new_head:
+        require(require_complete and mtp_launch.endswith("/native-mtp3/tp4"),
+                "new-head reuse requires a complete native MTP3 baseline")
+    else:
+        require(old_conversion == new_conversion, "checkpoint conversion differs")
     require((source / "cpuset.txt").read_bytes() == (dest / "cpuset.txt").read_bytes(), "CPU affinity differs")
     p, old = load(dest / "core-profile.json"), load(source / "core-profile.json")
     require(comparable(p) == comparable(old), "launch profiles differ beyond verifier width/draft window")
@@ -59,8 +64,9 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash, require_complete=F
         require(old_plan_path.exists() and plan == old_plan, "strict retake selected capacity plan differs")
     old_launch = mtp_launch + "/core-" + digest((source / "core-profile.json").read_bytes())
     # Validate the old Orthrus head whenever any completed Orthrus report exists.
-    for path in source.glob("orthrus/*/c*.json"):
-        require(load(path)["provenance"]["launch"].split("/")[2] == head_hash, "Orthrus head digest differs")
+    if not allow_new_head:
+        for path in source.glob("orthrus/*/c*.json"):
+            require(load(path)["provenance"]["launch"].split("/")[2] == head_hash, "Orthrus head digest differs")
     copied = {}
     pending = 0
     for cell, planned in plan.items():
@@ -103,6 +109,10 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash, require_complete=F
         require(not effective.exists() or load(effective) == old_plan, "capacity changed on resume")
         write_json(effective, old_plan)
     receipt = dict(source=str(source), reports=copied)
+    if allow_new_head:
+        receipt.update(source_conversion_sha256=digest(old_conversion),
+                       new_conversion_sha256=digest(new_conversion),
+                       new_orthrus_head_sha256=head_hash)
     receipt_path = dest / "retake-mtp-reuse.json"
     require(not receipt_path.exists() or load(receipt_path) == receipt, "reuse receipt changed on resume")
     for relative in copied:
@@ -127,6 +137,7 @@ if __name__ == "__main__":
     for name in ("cards", "counts", "mtp_launch", "head_hash"):
         parser.add_argument(name)
     parser.add_argument("--require-complete", action="store_true")
+    parser.add_argument("--allow-new-head", action="store_true")
     args = parser.parse_args()
     print(reuse(args.source, args.dest, args.cards, tuple(map(int, args.counts.split(","))),
-                args.mtp_launch, args.head_hash, args.require_complete))
+                args.mtp_launch, args.head_hash, args.require_complete, args.allow_new_head))

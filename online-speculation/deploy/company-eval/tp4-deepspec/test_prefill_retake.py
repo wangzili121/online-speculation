@@ -59,6 +59,23 @@ class PrefillRetakeTests(unittest.TestCase):
                 self.assertEqual(retake_baseline.reuse(old,subset,"0,1,2,3",counts,launch,"head",True),"reuse")
             self.assertTrue((subset/"mtp3/bucket/c4.json").exists())
             self.assertFalse((subset/"mtp3/bucket/c8.json").exists())
+            new_head = Path(tmp)/"new-head"
+            new_head.mkdir()
+            for f in ("fixture.json", "core-profile.json", "cpuset.txt"):
+                (new_head/f).write_bytes((old/f).read_bytes())
+            write_json(new_head/"head-conversion.json", {"training_step": 1000})
+            write_json(old/"orthrus/bucket/c4.json", {"provenance": {"launch": "rev/image/old-head/orthrus/tp4"}})
+            with self.assertRaisesRegex(ValueError, "checkpoint conversion differs"):
+                retake_baseline.reuse(old, new_head, "0,1,2,3", counts, launch, "new-head", True)
+            with self.assertRaisesRegex(ValueError, "complete native MTP3 baseline"):
+                retake_baseline.reuse(old, new_head, "0,1,2,3", counts, launch, "new-head", False, True)
+            with patch.dict(os.environ, CORE_CELLS="bucket/c4"):
+                self.assertEqual(retake_baseline.reuse(old, new_head, "0,1,2,3", counts, launch, "new-head", True, True), "reuse")
+            receipt = retake_baseline.load(new_head/"retake-mtp-reuse.json")
+            self.assertEqual(receipt["new_orthrus_head_sha256"], "new-head")
+            self.assertNotEqual(receipt["source_conversion_sha256"], receipt["new_conversion_sha256"])
+            self.assertEqual((old/"mtp3/bucket/c4.json").read_bytes(), (new_head/"mtp3/bucket/c4.json").read_bytes())
+            self.assertFalse((new_head/"mtp3/bucket/c8.json").exists())
 
     def test_merge_13_and_retain_51(self):
         with tempfile.TemporaryDirectory() as tmp:

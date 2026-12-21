@@ -737,6 +737,10 @@ fi
 if [[ -n "$reuse_retake" ]]; then
     reuse_opts=()
     if [[ "$strict_retake" == 1 ]]; then reuse_opts+=(--require-complete); fi
+    if [[ "${CORE_RETAKE_NEW_HEAD:-0}" == 1 ]]; then
+        [[ "$strict_retake" == 1 ]] || { echo "New-head reuse requires strict baseline reuse" >&2; exit 2; }
+        reuse_opts+=(--allow-new-head)
+    fi
     if ! decision=$(BENCH_HOST=$(hostname) "$BENCH_PYTHON" retake_baseline.py "$reuse_retake" "$RUN_DIR" \
         "$NPU_DEVICES" "$CONCURRENCY" "$mtp_identity" "$head_hash" "${reuse_opts[@]}"); then
         if [[ "$strict_retake" == 1 || "${CORE_WAVE5_PAIR:-0}" != 1 || -e "$RUN_DIR/retake-mtp-reuse.json" || -e "$RUN_DIR/mtp3" || -e "$RUN_DIR/kv-effective.json" ]]; then
