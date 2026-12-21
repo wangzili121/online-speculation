@@ -53,9 +53,13 @@ assert c['input_tp']==4 and m['block_size'] in (16,32)
 print('New Orthrus checkpoint:', c['training_step'], 'trained_block_size:', m['block_size'], flush=True)
 PY
 cells() {
-    local counts=$1 dataset=$2 c selected=""
-    local -a slots; IFS=, read -ra slots <<<"$counts"
-    for c in "${slots[@]}"; do selected="${selected:+$selected,}$dataset/c$c"; done
+    local counts=$1 datasets=$2 dataset c selected=""
+    local -a slots names
+    IFS=, read -ra slots <<<"$counts"
+    IFS=, read -ra names <<<"$datasets"
+    for dataset in "${names[@]}"; do
+        for c in "${slots[@]}"; do selected="${selected:+$selected,}$dataset/c$c"; done
+    done
     printf '%s' "$selected"
 }
 stage() {
@@ -78,15 +82,16 @@ stage() {
     python3 - "$old" "$dest" "$dataset" "$counts" <<'PYTHON'
 import csv, json, sys
 from pathlib import Path
-old, new = map(Path, sys.argv[1:3]); dataset, counts = sys.argv[3:]
+old, new = map(Path, sys.argv[1:3]); datasets, counts = sys.argv[3:]
 columns = ("dataset", "C", "old_accept", "new_accept", "old_tok/s", "new_tok/s", "native_mtp3_tok/s", "new_vs_native_pct")
 with (new/"head-comparison.tsv").open("w") as f:
     writer=csv.writer(f,delimiter="\t",lineterminator="\n")
     writer.writerow(columns)
-    for c in counts.split(","):
-        relative=Path(dataset)/f"c{c}.json"
-        a,b,m=[json.loads(p.read_bytes())["summary"] for p in (old/"orthrus"/relative,new/"orthrus"/relative,new/"mtp3"/relative)]
-        writer.writerow((dataset,c,f'{a["draft_accepted_per_round"]:.3f}',f'{b["draft_accepted_per_round"]:.3f}',f'{a["tok_s"]:.2f}',f'{b["tok_s"]:.2f}',f'{m["tok_s"]:.2f}',f'{100*(b["tok_s"]/m["tok_s"]-1):+.2f}'))
+    for dataset in datasets.split(","):
+        for c in counts.split(","):
+            relative=Path(dataset)/f"c{c}.json"
+            a,b,m=[json.loads(p.read_bytes())["summary"] for p in (old/"orthrus"/relative,new/"orthrus"/relative,new/"mtp3"/relative)]
+            writer.writerow((dataset,c,f'{a["draft_accepted_per_round"]:.3f}',f'{b["draft_accepted_per_round"]:.3f}',f'{a["tok_s"]:.2f}',f'{b["tok_s"]:.2f}',f'{m["tok_s"]:.2f}',f'{100*(b["tok_s"]/m["tok_s"]-1):+.2f}'))
 PYTHON
     cat "$dest/head-comparison.tsv"
     touch "$dest/.new-head-complete"
@@ -95,6 +100,7 @@ PYTHON
     python3 wave7-summary.py "$RUN_DIR" --suite "$suite" >"$RUN_DIR/$suite-report.log"
 }
 stage deepspec alpaca 1,4,8 alpaca 0 w16-low
+stage deepspec weak-extra 1,4,8 aime25,livecodebench,mt-bench,arena-hard-v2 0 w16-low
 # Both high-entropy lengths and concurrencies finish before any low-entropy request.
 for entropy in high low; do
     for counts in 1 8,4; do
