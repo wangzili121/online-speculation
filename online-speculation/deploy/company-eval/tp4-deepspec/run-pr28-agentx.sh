@@ -3,6 +3,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1
+export AGENTX_LIGHT_CAPTURE=${AGENTX_LIGHT_CAPTURE:-1}
 : "${RUN_DIR:?Set a new result directory}"
 export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
 unset CORE_PR28_AGENTX_FIXED CORE_PR28_RING_FIX
@@ -15,7 +16,7 @@ case "$AGENTX_CAMPAIGN" in
         AGENTX_MTP3_BASELINE=$(cd "$AGENTX_MTP3_BASELINE" && pwd -P)
         export AGENTX_MTP3_BASELINE
         ;;
-    paired) : "${HEAD_PT:?Set updated HEAD_PT}" ;;
+    paired) : "${HEAD_PT:?Set updated HEAD_PT}"; export AGENTX_LIGHT_CAPTURE=0 ;;
     *) echo "Expected AGENTX_CAMPAIGN=mtp3-only, orthrus-only or paired" >&2; exit 2 ;;
 esac
 source ./pins.sh
@@ -118,6 +119,7 @@ if [[ "$AGENTX_CAMPAIGN" == mtp3-only ]]; then
         ln -sfn mtp3-run/mtp3 "$dir/mtp3"
         AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir"
         python3 agentx-pr28-report.py "$dir" | tee "$dir/summary.tsv"
+        python3 agentx-report-html.py "$campaign" --out "$campaign/agentx-report.html"
         printf 'mtp3\tC%s\t1835008\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
     done
     echo "PR28 AgentX MTP3 baseline complete: $campaign"
@@ -140,6 +142,7 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT"             --compare "$dir/orthrus" --concurrency "$c"
         AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir"
         python3 agentx-pr28-report.py "$dir" | tee "$dir/summary.tsv"
+        python3 agentx-report-html.py "$campaign" --out "$campaign/agentx-report.html"
         {
             cat "$campaign/formal-c32/summary.tsv"
             if [[ -f "$campaign/formal-c16/summary.tsv" ]]; then tail -n +2 "$campaign/formal-c16/summary.tsv"; fi

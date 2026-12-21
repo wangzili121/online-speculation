@@ -414,21 +414,30 @@ PY
     if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
         trained_block=$("$BENCH_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["block_size"])' \
             "$ORTHRUS_HEAD/manifest.json")
-        if [[ "$trained_block" == 32 ]]; then
-            # Restore the published K16 compatibility with K32-trained weights.
+        if [[ "$trained_block" == 32 || ( "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ) ]]; then
+            # Copy a private serving tree for K32 compatibility and lightweight host acceptance counters.
             orthrus_source="$RUN_DIR/orthrus-k32-compat"
             compat_tmp=$(mktemp -d "$RUN_DIR/.k32-compat.XXXXXXXX")
             cp "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "$compat_tmp/"
             cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/serving" "$compat_tmp/"
-            git -C "$compat_tmp" apply "$PWD/k32-trained-head.patch"
+            patches=()
+            if [[ "$trained_block" == 32 ]]; then patches+=(k32-trained-head.patch); fi
+            if [[ "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]]; then
+                patches+=(agentx-acceptance-histogram.patch)
+            fi
+            for patch in "${patches[@]}"; do git -C "$compat_tmp" apply "$PWD/$patch"; done
             if [[ -d "$orthrus_source" ]]; then
                 diff -qr -x __pycache__ "$compat_tmp" "$orthrus_source"
                 rm -rf -- "$compat_tmp"
             else
                 mv -- "$compat_tmp" "$orthrus_source"
             fi
-            orthrus_source_id=$(sha256sum k32-trained-head.patch | cut -d ' ' -f1)
-            printf 'K32-trained checkpoint on physical K16, loader compatibility %s\n' "$orthrus_source_id"
+            orthrus_source_id=$(sha256sum "${patches[@]}" | cut -d ' ' -f1 | sha256sum | cut -d ' ' -f1)
+            # Keep the old single-patch identity stable for historical campaigns.
+            if [[ "${patches[*]}" == k32-trained-head.patch ]]; then
+                orthrus_source_id=$(sha256sum k32-trained-head.patch | cut -d ' ' -f1)
+            fi
+            printf 'Orthrus private serving patches: %s (%s)\n' "${patches[*]}" "$orthrus_source_id"
         fi
     fi
 
@@ -448,7 +457,13 @@ smoke_flag=()
 [[ "$MODE" == full ]] || smoke_flag=(--smoke)
 server_pid=
 container=
+sampler_pid=
 cleanup() {
+    if [[ -n "$sampler_pid" ]]; then
+        kill "$sampler_pid" 2>/dev/null || true
+        wait "$sampler_pid" 2>/dev/null || true
+        sampler_pid=
+    fi
     if [[ -n "$container" ]]; then
         docker stop --time 20 "$container" >/dev/null 2>&1 || true
         container=
@@ -585,7 +600,11 @@ start_pypto() {
             opts+=(-e TP4_PAGED_HISTORY_NZ=1)
         fi
         if [[ "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ]]; then
-            opts+=(-e TP4_HBM_SAMPLE_BATCHES=32)
+            if [[ "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]]; then
+                opts+=(-e TP4_HBM_SAMPLE_BATCHES=0 -e AGENTX_LIGHT_CAPTURE=1)
+            else
+                opts+=(-e TP4_HBM_SAMPLE_BATCHES=32)
+            fi
         fi
         if [[ "$spec" == orthrus && ( "${CORE_PR28_AGENTX_FIXED:-0}" == 1 ||
               ( "${CORE_PR28_RING_FIX:-0}" == 1 && "$EVAL_CONTEXT" == 262144 &&
@@ -624,6 +643,17 @@ toolchain = capture_toolchain("a2a3", "tensormap_and_ringbuffer")
 print("JIT toolchain usable", toolchain.usable, toolchain.failures, flush=True)
 PYJIT
                 "$PYTHON" /device_probe.py 0 1 2 3
+            fi
+            if [[ "${AGENTX_LIGHT_CAPTURE:-0}" == 1 && " $* " != *" --check-config "* ]]; then
+                "$PYTHON" - "$@" <<PYREPRO
+import json, os, sys
+from pathlib import Path
+prefixes = ("TP4_", "PYPTO_", "ORTHRUS_", "SIMPLER_", "ASCEND_", "HCCL_", "OMP_", "HF_", "TRANSFORMERS_")
+secrets = ("_PASSWORD", "_SECRET", "_API_KEY", "_ACCESS_TOKEN", "_CREDENTIAL")
+env = {k: v for k, v in os.environ.items() if k.startswith(prefixes)
+       and k not in ("HF_TOKEN", "HF_HUB_TOKEN") and not k.endswith(secrets)}
+Path("/work/agentx-launch.json").write_text(json.dumps({"argv": sys.argv[1:], "environment": env}, indent=2))
+PYREPRO
             fi
             exec bash "$@"
         ' _ "$container_source/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
@@ -944,18 +974,28 @@ if arm == "orthrus":
     if config_path.is_file():
         data["orthrus_config"] = json.loads(config_path.read_bytes()).get("orthrus")
 
+launch = Path(result).parent / "pypto-work/agentx-launch.json"
+if launch.is_file():
+    data["server_launch"] = json.loads(launch.read_bytes())
+    config_file = Path(result).parent / ("mtp3-config.json" if arm == "mtp3" else "pypto-config.json")
+    data["effective_config"] = json.loads(config_file.read_bytes())
 Path(result).write_text(json.dumps(data, indent=2) + "\n")
 PYMETA
             # The client container has no NPU devices.
             client_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
                 --entrypoint "$AIPERF_CLIENT/bin/python"
-                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_AGENTX_FIXED -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
+                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_AGENTX_FIXED -e AGENTX_LIGHT_CAPTURE -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
                 -e "HF_HOME=$BENCH_STATE/aiperf" -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub"
                 -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1
                 -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf" -v "$PWD:$PWD:ro"
                 -v "$RUN_DIR:$RUN_DIR")
             client_args=(--aiperf "$AIPERF_CLIENT/bin/aiperf" --url "http://127.0.0.1:$PORT" --out "$RUN_DIR/$arm")
             if [[ "$BENCH_SUITE" == agentx ]]; then
+                if [[ "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]]; then
+                    [[ "$CONCURRENCY" =~ ^[0-9]+$ ]] || { echo "Use separate AgentX captures per client concurrency" >&2; exit 2; }
+                    "$BENCH_PYTHON" agentx_capture.py "$RUN_DIR/$arm/c$CONCURRENCY"                         "http://127.0.0.1:$PORT" "$NPU_DEVICES" "$npu_smi" &
+                    sampler_pid=$!
+                fi
                 client_opts+=(
                     -e AIPERF_DATASET_CONFIGURATION_TIMEOUT=1800
                     -e AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=1800
@@ -976,6 +1016,12 @@ PYMETA
     fi
     capture_hbm end
     cleanup
+    if [[ "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]] &&
+        "$BENCH_PYTHON" -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); sys.exit(not (p.is_file() and json.loads(p.read_bytes())["valid"]))' "$RUN_DIR/$arm/c$CONCURRENCY/validation.json"; then
+        # Preserve diagnostics for failures; discard successful-run verbose device logs.
+        rm -f "$RUN_DIR/$arm-server.log"
+        rm -rf "$RUN_DIR/pypto-work/ascend-log"
+    fi
     if (( phase_lock )); then exec 5>&- 6>&-; fi
 done
 if [[ "${CORE_PR27_SMOKE:-0}" == 1 ]]; then

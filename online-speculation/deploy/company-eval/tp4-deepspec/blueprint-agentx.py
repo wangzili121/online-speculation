@@ -8,11 +8,13 @@ import shutil
 import time
 from pathlib import Path
 import subprocess
+import tempfile
 from urllib.request import urlopen
 
 from blueprint import AGENTX_DATASET, AGENTX_DURATION, ARMS, CHAT, TOKENIZER, read_json
 from prepare import write_json
 import native_mtp
+import agentx_capture
 
 DATASET_REPO = "semianalysisai/cc-traces-weka-062126-256k" if os.getenv("CORE_PR28") == "1" else "semianalysisai/cc-traces-weka-062126"
 DATASET_REVISION = "8fecd2fc56694469f758f0afbbb6335ad3043740" if os.getenv("CORE_PR28") == "1" else "23f152f6f0f9399a85901b89a6458def0ef16729"
@@ -78,53 +80,84 @@ def run(args):
             "--record-processors", "1", "--artifact-dir", str(cell / "aiperf"),
         ]
         write_json(cell / "command.json", command)
-        snapshot_metrics(args.url, cell, "before")
+        light = os.getenv("AGENTX_LIGHT_CAPTURE") == "1"
+        if light:
+            initial = agentx_capture.metrics(args.url)
+        else:
+            snapshot_metrics(args.url, cell, "before")
+            initial = read_json(cell / "metrics-before.txt") if native_mtp.enabled() else {}
         if (os.getenv("CORE_PR28") == "1" and deployment["arm"] == "mtp3"
                 and deployment["max_active"] == 32):
-            check_full_mtp3(read_json(cell / "metrics-before.txt"))
+            check_full_mtp3(initial)
         if os.getenv("CORE_PR28_AGENTX_FIXED") == "1" and deployment["arm"] == "orthrus":
             graph = deployment["orthrus_config"]
             if not graph.get("compact_heap") or graph.get("reserve_prefill") is not False:
                 raise ValueError("Orthrus compact heap or prefill reservation differs from contract")
-            check_compact_ring(read_json(cell / "metrics-before.txt"))
+            check_compact_ring(initial)
             print("Orthrus runtime verified: 1G/4G ring heaps, W16 closed loop, Mean64", flush=True)
         probe = os.getenv("AGENTX_PROBE") == "1"
         if probe:
             command.append("--unsafe-override")
             write_json(cell / "command.json", command)
-        with (cell / "client.log").open("w") as log, (cell / "runtime-samples.jsonl").open("w") as samples:
-            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
-            try:
-                while process.poll() is None:
+        if light:
+            with tempfile.TemporaryDirectory(prefix=".client-capture-", dir=cell) as temp:
+                agentx_capture.prepare_overlay(Path(temp))
+                env = dict(os.environ, PYTHONPATH=temp, AGENTX_CAPTURE_DIR=str(cell),
+                           AGENTX_CAPTURE_URL=args.url)
+                with (cell / "client.log").open("w") as log:
+                    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=env)
                     try:
-                        with urlopen(args.url + "/metrics", timeout=5) as response:
-                            sample = json.loads(response.read())
-                        samples.write(json.dumps({"time": time.time(), "scheduler": sample.get("scheduler"),
-                                                  "memory": sample.get("tp4", {}).get("memory"),
-                                                  "cache": sample.get("tp4", {}).get("cache"),
-                                                  "max_decode_batch_size": sample.get("tp4", {}).get("max_decode_batch_size")}) + "\n")
-                        samples.flush()
-                    except (OSError, ValueError):
-                        pass
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        pass
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait(timeout=30)
-            returncode = process.returncode
-        snapshot_metrics(args.url, cell, "after")
+                        returncode = process.wait()
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.wait(timeout=30)
+            if not all((cell / f"metrics-{boundary}.txt").is_file() for boundary in ("before", "after")):
+                raise RuntimeError(f"Formal AgentX phase snapshots missing: {cell}")
+        else:
+            with (cell / "client.log").open("w") as log, (cell / "runtime-samples.jsonl").open("w") as samples:
+                process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+                try:
+                    while process.poll() is None:
+                        try:
+                            with urlopen(args.url + "/metrics", timeout=5) as response:
+                                sample = json.loads(response.read())
+                            samples.write(json.dumps({"time": time.time(), "scheduler": sample.get("scheduler"),
+                                                      "memory": sample.get("tp4", {}).get("memory"),
+                                                      "cache": sample.get("tp4", {}).get("cache"),
+                                                      "max_decode_batch_size": sample.get("tp4", {}).get("max_decode_batch_size")}) + "\n")
+                            samples.flush()
+                        except (OSError, ValueError):
+                            pass
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            pass
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        process.wait(timeout=30)
+                returncode = process.returncode
+            snapshot_metrics(args.url, cell, "after")
         profile = cell / "aiperf/profile_export_aiperf.json"
         data = read_json(profile) if profile.is_file() else {}
+        if light:
+            drains = cell / "tree-drains.jsonl"
+            data["agentx_tree_drains"] = [json.loads(line) for line in drains.read_text().splitlines()] if drains.is_file() else []
+            if profile.is_file():
+                write_json(profile, data)
+            if drains.is_file():
+                drains.unlink()
         metadata = data.get("metadata", {})
         completed = data.get("request_count", {}).get("avg") or 0
         valid = (returncode == 0 and completed > 0 and not data.get("was_cancelled")
                  and metadata.get("submission_valid") is True)
         peak = []
-        for line in (cell / "runtime-samples.jsonl").read_text().splitlines():
-            for rank in json.loads(line).get("memory") or []:
+        samples_path = cell / "runtime-samples.jsonl"
+        for line in samples_path.read_text().splitlines() if samples_path.is_file() else ():
+            sample = json.loads(line)
+            peak.extend(v / 1024 for v in sample.get("hbm_mib", {}).values() if isinstance(v, (float, int)))
+            for rank in sample.get("memory") or []:
                 v = rank.get("sampled_peak_hbm_bytes") or rank.get("used_hbm_bytes")
                 if isinstance(v, (int, float)) and v > 0:
                     peak.append(v / 2**30)
@@ -137,6 +170,22 @@ def run(args):
             completed=completed, submission_valid=metadata.get("submission_valid"),
             invalid_reasons=metadata.get("submission_invalid_reasons"), errors=data.get("error_summary"),
         ))
+        if light and valid:
+            # AIPerf records export already contains source and tree identities.
+            records = cell / "aiperf/profile_export.jsonl"
+            if records.is_file():
+                with records.open() as stream:
+                    metadata_rows = [json.loads(line).get("metadata", {}) for line in stream]
+                profiling = [m for m in metadata_rows if "profil" in str(m.get("phase_kind") or m.get("benchmark_phase") or "").lower()]
+                if profiling and all(m.get("source_trace_id") and m.get("root_correlation_id") for m in profiling):
+                    (cell / "aiperf/inputs.json").unlink(missing_ok=True)
+                # All primary measurements and the resolved client config are in JSON/JSONL.
+                for filename in ("profile_export_aiperf.csv", "profile_export_console.txt", "outputs.json"):
+                    (cell / "aiperf" / filename).unlink(missing_ok=True)
+                logs = cell / "aiperf/logs"
+                if logs.is_dir() and not logs.is_symlink():
+                    shutil.rmtree(logs)
+                (cell / "client.log").unlink(missing_ok=True)
         print(f"AgentX C{concurrency}: completed={completed}, valid={valid}", flush=True)
         if not valid and not probe_pass:
             failed.append(concurrency)
@@ -238,8 +287,10 @@ def runtime_samples(cell):
     if not path.is_file():
         return {}
     samples = [json.loads(line) for line in path.read_text().splitlines()]
-    active = [s["scheduler"]["active"] for s in samples if s.get("scheduler") and "active" in s["scheduler"]]
-    queued = [s["scheduler"]["queued"] for s in samples if s.get("scheduler") and "queued" in s["scheduler"]]
+    active = [s.get("active", (s.get("scheduler") or {}).get("active")) for s in samples]
+    active = [v for v in active if isinstance(v, int)]
+    queued = [s.get("queued", (s.get("scheduler") or {}).get("queued")) for s in samples]
+    queued = [v for v in queued if isinstance(v, int)]
     decodes = [s["max_decode_batch_size"] for s in samples if isinstance(s.get("max_decode_batch_size"), int)]
     # Reconstruct the overlap of completed requests' decode intervals from AIPerf records.
     # This is a lower bound on simultaneous decoding when requests are cancelled.

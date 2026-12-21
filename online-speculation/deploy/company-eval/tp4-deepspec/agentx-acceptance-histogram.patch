@@ -1,0 +1,29 @@
+--- a/serving/orthrus/runtime.py
++++ b/serving/orthrus/runtime.py
+@@ -17,6 +17,7 @@
+         self.closed = self.dual_service = None
+         self.weights = []
+         self.rounds = self.proposed = self.accepted = 0
++        self.accepted_histogram = [0] * BLOCK_WIDTH
+         self.capacity_fallbacks = self.nonfinite_fallbacks = 0
+         self.verify_ns = self.draft_ns = 0
+ 
+@@ -87,6 +88,7 @@
+         loops = self.closed.all_loops if self.closed is not None else ()
+         result = dict(method="orthrus", block_size=BLOCK_WIDTH, candidates=self.verify_max_candidates,
+                       rounds=self.rounds, proposed=self.proposed, accepted=self.accepted,
++                      accepted_histogram=list(self.accepted_histogram),
+                       capacity_fallbacks=self.capacity_fallbacks, nonfinite_fallbacks=self.nonfinite_fallbacks,
+                       draft_ms=self.draft_ns / 1e6, verify_ms=self.verify_ns / 1e6,
+                       closed_loop_calls=sum(loop.calls for loop in loops),
+--- a/serving/orthrus/closed_loop/runtime.py
++++ b/serving/orthrus/closed_loop/runtime.py
+@@ -342,6 +342,8 @@
+         runtime.rounds += len(targets)
+         runtime.proposed += sum(len(t.drafts) for t in targets)
+         runtime.accepted += sum(accepted)
++        for count in accepted:
++            runtime.accepted_histogram[count] += 1
+         return answers
+ 
+     def _publish(self, runtime, targets, start, answers, accepted, *, banks=None):
