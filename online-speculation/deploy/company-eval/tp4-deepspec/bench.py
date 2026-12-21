@@ -330,8 +330,13 @@ async def run(args):
             write_json(effective_plan, plan)
         elif audit:
             plan = json.loads(effective_plan.read_bytes())
-        names = ("gsm8k", "livecodebench") if args.smoke else DATASETS
-        for dataset in (core_profile.datasets(fixture, profile, args.smoke) if profile else names):
+        names = core_profile.datasets(fixture, profile, args.smoke) if profile else (
+            ("gsm8k", "livecodebench") if args.smoke else DATASETS)
+        requested = os.getenv("CORE_CELLS", "")
+        if audit and requested:
+            # The explicit cell plan gives the requested dataset order for both services.
+            names = tuple(dict.fromkeys(cell.rsplit("/c", 1)[0] for cell in requested.split(",")))
+        for dataset in names:
             reference_hash = None
             dataset_rows = fixture["rows"][dataset]
             if args.replay_383:

@@ -37,10 +37,10 @@ for rev in "$CORE_SOURCE_REV" "$PR27_SOURCE_REV"; do
     git -C "$BENCH_STATE/serving-$rev" diff --quiet HEAD -- "$PYPTO_SUBDIR"
 done
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
-export CORE_FROZEN_HEAD
-CORE_FROZEN_HEAD=$(bash prepare-head.sh)
 flock -u 6
 exec 6>&-
+export CORE_FROZEN_HEAD
+CORE_FROZEN_HEAD=$(bash prepare-head.sh)
 old_deep="$WAVE7_BASELINE/deepspec/w16-low/deepspec-full/c1-4-8"
 if cmp -s "$CORE_FROZEN_HEAD/conversion.json" "$old_deep/head-conversion.json"; then
     echo 'Selected checkpoint is identical to the original Wave7 head' >&2
@@ -115,17 +115,8 @@ PYTHON
 for counts in 1 4,8; do
     stage speed "high-32k-c${counts//,/-}" "$counts" throughput_32k-high_entropy 0 "full-c${counts//,/-}"
 done
-for counts in 1 4,8; do
-    stage speed "high-100k-c${counts//,/-}" "$counts" throughput_100k-high_entropy 8192 "mean100-c${counts//,/-}"
-done
+# The 100K/128K work is deferred until the ring3 fix has been verified.
 stage deepspec weak-low 1,4,8 alpaca,livecodebench,arena-hard-v2,mt-bench,aime25 0 w16-low
 stage deepspec weak-c16 16 alpaca,livecodebench,arena-hard-v2,mt-bench,aime25 0 w16-c16
-for counts in 1 4,8; do
-    stage speed "low-32k-c${counts//,/-}" "$counts" throughput_32k-low_entropy 0 "full-c${counts//,/-}"
-    stage speed "low-100k-c${counts//,/-}" "$counts" throughput_100k-low_entropy 8192 "mean100-c${counts//,/-}"
-    stage longswe "full-c${counts//,/-}" "$counts" longswe-32k,longswe-64k 0 "full-c${counts//,/-}"
-    stage longswe "mean128-c${counts//,/-}" "$counts" longswe-128k 8192 "mean128-c${counts//,/-}"
-done
-stage deepspec strong-low 1,4,8 gsm8k,math500,humaneval,mbpp 0 w16-low
-stage deepspec strong-c16 16 gsm8k,math500,humaneval,mbpp 0 w16-c16
-echo "PR28 new-head evaluation complete: $RUN_DIR"
+echo "Short/32K PR28 new-head priority evaluation complete: $RUN_DIR"
+echo "100K/128K Orthrus evaluation deferred pending ring3 fix."

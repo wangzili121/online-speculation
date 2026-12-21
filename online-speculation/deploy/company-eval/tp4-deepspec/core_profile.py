@@ -119,6 +119,13 @@ def profile(suite, counts, fixture=None):
 def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
     if agentx_width not in (8, 16):
         raise ValueError("Expected AgentX W8 or W16")
+    server_slots = os.getenv("CORE_AGENTX_SERVER_SLOTS")
+    if server_slots:
+        if (os.getenv("CORE_PR28") != "1" or context != 262144 or not prefix
+                or server_slots != "32" or not counts or max(counts) > 32):
+            raise ValueError("Explicit AgentX server slots require the PR28 256K prefix-cached 32-slot profile")
+        # Client tree concurrency can be smaller while preserving the full C32 service configuration.
+        counts = (32,)
     if agentx_width == 16 and (context != 262144 or not prefix or
             (max(counts) > 8 and os.getenv("CORE_GROUPED_CLOSED", "0") != "1")):
         raise ValueError("AgentX W16 requires a long prefix-cached service with at most 8 slots")

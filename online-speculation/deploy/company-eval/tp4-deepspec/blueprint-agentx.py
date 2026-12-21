@@ -44,6 +44,7 @@ def snapshot_metrics(url, cell, boundary):
 def run(args):
     args.out.mkdir(parents=True, exist_ok=True)
     read_json(args.trace)
+    deployment = read_json(args.deployment)
     for name, path in (("deployment.json", args.deployment), ("trace.json", args.trace)):
         dest = args.out / name
         payload = read_json(path)
@@ -78,6 +79,9 @@ def run(args):
         ]
         write_json(cell / "command.json", command)
         snapshot_metrics(args.url, cell, "before")
+        if (os.getenv("CORE_PR28") == "1" and deployment["arm"] == "mtp3"
+                and deployment["max_active"] == 32):
+            check_full_mtp3(read_json(cell / "metrics-before.txt"))
         probe = os.getenv("AGENTX_PROBE") == "1"
         if probe:
             command.append("--unsafe-override")
@@ -132,6 +136,18 @@ def run(args):
             failed.append(concurrency)
     if failed:
         raise SystemExit(f"Invalid AgentX cells: {failed}")
+
+
+def check_full_mtp3(snapshot):
+    native_mtp.counters(snapshot)
+    scheduler = snapshot["scheduler"]
+    if not {"fit_admissions", "guarded_decodes", "split_batches", "reduced_chunks"} <= scheduler.keys():
+        raise ValueError("PR28 scheduler optimizations are not active")
+    memory = snapshot["tp4"]["memory"]
+    expected_ring = [0, 0, 1 << 30, 4 << 30]
+    if len(memory) != 4 or any(rank.get("ring_heap_bytes") != expected_ring for rank in memory):
+        raise ValueError("PR28 compact ring heap not verified")
+    print("PR28 AgentX runtime verified: paged rounds, scheduler fast paths, 1G/4G ring heaps", flush=True)
 
 
 def mtp_counter(cell, metric):
@@ -239,7 +255,9 @@ def runtime_samples(cell):
 
 
 def summarize(root):
-    selected = ("ar", "mtp3", "orthrus") if (root / "ar").is_dir() else ("mtp3", "orthrus")
+    selected = tuple(arm for arm in ARMS if (root / arm).is_dir())
+    if "mtp3" not in selected:
+        raise ValueError("AgentX summary requires a measured MTP3 baseline")
     deployments = {arm: read_json(root / arm / "deployment.json") for arm in selected}
     fields = ("host", "physical_cards", "tp", "dp", "pd_mode", "model_index_sha256",
               "tokenizer_sha256", "model_context", "max_active", "prefix_cache")

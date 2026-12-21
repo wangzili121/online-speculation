@@ -640,7 +640,11 @@ PYJIT
     exec bash "$server_source/run.sh" "${pypto_args[@]}" "${spec_args[@]}" "$@"
 }
 if [[ "$arm_selection" != mtp3 || "$native_mtp" == 1 ]]; then
-    if [[ "$arm_selection" == mtp3 ]]; then GIT_REV=$(git -C "$PYPTO_REPO" rev-parse HEAD); fi
+    if [[ "$arm_selection" == mtp3 ]]; then
+        native_repo="$PYPTO_REPO"
+        if [[ "${CORE_PR27:-0}" == 1 ]]; then native_repo="$BENCH_STATE/serving-$PR27_SOURCE_REV"; fi
+        GIT_REV=$(git -C "$native_repo" rev-parse HEAD)
+    fi
     pypto_id=host
     if [[ -n "$PYPTO_IMAGE" ]]; then
         pypto_id=$(docker image inspect --format '{{.Id}}' "$PYPTO_IMAGE")

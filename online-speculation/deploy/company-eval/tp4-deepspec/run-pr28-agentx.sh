@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# AIPerf 0.13.0 AgentX capacity trials and formal paired runs.
+# AIPerf 0.13.0 AgentX PR28 baseline or capacity trials and formal paired runs.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1
 source ./pins.sh
-: "${HEAD_PT:?Set updated HEAD_PT}" "${RUN_DIR:?Set a new result directory}"
+: "${RUN_DIR:?Set a new result directory}"
+export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
+case "$AGENTX_CAMPAIGN" in
+    mtp3-only) ;;
+    paired) : "${HEAD_PT:?Set updated HEAD_PT}" ;;
+    *) echo "Expected AGENTX_CAMPAIGN=mtp3-only or paired" >&2; exit 2 ;;
+esac
 export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
 export MODEL_ROOT=${MODEL_ROOT:-/workspace/models/wangzili/Qwen3.8-27B}
 export NPU_DEVICES=4,5,6,7 HCCL_IF_BASE_PORT=42000
@@ -27,7 +33,9 @@ campaign=$RUN_DIR
 mkdir -p "$BENCH_STATE"
 exec 6>"$BENCH_STATE/pr28-bootstrap.lock"
 flock -w 900 6 || { echo "Timed out waiting for shared source preparation" >&2; exit 2; }
-for rev in "$CORE_SOURCE_REV" "$PR27_SOURCE_REV"; do
+revs=("$PR27_SOURCE_REV")
+if [[ "$AGENTX_CAMPAIGN" == paired ]]; then revs+=("$CORE_SOURCE_REV"); fi
+for rev in "${revs[@]}"; do
     if [[ ! -f "$BENCH_STATE/serving-$rev/$PYPTO_SUBDIR/run.sh" || ! -s "$BENCH_STATE/pypto-image" ]]; then
         PYPTO_REV="$rev" PYPTO_REPO="$BENCH_STATE/serving-$rev" bash setup.sh
     fi
@@ -35,24 +43,29 @@ for rev in "$CORE_SOURCE_REV" "$PR27_SOURCE_REV"; do
     git -C "$BENCH_STATE/serving-$rev" diff --quiet HEAD -- "$PYPTO_SUBDIR"
 done
 export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$BENCH_STATE/pypto-image")}
-export ORTHRUS_HEAD
-ORTHRUS_HEAD=$(bash prepare-head.sh)
 flock -u 6
 exec 6>&-
-if [[ -f "$campaign/head-conversion.json" ]]; then
-    cmp "$ORTHRUS_HEAD/conversion.json" "$campaign/head-conversion.json"
+if [[ "$AGENTX_CAMPAIGN" == paired ]]; then
+    export ORTHRUS_HEAD
+    ORTHRUS_HEAD=$(bash prepare-head.sh)
+    if [[ -f "$campaign/head-conversion.json" ]]; then
+        cmp "$ORTHRUS_HEAD/conversion.json" "$campaign/head-conversion.json"
+    else
+        cp "$ORTHRUS_HEAD/conversion.json" "$campaign/head-conversion.json"
+    fi
 else
-    cp "$ORTHRUS_HEAD/conversion.json" "$campaign/head-conversion.json"
+    unset ORTHRUS_HEAD CORE_AGENTX_SERVER_SLOTS
 fi
 bash setup-aiperf.sh agentx
 run_case() {
-    local arm=$1 conc=$2 kv=$3 duration=$4 probe=$5 dest=$6 grouped=0
+    local arm=$1 conc=$2 kv=$3 duration=$4 probe=$5 dest=$6 grouped=0 window=0 policy=tail
     if (( conc > 8 )); then grouped=1; fi
+    if [[ "$arm" == orthrus ]]; then window=8192; policy=mean; fi
     mkdir -p "$dest"
     printf '%s\tC%s\t%s\t%s\tRUNNING\n' "$arm" "$conc" "$kv" "$duration" | tee -a "$campaign/status.tsv"
     RUN_DIR="$dest" AGENTX_CONCURRENCY="$conc" AGENTX_ARM="$arm" CORE_AGENTX_KV_BUDGET="$kv" \
         AGENTX_DURATION_SECONDS="$duration" AGENTX_PROBE="$probe" CORE_GROUPED_CLOSED="$grouped" \
-        CORE_PAGED_HISTORY_NZ=1 CORE_DRAFT_WINDOW_TOKENS=8192 CORE_DRAFT_WINDOW_POLICY=mean \
+        CORE_PAGED_HISTORY_NZ=1 CORE_DRAFT_WINDOW_TOKENS="$window" CORE_DRAFT_WINDOW_POLICY="$policy" \
         bash run-agentx.sh 16
 }
 probe_arm() {
@@ -84,6 +97,23 @@ probe_arm() {
     echo "No safe tested C32 KV pool for $arm" >&2
     return 1
 }
+# The published PR28 32-slot, 1,835,008-token configuration is already validated upstream.
+# Keep it unchanged also for the C16 client comparison, so all five speedups remain active.
+if [[ "$AGENTX_CAMPAIGN" == mtp3-only ]]; then
+    export CORE_AGENTX_SERVER_SLOTS=32
+    printf '1835008\n' >"$campaign/mtp3-kv.txt"
+    for c in 32 16; do
+        dir="$campaign/formal-c$c"
+        mkdir -p "$dir"
+        run_case mtp3 "$c" 1835008 1800 0 "$dir/mtp3-run"
+        ln -sfn mtp3-run/mtp3 "$dir/mtp3"
+        AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir"
+        python3 agentx-pr28-report.py "$dir" | tee "$dir/summary.tsv"
+        printf 'mtp3\tC%s\t1835008\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
+    done
+    echo "PR28 AgentX MTP3 baseline complete: $campaign"
+    exit 0
+fi
 # The upper candidate is the published PR28 MTP3 pool. Larger pools are not certified here.
 probe_arm mtp3 1835008 1703936 1572864 1310720 1048576
 probe_arm orthrus 1835008 1703936 1572864 1310720 1048576

@@ -69,8 +69,11 @@ def plan(args):
     matrix = list(map(int, args.concurrency.split(",")))
     limit = 32 if args.wave2 else MAX_ACTIVE
     if args.wave2:
-        from core_profile import profile
-        profile("speed", matrix)
+        from core_profile import blueprint_profile, profile
+        if os.getenv("CORE_AGENTX_SERVER_SLOTS"):
+            blueprint_profile(matrix, CONTEXT, CONTEXT - 1, True, agentx_width=16)
+        else:
+            profile("speed", matrix)
     if len(set(matrix)) != len(matrix) or any(c < 1 or c > limit for c in matrix):
         raise ValueError("Choose distinct AgentX session concurrency values in the supported range")
     contract = dict(
