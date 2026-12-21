@@ -10,7 +10,7 @@ def fmt(value):
 
 columns = ["C", "backend", "valid", "KV_tokens", "output_tok/s", "TTFT_p50_ms", "TTFT_p95_ms",
            "TPOT_p50_ms", "TPOT_p95_ms", "accepted/round", "active_mean", "active_peak",
-           "decode_batch_peak", "completed_decode_overlap_peak", "prefix_hit_pct", "sampled_peak_HBM_GiB", "completed", "vs_MTP3_pct", "submission_valid", "acceptance_length", "draft_accept_pct"]
+           "decode_batch_peak", "completed_decode_overlap_peak", "prefix_hit_pct", "sampled_peak_HBM_GiB", "completed", "vs_MTP3_pct", "submission_valid", "acceptance_length", "draft_accept_pct", "server_slots"]
 print(*columns, sep="\t")
 for cell, arms in sorted(data["cells"].items()):
     for arm, result in sorted(arms.items()):
@@ -31,4 +31,5 @@ for cell, arms in sorted(data["cells"].items()):
         proposed = acceptance.get("proposed")
         print(cell, arm, validation["valid"], *map(fmt, values), validation.get("submission_valid"),
               fmt(1 + accepted if accepted is not None else None),
-              fmt(100 * acceptance["accepted"] / proposed if proposed else None), sep="\t")
+              fmt(100 * acceptance["accepted"] / proposed if proposed else None),
+              data["deployments"][arm]["max_active"], sep="\t")

@@ -75,14 +75,61 @@ def verify_baseline(root, trace, model, concurrency):
     return verify_formal(arm, concurrency)
 
 
+def verify_orth_reference(root, trace, model):
+    arm = root / "formal-c32/orthrus"
+    deployment = read_json(arm / "deployment.json")
+    expected = dict(arm="orthrus", host=socket.gethostname(), physical_cards=[4, 5, 6, 7],
+                    tp=4, dp=1, model_context=262144, max_active=32, prefix_cache=True,
+                    step_budget=4096, pypto_kv_admission_tokens=1638400,
+                    model_index_sha256=digest(model / "model.safetensors.index.json"),
+                    tokenizer_sha256=digest(model / "tokenizer.json"))
+    graph = deployment["orthrus_config"]
+    expected_graph = dict(block_size=16, verify_max_candidates=15, dual_view=False,
+                          draft_window_tokens=8192, draft_window_policy="mean",
+                          compact_heap=True, reserve_prefill=False)
+    if (any(deployment.get(k) != v for k, v in expected.items())
+            or any(graph.get(k) != v for k, v in expected_graph.items())
+            or not deployment["software"].startswith("de2fd45cd5fd32b4d3c26e525f8407d5d0cfc585/")
+            or read_json(arm / "trace.json") != read_json(trace)):
+        raise ValueError("Previous 32-slot Orthrus reference does not match the requested slot ablation")
+    return deployment, verify_formal(arm, 32)
+
+
+def check_slot_ablation(reference, actual):
+    fields = ("host", "physical_cards", "tp", "dp", "pd_mode", "model_context", "prefix_cache",
+              "step_budget", "pypto_kv_admission_tokens", "model_index_sha256", "tokenizer_sha256", "head_sha256")
+    # Physical scratch pages and per-slot capacity follow the slot count by design.
+    derived = {"pool_pages", "kv_bytes_per_rank", "cold_tokens_per_slot_at_capacity"}
+    graph = lambda deployment: {k: v for k, v in deployment["orthrus_config"].items() if k not in derived}
+    if (actual.get("max_active") != 8
+            or any(reference.get(k) != actual.get(k) for k in fields)
+            or graph(reference) != graph(actual)
+            or reference["software"].split("/")[:3] != actual["software"].split("/")[:3]):
+        raise ValueError("Orthrus slot ablation changed more than the intended serving slot count")
+    before, after = reference.get("effective_config"), actual.get("effective_config")
+    if before and after:
+        checked_fields = ("max_model_len", "max_output_tokens", "kv_pool_tokens",
+                          "kv_admission_budget_tokens", "kv_page_tokens", "max_num_batched_tokens",
+                          "mixed_prefill_chunk_tokens", "prefix_cache_entries", "prefix_cache_policy")
+        if any(before.get(k) != after.get(k) for k in checked_fields):
+            raise ValueError("Orthrus slot ablation changed additional effective serving parameters")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("trace", type=Path)
     parser.add_argument("model", type=Path)
     parser.add_argument("--compare", type=Path)
+    parser.add_argument("--orth-reference", type=Path)
     parser.add_argument("--concurrency", type=int, choices=(32, 16))
     args = parser.parse_args()
+    reference = None
+    if args.orth_reference:
+        if args.concurrency != 32:
+            parser.error("--orth-reference requires C32 client concurrency")
+        reference, reference_command = verify_orth_reference(args.orth_reference, args.trace, args.model)
+        print("Verified previous de2fd45 C32 / 32-slot Orthrus reference")
     if args.compare:
         if args.concurrency is None:
             parser.error("--compare requires --concurrency")
@@ -93,6 +140,10 @@ def main():
             raise ValueError("Orthrus AgentX client invocation differs from the MTP3 baseline")
         if read_json(args.compare / "trace.json") != read_json(args.trace):
             raise ValueError("Orthrus trace differs from MTP3")
+        if reference is not None:
+            if actual != reference_command:
+                raise ValueError("Orthrus slot ablation client settings differ from previous Orthrus")
+            check_slot_ablation(reference, read_json(args.compare / "deployment.json"))
         print(f"Verified matching AgentX C{conc} requests/settings and formal results")
     else:
         for conc in ((args.concurrency,) if args.concurrency is not None else (32, 16)):

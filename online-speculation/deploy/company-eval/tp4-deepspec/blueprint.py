@@ -68,17 +68,18 @@ def cells(concurrency, limit=MAX_ACTIVE):
 def plan(args):
     matrix = list(map(int, args.concurrency.split(",")))
     limit = 32 if args.wave2 else MAX_ACTIVE
+    service_slots = limit
     if args.wave2:
         from core_profile import blueprint_profile, profile
         if os.getenv("CORE_AGENTX_SERVER_SLOTS"):
-            blueprint_profile(matrix, CONTEXT, CONTEXT - 1, True, agentx_width=16)
+            service_slots = blueprint_profile(matrix, CONTEXT, CONTEXT - 1, True, agentx_width=16)["slots"]
         else:
             profile("speed", matrix)
     if len(set(matrix)) != len(matrix) or any(c < 1 or c > limit for c in matrix):
         raise ValueError("Choose distinct AgentX session concurrency values in the supported range")
     contract = dict(
         blueprint_revision=REVISION, result_class="exploratory", goal="compare against same-card PyPTO MTP3" if os.getenv("CORE_PR28") == "1" else "compare against same-card vLLM-Ascend MTP3",
-        acceptance_thresholds=None, pd_mode="pd-hybrid", tp=4, max_active=limit, max_context=CONTEXT,
+        acceptance_thresholds=None, pd_mode="pd-hybrid", tp=4, max_active=service_slots, max_context=CONTEXT,
         short_service_context=4096, long_orthrus_fused_vocab=bool(args.long_fused_vocab),
         endpoint="chat", streaming=True, prompt_corpus="coding",
         chat_extras=CHAT, request_timeout_seconds=3600, repeats=1,

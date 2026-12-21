@@ -128,10 +128,12 @@ def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
     server_slots = os.getenv("CORE_AGENTX_SERVER_SLOTS")
     if server_slots:
         if (os.getenv("CORE_PR28") != "1" or context != 262144 or not prefix
-                or server_slots != "32" or not counts or max(counts) > 32):
-            raise ValueError("Explicit AgentX server slots require the PR28 256K prefix-cached 32-slot profile")
-        # Client tree concurrency can be smaller while preserving the full C32 service configuration.
-        counts = (32,)
+                or server_slots not in ("8", "32") or not counts or max(counts) > 32):
+            raise ValueError("Explicit AgentX server slots require a PR28 256K prefix-cached 8/32-slot profile")
+        if server_slots == "8" and os.getenv("CORE_PR28_AGENTX_FIXED") != "1":
+            raise ValueError("Eight-slot C32 AgentX is supported only for the repaired Orthrus profile")
+        # Client tree concurrency and service admission capacity are independent.
+        counts = (int(server_slots),)
     if agentx_width == 16 and (context != 262144 or not prefix or
             (max(counts) > 8 and os.getenv("CORE_GROUPED_CLOSED", "0") != "1")):
         raise ValueError("AgentX W16 requires a long prefix-cached service with at most 8 slots")
@@ -152,7 +154,7 @@ def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
     if os.getenv("CORE_PR28_AGENTX_FIXED") == "1":
         if (p["slots"], p["context"], p["step"], p["kv"], p["dual"], p["cap"],
                 p.get("draft_window_tokens"), p.get("draft_window_policy"), p.get("prefix_entries"),
-                p.get("paged_history_nz")) != (32, 262144, 4096, 1638400, False, 15, 8192, "mean", 64, True):
+                p.get("paged_history_nz")) != (int(server_slots or "32"), 262144, 4096, 1638400, False, 15, 8192, "mean", 64, True):
             raise ValueError("Expected the validated de2fd45 AgentX compact-heap profile")
         p.update(compact_heap=True, reserve_prefill=False)
     return p

@@ -335,13 +335,18 @@ def runtime_samples(cell):
                 completed_decode_overlap_peak=peak if events else None)
 
 
-def summarize(root):
+def summarize(root, *, allow_slot_difference=False):
     selected = tuple(arm for arm in ARMS if (root / arm).is_dir())
     if "mtp3" not in selected:
         raise ValueError("AgentX summary requires a measured MTP3 baseline")
     deployments = {arm: read_json(root / arm / "deployment.json") for arm in selected}
     fields = ("host", "physical_cards", "tp", "dp", "pd_mode", "model_index_sha256",
               "tokenizer_sha256", "model_context", "max_active", "prefix_cache")
+    if allow_slot_difference:
+        if (set(selected) != {"mtp3", "orthrus"} or
+                (deployments["mtp3"]["max_active"], deployments["orthrus"]["max_active"]) != (32, 8)):
+            raise ValueError("Expected the explicit 32-slot MTP3 / 8-slot Orthrus comparison")
+        fields = tuple(key for key in fields if key != "max_active")
     for arm in selected:
         if any(deployments[arm][key] != deployments["mtp3"][key] for key in fields):
             raise ValueError(f"Unmatched AgentX deployment: {arm}")
@@ -416,6 +421,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare", type=Path)
     parser.add_argument("--summarize", type=Path)
+    parser.add_argument("--allow-slot-difference", action="store_true")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--trace", type=Path)
     parser.add_argument("--deployment", type=Path)
@@ -426,7 +432,7 @@ def main():
     if args.prepare:
         prepare_trace(args.prepare)
     elif args.summarize:
-        summarize(args.summarize)
+        summarize(args.summarize, allow_slot_difference=args.allow_slot_difference)
     else:
         run(args)
 

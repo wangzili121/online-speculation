@@ -7,6 +7,14 @@ export AGENTX_LIGHT_CAPTURE=${AGENTX_LIGHT_CAPTURE:-1}
 : "${RUN_DIR:?Set a new result directory}"
 export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
 export AGENTX_CONCURRENCIES=${AGENTX_CONCURRENCIES:-32,16}
+export AGENTX_ORTHRUS_SLOTS=${AGENTX_ORTHRUS_SLOTS:-32}
+if [[ "$AGENTX_ORTHRUS_SLOTS" != 32 ]]; then
+    [[ "$AGENTX_ORTHRUS_SLOTS" == 8 && "$AGENTX_CAMPAIGN" == orthrus-only && "$AGENTX_CONCURRENCIES" == 32 ]] ||
+        { echo "Eight slots are supported only for Orthrus-only AgentX client C32" >&2; exit 2; }
+    : "${AGENTX_ORTHRUS_REFERENCE:?Set the previous 32-slot Orthrus C32 result}"
+    AGENTX_ORTHRUS_REFERENCE=$(cd "$AGENTX_ORTHRUS_REFERENCE" && pwd -P)
+    export AGENTX_ORTHRUS_REFERENCE
+fi
 case "$AGENTX_CONCURRENCIES" in 32|16|32,16) ;; *) echo "Expected AGENTX_CONCURRENCIES=32, 16 or 32,16" >&2; exit 2 ;; esac
 IFS=, read -ra concurrencies <<<"$AGENTX_CONCURRENCIES"
 unset CORE_PR28_AGENTX_FIXED CORE_PR28_RING_FIX AGENTX_FIXED32
@@ -81,7 +89,7 @@ run_case() {
     local arm=$1 conc=$2 kv=$3 duration=$4 probe=$5 dest=$6 grouped=0 window=0 policy=tail
     local fixed_profile=${CORE_PR28_AGENTX_FIXED:-0}
     if [[ "$arm" == mtp3 ]]; then fixed_profile=0; fi
-    if (( conc > 8 )); then grouped=1; fi
+    if (( conc > 8 )) && [[ "${CORE_AGENTX_SERVER_SLOTS:-32}" != 8 ]]; then grouped=1; fi
     if [[ "$arm" == orthrus ]]; then window=8192; policy=mean; fi
     mkdir -p "$dest"
     printf '%s\tC%s\t%s\t%s\tRUNNING\n' "$arm" "$conc" "$kv" "$duration" | tee -a "$campaign/status.tsv"
@@ -139,8 +147,16 @@ if [[ "$AGENTX_CAMPAIGN" == mtp3-only ]]; then
 fi
 # Use the independently validated compact-heap configuration and the existing formal baseline.
 if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
-    export CORE_AGENTX_SERVER_SLOTS=32
+    export CORE_AGENTX_SERVER_SLOTS="$AGENTX_ORTHRUS_SLOTS"
     trace="$BENCH_STATE/aiperf/$AGENTX_TRACE_RECEIPT"
+    summary_opts=()
+    if [[ "$AGENTX_ORTHRUS_SLOTS" == 8 ]]; then
+        cmp "$ORTHRUS_HEAD/conversion.json" "$AGENTX_ORTHRUS_REFERENCE/head-conversion.json"
+        python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT" \
+            --orth-reference "$AGENTX_ORTHRUS_REFERENCE" --concurrency 32
+        summary_opts+=(--allow-slot-difference)
+        printf '%s\n' "$AGENTX_ORTHRUS_REFERENCE" >"$campaign/orth-reference-source.txt"
+    fi
     [[ "$campaign" != "$AGENTX_MTP3_BASELINE" && "$campaign" != "$AGENTX_MTP3_BASELINE/"* ]]
     for c in "${concurrencies[@]}"; do
         python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT" --concurrency "$c"
@@ -153,8 +169,13 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         ln -sfn "$AGENTX_MTP3_BASELINE/formal-c$c/mtp3" "$dir/mtp3"
         run_case orthrus "$c" 1638400 1800 0 "$dir/orthrus-run"
         ln -sfn orthrus-run/orthrus "$dir/orthrus"
-        python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT"             --compare "$dir/orthrus" --concurrency "$c"
-        AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir"
+        reference_opts=()
+        if [[ "$AGENTX_ORTHRUS_SLOTS" == 8 ]]; then
+            reference_opts+=(--orth-reference "$AGENTX_ORTHRUS_REFERENCE")
+        fi
+        python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT" \
+            --compare "$dir/orthrus" --concurrency "$c" "${reference_opts[@]}"
+        AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir" "${summary_opts[@]}"
         python3 agentx-pr28-report.py "$dir" | tee "$dir/summary.tsv"
         python3 agentx-report-html.py "$campaign" --out "$campaign/agentx-report.html"
         {

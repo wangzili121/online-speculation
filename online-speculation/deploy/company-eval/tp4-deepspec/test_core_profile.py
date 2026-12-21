@@ -6,7 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import bench
 import core_profile as core
@@ -21,6 +21,28 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(p["vllm_capture_sizes"][-1], 4 * slots)
             self.assertEqual(p["kv"], slots * 4096)
             self.assertEqual(p["step"], 1024 if dual else 2048)
+
+    def test_agentx_client_32_with_eight_service_slots(self):
+        env = dict(CORE_PR28="1", CORE_PR27="1", CORE_MTP_BACKEND="pypto",
+                   CORE_AGENTX_SERVER_SLOTS="8", CORE_PR28_AGENTX_FIXED="1",
+                   CORE_AGENTX_KV_BUDGET="1638400", CORE_GROUPED_CLOSED="0",
+                   CORE_DRAFT_WINDOW_TOKENS="8192", CORE_DRAFT_WINDOW_POLICY="mean",
+                   CORE_PAGED_HISTORY_NZ="1", CORE_WAVE5_PAIR="1")
+        with patch.dict("os.environ", env, clear=True):
+            p = core.blueprint_profile((32,), 262144, 262143, True, agentx_width=16)
+            self.assertEqual((p["slots"], p["kv"], p["step"], p["cap"], p["dual"],
+                              p["prefix_entries"], p["compact_heap"], p["reserve_prefill"]),
+                             (8, 1638400, 4096, 15, False, 64, True, False))
+            with tempfile.TemporaryDirectory() as root:
+                import blueprint
+                path = Path(root) / "plan.json"
+                blueprint.plan(argparse.Namespace(concurrency="32", wave2=True,
+                                                   long_fused_vocab=False, out=path))
+                plan = json.loads(path.read_text())
+                self.assertEqual((plan["agentx_concurrency"], plan["max_active"]), ([32], 8))
+        with patch.dict("os.environ", dict(env, CORE_PR28_AGENTX_FIXED="0"), clear=True):
+            with self.assertRaises(ValueError):
+                core.blueprint_profile((32,), 262144, 262143, True, agentx_width=16)
 
     def test_widths_share_baselines(self):
         for counts in ((1,), (4, 8), (16,), (32,)):
