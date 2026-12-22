@@ -8,6 +8,18 @@ export AGENTX_LIGHT_CAPTURE=${AGENTX_LIGHT_CAPTURE:-1}
 export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
 export AGENTX_CONCURRENCIES=${AGENTX_CONCURRENCIES:-32,16}
 export AGENTX_ORTHRUS_SLOTS=${AGENTX_ORTHRUS_SLOTS:-32}
+export AGENTX_PREFIX_RETAKE=${AGENTX_PREFIX_RETAKE:-0}
+unset CORE_PR28_AGENTX_PREFIX_FIX
+if [[ "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
+    [[ "$AGENTX_CAMPAIGN" == orthrus-only && "$AGENTX_CONCURRENCIES" == 32 && "$AGENTX_ORTHRUS_SLOTS" == 32 ]] ||
+        { echo 'Prefix-fix retake requires Orthrus-only C32 with 32 service slots' >&2; exit 2; }
+    : "${AGENTX_ORTHRUS_REFERENCE:?Set the previous 32-slot Orthrus C32 result}"
+    : "${AGENTX_SLOTS8_REFERENCE:?Set the previous 8-slot Orthrus C32 result}"
+    AGENTX_ORTHRUS_REFERENCE=$(cd "$AGENTX_ORTHRUS_REFERENCE" && pwd -P)
+    AGENTX_SLOTS8_REFERENCE=$(cd "$AGENTX_SLOTS8_REFERENCE" && pwd -P)
+    export AGENTX_ORTHRUS_REFERENCE AGENTX_SLOTS8_REFERENCE CORE_PR28_AGENTX_PREFIX_FIX=1
+    export AGENTX_LIGHT_CAPTURE=1
+fi
 if [[ "$AGENTX_ORTHRUS_SLOTS" != 32 ]]; then
     [[ "$AGENTX_ORTHRUS_SLOTS" == 8 && "$AGENTX_CAMPAIGN" == orthrus-only && "$AGENTX_CONCURRENCIES" == 32 ]] ||
         { echo "Eight slots are supported only for Orthrus-only AgentX client C32" >&2; exit 2; }
@@ -150,16 +162,24 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
     export CORE_AGENTX_SERVER_SLOTS="$AGENTX_ORTHRUS_SLOTS"
     trace="$BENCH_STATE/aiperf/$AGENTX_TRACE_RECEIPT"
     summary_opts=()
-    if [[ "$AGENTX_ORTHRUS_SLOTS" == 8 ]]; then
+    reference_opts=()
+    if [[ "$AGENTX_ORTHRUS_SLOTS" == 8 || "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
+        [[ "$campaign" != "$AGENTX_ORTHRUS_REFERENCE" && "$campaign" != "$AGENTX_ORTHRUS_REFERENCE/"* ]]
         cmp "$ORTHRUS_HEAD/conversion.json" "$AGENTX_ORTHRUS_REFERENCE/head-conversion.json"
-        python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT" \
-            --orth-reference "$AGENTX_ORTHRUS_REFERENCE" --concurrency 32
-        summary_opts+=(--allow-slot-difference)
+        reference_opts+=(--orth-reference "$AGENTX_ORTHRUS_REFERENCE")
         printf '%s\n' "$AGENTX_ORTHRUS_REFERENCE" >"$campaign/orth-reference-source.txt"
+        if [[ "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
+            [[ "$campaign" != "$AGENTX_SLOTS8_REFERENCE" && "$campaign" != "$AGENTX_SLOTS8_REFERENCE/"* ]]
+            cmp "$ORTHRUS_HEAD/conversion.json" "$AGENTX_SLOTS8_REFERENCE/head-conversion.json"
+            reference_opts+=(--slots8-reference "$AGENTX_SLOTS8_REFERENCE")
+            printf '%s\n' "$AGENTX_SLOTS8_REFERENCE" >"$campaign/slots8-reference-source.txt"
+        else
+            summary_opts+=(--allow-slot-difference)
+        fi
     fi
     [[ "$campaign" != "$AGENTX_MTP3_BASELINE" && "$campaign" != "$AGENTX_MTP3_BASELINE/"* ]]
     for c in "${concurrencies[@]}"; do
-        python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT" --concurrency "$c"
+        python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT" --concurrency "$c" "${reference_opts[@]}"
     done
     printf '%s\n' "$AGENTX_MTP3_BASELINE" >"$campaign/mtp3-baseline-source.txt"
     printf '1638400\n' >"$campaign/orthrus-kv.txt"
@@ -169,10 +189,6 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         ln -sfn "$AGENTX_MTP3_BASELINE/formal-c$c/mtp3" "$dir/mtp3"
         run_case orthrus "$c" 1638400 1800 0 "$dir/orthrus-run"
         ln -sfn orthrus-run/orthrus "$dir/orthrus"
-        reference_opts=()
-        if [[ "$AGENTX_ORTHRUS_SLOTS" == 8 ]]; then
-            reference_opts+=(--orth-reference "$AGENTX_ORTHRUS_REFERENCE")
-        fi
         python3 agentx-pr28-reuse.py "$AGENTX_MTP3_BASELINE" "$trace" "$MODEL_ROOT" \
             --compare "$dir/orthrus" --concurrency "$c" "${reference_opts[@]}"
         AGENTX_DURATION_SECONDS=1800 python3 blueprint-agentx.py --summarize "$dir" "${summary_opts[@]}"
@@ -187,6 +203,9 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
             done
         } >"$campaign/summary.tsv.tmp"
         mv "$campaign/summary.tsv.tmp" "$campaign/summary.tsv"
+        if [[ "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
+            python3 agentx-pr28-prefix-report.py "$AGENTX_ORTHRUS_REFERENCE" "$AGENTX_SLOTS8_REFERENCE" "$campaign"
+        fi
         printf 'orthrus\tC%s\t1638400\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
     done
     echo "Orthrus AgentX formal comparison complete: $campaign"
