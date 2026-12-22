@@ -88,6 +88,8 @@ def run(args):
                         "--trajectory-start-min-ratio", "0", "--trajectory-start-max-ratio", "0"]
         write_json(cell / "command.json", command)
         light = os.getenv("AGENTX_LIGHT_CAPTURE") == "1"
+        if fixed32 and not light:
+            raise ValueError("Fixed-tree replay requires the cold-start capture overlay")
         if light:
             initial = agentx_capture.metrics(args.url)
         else:
@@ -174,6 +176,7 @@ def run(args):
                 with (cell/'client.log').open(errors='replace') as stream:
                     coverage_only = any('ProfileMetricCoverageError' in line for line in stream)
             fixed_validation['coverage_exit'] = coverage_only
+            fixed_validation["warmup_phase_disabled"] = True
             valid = fixed_validation["complete"] and (returncode == 0 or coverage_only)
             write_json(cell / "fixed-validation.json", fixed_validation)
         peak = []

@@ -208,6 +208,20 @@ def prepare_overlay(root, *, fixed32=False):
             capture_tree(root_corr)
 ''' + anchor, 1)
     if fixed32:
+        # AIPerf 0.13.0 synthesizes an AGENTIC_REPLAY warmup independently
+        # of the CLI warmup-request-count flag (which rejects zero). Remove
+        # only that phase in the private fixed-tree client overlay.
+        timing_config = target / 'timing/config.py'
+        config_text = timing_config.read_text()
+        auto_warmup = """        if agentic:
+            agentic_warmup = _build_agentic_warmup_config(profiling_phases[0])
+            if agentic_warmup is not None:
+                configs.append(agentic_warmup)
+"""
+        if config_text.count(auto_warmup) != 1:
+            raise RuntimeError('AIPerf agentic auto-warmup configuration changed')
+        timing_config.write_text(config_text.replace(auto_warmup,
+            '        # Fixed-tree replay starts directly at profiling; no priming requests.\n', 1))
         manager = target / 'timing/manager.py'
         manager_text = manager.read_text()
         dataset_anchor = '        self._dataset_metadata = message.metadata\n'
@@ -220,6 +234,8 @@ def prepare_overlay(root, *, fixed32=False):
         if manager_text.count(setup_anchor) != 1:
             raise RuntimeError('AIPerf phase configuration hook changed')
         manager.write_text(manager_text.replace(setup_anchor,
+            '        if [phase.phase_kind for phase in self.config.phase_configs] != ["profiling"]:\n'
+            '            raise RuntimeError("Fixed-tree replay requires exactly one profiling phase and zero warmup phases")\n'
             '        from agentx_capture_hook import freeze_fixed_trees\n'
             '        freeze_fixed_trees(self._phase_orchestrator.conversation_source,\n'
             '                           self._phase_orchestrator._session_tree_registry is not None)\n' + setup_anchor, 1))
