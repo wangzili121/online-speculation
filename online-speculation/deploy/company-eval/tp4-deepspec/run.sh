@@ -999,7 +999,7 @@ PYMETA
                 client_opts+=(
                     -e AIPERF_DATASET_CONFIGURATION_TIMEOUT=1800
                     -e AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=1800
-                    -e "AIPERF_DATASET_MMAP_CACHE_DIR=$BENCH_STATE/aiperf/mmap"
+                    -e "AIPERF_DATASET_MMAP_CACHE_DIR=${AGENTX_MMAP_CACHE_DIR:-$BENCH_STATE/aiperf/mmap}"
                 )
                 docker run "${cpu_opts[@]}" "${client_opts[@]}" "$VLLM_IMAGE" "$PWD/blueprint-agentx.py" \
                     "${client_args[@]}" --trace "$BENCH_STATE/aiperf/${AGENTX_TRACE_RECEIPT:-trace-weka-full.json}" --concurrency "$CONCURRENCY" \

@@ -88,6 +88,8 @@ def plan(args):
         order=["preflight", "initial-c1", "initial-c4", "low", "normal", "agentx", "cold", "warm", "decode"],
         cells=cells(matrix, limit),
     )
+    if os.getenv("CORE_PR28_AGENTX_DUAL_F616") == "1":
+        contract["goal"] = "Orthrus-only fixed-tree replay or historical PR28 MTP3 comparison (4-7 baseline, 0-3 retake)"
     if args.out.exists() and read_json(args.out) != contract:
         raise ValueError("Blueprint contract differs. Choose a new result directory.")
     write_json(args.out, contract)

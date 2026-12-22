@@ -152,9 +152,10 @@ def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
         p["kv"] = kv
         p["prefix_entries"] = 64
     if os.getenv("CORE_PR28_AGENTX_FIXED") == "1":
-        if (p["slots"], p["context"], p["step"], p["kv"], p["dual"], p["cap"],
+        allowed_kv = (1638400, 1703936) if (server_slots == "8" and os.getenv("CORE_PR28_AGENTX_DUAL_F616") == "1") else (1638400,)
+        if p["kv"] not in allowed_kv or (p["slots"], p["context"], p["step"], p["dual"], p["cap"],
                 p.get("draft_window_tokens"), p.get("draft_window_policy"), p.get("prefix_entries"),
-                p.get("paged_history_nz")) != (int(server_slots or "32"), 262144, 4096, 1638400, False, 15, 8192, "mean", 64, True):
+                p.get("paged_history_nz")) != (int(server_slots or "32"), 262144, 4096, False, 15, 8192, "mean", 64, True):
             raise ValueError("Expected the validated de2fd45 AgentX compact-heap profile")
         p.update(compact_heap=True, reserve_prefill=False)
     return p

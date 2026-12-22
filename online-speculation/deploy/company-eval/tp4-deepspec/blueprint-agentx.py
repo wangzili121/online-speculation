@@ -344,13 +344,20 @@ def runtime_samples(cell):
                 completed_decode_overlap_peak=peak if events else None)
 
 
-def summarize(root, *, allow_slot_difference=False):
+def summarize(root, *, allow_slot_difference=False, historical_cross_quartet=False):
     selected = tuple(arm for arm in ARMS if (root / arm).is_dir())
     if "mtp3" not in selected:
         raise ValueError("AgentX summary requires a measured MTP3 baseline")
     deployments = {arm: read_json(root / arm / "deployment.json") for arm in selected}
     fields = ("host", "physical_cards", "tp", "dp", "pd_mode", "model_index_sha256",
               "tokenizer_sha256", "model_context", "max_active", "prefix_cache")
+    if historical_cross_quartet:
+        if (set(selected) != {"mtp3", "orthrus"} or allow_slot_difference or
+                deployments["mtp3"]["physical_cards"] != [4, 5, 6, 7] or
+                deployments["orthrus"]["physical_cards"] != [0, 1, 2, 3] or
+                any(d["max_active"] != 32 for d in deployments.values())):
+            raise ValueError("Expected historical 4-7 MTP3 / 0-3 Orthrus C32 comparison")
+        fields = tuple(key for key in fields if key != "physical_cards")
     if allow_slot_difference:
         if (set(selected) != {"mtp3", "orthrus"} or
                 (deployments["mtp3"]["max_active"], deployments["orthrus"]["max_active"]) != (32, 8)):
@@ -423,6 +430,7 @@ def summarize(root, *, allow_slot_difference=False):
             }
     write_json(root / "summary.json", dict(
         deployments=deployments, trace=traces["mtp3"], cells=cells, orthrus_gain_pct=gains,
+        comparison_scope="historical_cross_quartet" if historical_cross_quartet else "same_cards",
     ))
 
 
@@ -431,6 +439,7 @@ def main():
     parser.add_argument("--prepare", type=Path)
     parser.add_argument("--summarize", type=Path)
     parser.add_argument("--allow-slot-difference", action="store_true")
+    parser.add_argument("--historical-cross-quartet", action="store_true")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--trace", type=Path)
     parser.add_argument("--deployment", type=Path)
@@ -441,7 +450,8 @@ def main():
     if args.prepare:
         prepare_trace(args.prepare)
     elif args.summarize:
-        summarize(args.summarize, allow_slot_difference=args.allow_slot_difference)
+        summarize(args.summarize, allow_slot_difference=args.allow_slot_difference,
+                  historical_cross_quartet=args.historical_cross_quartet)
     else:
         run(args)
 
