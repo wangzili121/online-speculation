@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import socket
 
 from blueprint import AGENTX_DATASET, CHAT, TOKENIZER, read_json
@@ -128,12 +129,17 @@ def main():
     parser.add_argument("--orth-reference", type=Path)
     parser.add_argument("--slots8-reference", type=Path)
     parser.add_argument("--c886-reference", type=Path)
+    parser.add_argument("--reserve-reference", type=Path)
+    parser.add_argument("--next-revision")
     parser.add_argument("--concurrency", type=int, choices=(32, 16))
     args = parser.parse_args()
     if args.slots8_reference and not args.orth_reference:
         parser.error("--slots8-reference requires --orth-reference")
     if args.c886_reference and not args.slots8_reference:
         parser.error("--c886-reference requires both de2fd45 references")
+    if args.reserve_reference or args.next_revision:
+        if not args.c886_reference or not args.reserve_reference or not re.fullmatch(r"[0-9a-f]{40}", args.next_revision or ""):
+            parser.error("Opening a new formal revision requires the 3746780 reference and a full commit hash")
     reference = None
     if args.orth_reference:
         if args.concurrency != 32:
@@ -156,6 +162,13 @@ def main():
                     (args.c886_reference / "formal-c32/mtp3").resolve() != (args.baseline / "formal-c32/mtp3").resolve()):
                 raise ValueError("The c886ad8 reference used a different AgentX invocation or MTP3 baseline")
             print("Verified previous c886ad8 C32 / 32-slot Orthrus reference")
+        if args.reserve_reference:
+            prior, prior_command = verify_orth_reference(args.reserve_reference, args.trace, args.model, revision=RESERVE_FIX)
+            check_slot_ablation(reference, prior, slots=32, revision=RESERVE_FIX)
+            if (prior_command != reference_command or
+                    (args.reserve_reference / "formal-c32/mtp3").resolve() != (args.baseline / "formal-c32/mtp3").resolve()):
+                raise ValueError("The 3746780 reference used a different AgentX invocation or MTP3 baseline")
+            print("Verified previous 3746780 C32 / 32-slot Orthrus reference")
     if args.compare:
         if args.concurrency is None:
             parser.error("--compare requires --concurrency")
@@ -172,6 +185,8 @@ def main():
             options = dict(slots=32, revision=PREFIX_FIX) if args.slots8_reference else {}
             if args.c886_reference:
                 options = dict(slots=32, revision=RESERVE_FIX)
+            if args.next_revision:
+                options = dict(slots=32, revision=args.next_revision)
             check_slot_ablation(reference, read_json(args.compare / "deployment.json"), **options)
         print(f"Verified matching AgentX C{conc} requests/settings and formal results")
     else:

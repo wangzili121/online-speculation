@@ -9,12 +9,15 @@ def load(root):
     return json.loads((root / "formal-c32/summary.json").read_text())
 
 
-def report(old32, old8, c886, current):
+def report(old32, old8, c886, current, reserve_reference=None):
     earlier, limited, prefix_fix, latest = map(load, (old32, old8, c886, current))
+    previous = [earlier, limited, prefix_fix]
+    if reserve_reference:
+        previous.append(load(reserve_reference))
     baseline = latest["cells"]["c32"]["mtp3"]
-    for data in (earlier, limited, prefix_fix):
+    for data in previous:
         if data["cells"]["c32"]["mtp3"] != baseline:
-            raise ValueError("The three summaries must reuse the same official MTP3 result")
+            raise ValueError("All summaries must reuse the same official MTP3 result")
 
     def rate(result):
         return result["metrics"]["output_token_throughput"]["avg"]
@@ -22,8 +25,10 @@ def report(old32, old8, c886, current):
     old_rate = rate(earlier["cells"]["c32"]["orthrus"])
     eight_rate = rate(limited["cells"]["c32"]["orthrus"])
     prefix_rate = rate(prefix_fix["cells"]["c32"]["orthrus"])
+    reserve_rate = rate(previous[-1]["cells"]["c32"]["orthrus"]) if reserve_reference else None
     base_rate = rate(baseline)
-    columns = ("version", "server_slots", "tok/s", "vs_MTP3_pct", "vs_de2_32_pct", "vs_de2_8_pct", "vs_c886_pct", "TTFT_p50_ms",
+    extra_columns = ("vs_3746780_pct",) if reserve_reference else ()
+    columns = ("version", "server_slots", "tok/s", "vs_MTP3_pct", "vs_de2_32_pct", "vs_de2_8_pct", "vs_c886_pct", *extra_columns, "TTFT_p50_ms",
                "TTFT_p95_ms", "TPOT_p50_ms", "TPOT_p95_ms", "accepted/round", "prefix_hit_pct",
                "active_mean", "active_peak", "HBM_GiB", "completed", "submission_valid")
 
@@ -32,7 +37,7 @@ def report(old32, old8, c886, current):
             "—" if value is None else value)
 
     rows = []
-    for data, arm in ((latest, "mtp3"), (earlier, "orthrus"), (limited, "orthrus"), (prefix_fix, "orthrus"), (latest, "orthrus")):
+    for data, arm in [(latest, "mtp3"), *[(data, "orthrus") for data in previous], (latest, "orthrus")]:
         deployment = data["deployments"][arm]
         result = data["cells"]["c32"][arm]
         validation = result["validation"]
@@ -46,11 +51,13 @@ def report(old32, old8, c886, current):
             return metrics.get(metric, {}).get(key)
 
         throughput = rate(result)
+        extra_values = [100 * (throughput / reserve_rate - 1) if arm == "orthrus" else None] if reserve_reference else []
         rows.append([deployment["software"].split("/")[0][:7] + " " + arm,
                      deployment["max_active"], throughput, 100 * (throughput / base_rate - 1),
                      100 * (throughput / old_rate - 1) if arm == "orthrus" else None,
                      100 * (throughput / eight_rate - 1) if arm == "orthrus" else None,
                      100 * (throughput / prefix_rate - 1) if arm == "orthrus" else None,
+                     *extra_values,
                      get("time_to_first_token", "p50"), get("time_to_first_token", "p95"),
                      get("time_per_output_token", "p50"), get("time_per_output_token", "p95"),
                      acceptance.get("accepted_per_request_round"), get("overall_usage_prompt_cache_read_pct"),

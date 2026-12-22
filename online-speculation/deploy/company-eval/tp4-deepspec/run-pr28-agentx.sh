@@ -9,7 +9,14 @@ export AGENTX_CAMPAIGN=${AGENTX_CAMPAIGN:-mtp3-only}
 export AGENTX_CONCURRENCIES=${AGENTX_CONCURRENCIES:-32,16}
 export AGENTX_ORTHRUS_SLOTS=${AGENTX_ORTHRUS_SLOTS:-32}
 export AGENTX_PREFIX_RETAKE=${AGENTX_PREFIX_RETAKE:-0}
-unset CORE_PR28_AGENTX_PREFIX_FIX
+unset CORE_PR28_AGENTX_PREFIX_FIX CORE_PR28_AGENTX_NEXT_REV
+if [[ -n "${AGENTX_NEXT_REV:-}" ]]; then
+    [[ "$AGENTX_PREFIX_RETAKE" == 1 && "$AGENTX_NEXT_REV" =~ ^[0-9a-f]{40}$ ]] ||
+        { echo 'AGENTX_NEXT_REV requires an explicit full commit and the formal C32 retake' >&2; exit 2; }
+    : "${AGENTX_RESERVE_REFERENCE:?Set the completed 3746780 C32 result}"
+    AGENTX_RESERVE_REFERENCE=$(cd "$AGENTX_RESERVE_REFERENCE" && pwd -P)
+    export AGENTX_RESERVE_REFERENCE CORE_PR28_AGENTX_NEXT_REV="$AGENTX_NEXT_REV"
+fi
 if [[ "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
     [[ "$AGENTX_CAMPAIGN" == orthrus-only && "$AGENTX_CONCURRENCIES" == 32 && "$AGENTX_ORTHRUS_SLOTS" == 32 ]] ||
         { echo 'Prefix-fix retake requires Orthrus-only C32 with 32 service slots' >&2; exit 2; }
@@ -178,6 +185,12 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
             reference_opts+=(--slots8-reference "$AGENTX_SLOTS8_REFERENCE" --c886-reference "$AGENTX_C886_REFERENCE")
             printf '%s\n' "$AGENTX_SLOTS8_REFERENCE" >"$campaign/slots8-reference-source.txt"
             printf '%s\n' "$AGENTX_C886_REFERENCE" >"$campaign/c886-reference-source.txt"
+            if [[ -n "${AGENTX_NEXT_REV:-}" ]]; then
+                [[ "$campaign" != "$AGENTX_RESERVE_REFERENCE" && "$campaign" != "$AGENTX_RESERVE_REFERENCE/"* ]]
+                cmp "$ORTHRUS_HEAD/conversion.json" "$AGENTX_RESERVE_REFERENCE/head-conversion.json"
+                reference_opts+=(--reserve-reference "$AGENTX_RESERVE_REFERENCE" --next-revision "$AGENTX_NEXT_REV")
+                printf '%s\n' "$AGENTX_RESERVE_REFERENCE" >"$campaign/reserve-reference-source.txt"
+            fi
         else
             summary_opts+=(--allow-slot-difference)
         fi
@@ -209,7 +222,9 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         } >"$campaign/summary.tsv.tmp"
         mv "$campaign/summary.tsv.tmp" "$campaign/summary.tsv"
         if [[ "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
-            python3 agentx-pr28-prefix-report.py "$AGENTX_ORTHRUS_REFERENCE" "$AGENTX_SLOTS8_REFERENCE" "$AGENTX_C886_REFERENCE" "$campaign"
+            report_opts=()
+            if [[ -n "${AGENTX_NEXT_REV:-}" ]]; then report_opts+=("$AGENTX_RESERVE_REFERENCE"); fi
+            python3 agentx-pr28-prefix-report.py "$AGENTX_ORTHRUS_REFERENCE" "$AGENTX_SLOTS8_REFERENCE" "$AGENTX_C886_REFERENCE" "$campaign" "${report_opts[@]}"
         fi
         printf 'orthrus\tC%s\t1638400\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
     done

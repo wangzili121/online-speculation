@@ -19,6 +19,10 @@ if [[ "${CORE_PR28:-0}" == 1 ]]; then
     CORE_SOURCE_REV=$PR23_LATEST_REV
     if [[ "${CORE_PR28_AGENTX_FIXED:-0}" == 1 || "${CORE_PR28_RING_FIX:-0}" == 1 ]]; then CORE_SOURCE_REV=$PR23_AGENTX_FIXED_REV; fi
     if [[ "${CORE_PR28_AGENTX_FIXED:-0}" == 1 && "${CORE_PR28_AGENTX_PREFIX_FIX:-0}" == 1 ]]; then CORE_SOURCE_REV=$PR23_AGENTX_PREFIX_REV; fi
+    if [[ "${CORE_PR28_AGENTX_FIXED:-0}" == 1 && "${CORE_PR28_AGENTX_PREFIX_FIX:-0}" == 1 && -n "${CORE_PR28_AGENTX_NEXT_REV:-}" ]]; then
+        [[ "$CORE_PR28_AGENTX_NEXT_REV" =~ ^[0-9a-f]{40}$ ]] || { echo 'AgentX next revision must be a full commit hash' >&2; return 2; }
+        CORE_SOURCE_REV=$CORE_PR28_AGENTX_NEXT_REV
+    fi
     PR27_SOURCE_REV=$PR28_SOURCE_REV
 fi
 PYPTO_REV=${PYPTO_REV:-$M64_SOURCE_REV}
