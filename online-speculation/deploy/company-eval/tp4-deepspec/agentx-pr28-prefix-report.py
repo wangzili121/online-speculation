@@ -1,4 +1,4 @@
-"""Compare the three official C32 Orthrus configurations with the original PR28 MTP3."""
+"""Compare official C32 Orthrus configurations with the original PR28 MTP3."""
 import csv
 import json
 import sys
@@ -9,10 +9,10 @@ def load(root):
     return json.loads((root / "formal-c32/summary.json").read_text())
 
 
-def report(old32, old8, current):
-    earlier, limited, latest = map(load, (old32, old8, current))
+def report(old32, old8, c886, current):
+    earlier, limited, prefix_fix, latest = map(load, (old32, old8, c886, current))
     baseline = latest["cells"]["c32"]["mtp3"]
-    for data in (earlier, limited):
+    for data in (earlier, limited, prefix_fix):
         if data["cells"]["c32"]["mtp3"] != baseline:
             raise ValueError("The three summaries must reuse the same official MTP3 result")
 
@@ -21,8 +21,9 @@ def report(old32, old8, current):
 
     old_rate = rate(earlier["cells"]["c32"]["orthrus"])
     eight_rate = rate(limited["cells"]["c32"]["orthrus"])
+    prefix_rate = rate(prefix_fix["cells"]["c32"]["orthrus"])
     base_rate = rate(baseline)
-    columns = ("version", "server_slots", "tok/s", "vs_MTP3_pct", "vs_de2_32_pct", "vs_de2_8_pct", "TTFT_p50_ms",
+    columns = ("version", "server_slots", "tok/s", "vs_MTP3_pct", "vs_de2_32_pct", "vs_de2_8_pct", "vs_c886_pct", "TTFT_p50_ms",
                "TTFT_p95_ms", "TPOT_p50_ms", "TPOT_p95_ms", "accepted/round", "prefix_hit_pct",
                "active_mean", "active_peak", "HBM_GiB", "completed", "submission_valid")
 
@@ -31,7 +32,7 @@ def report(old32, old8, current):
             "—" if value is None else value)
 
     rows = []
-    for data, arm in ((latest, "mtp3"), (earlier, "orthrus"), (limited, "orthrus"), (latest, "orthrus")):
+    for data, arm in ((latest, "mtp3"), (earlier, "orthrus"), (limited, "orthrus"), (prefix_fix, "orthrus"), (latest, "orthrus")):
         deployment = data["deployments"][arm]
         result = data["cells"]["c32"][arm]
         validation = result["validation"]
@@ -49,6 +50,7 @@ def report(old32, old8, current):
                      deployment["max_active"], throughput, 100 * (throughput / base_rate - 1),
                      100 * (throughput / old_rate - 1) if arm == "orthrus" else None,
                      100 * (throughput / eight_rate - 1) if arm == "orthrus" else None,
+                     100 * (throughput / prefix_rate - 1) if arm == "orthrus" else None,
                      get("time_to_first_token", "p50"), get("time_to_first_token", "p95"),
                      get("time_per_output_token", "p50"), get("time_per_output_token", "p95"),
                      acceptance.get("accepted_per_request_round"), get("overall_usage_prompt_cache_read_pct"),

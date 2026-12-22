@@ -11,6 +11,7 @@ import native_mtp
 PR28 = "27b5d34e7ba4cc5dcc472c8e8fd0e436c82d43bf"
 DE2 = "de2fd45cd5fd32b4d3c26e525f8407d5d0cfc585"
 PREFIX_FIX = "c886ad82e1039bf335ec6a574c246b861f2aa0bf"
+RESERVE_FIX = "37467806b838722a0897eb27a6a8b7e13b8dd2b8"
 
 
 def digest(path):
@@ -77,7 +78,7 @@ def verify_baseline(root, trace, model, concurrency):
     return verify_formal(arm, concurrency)
 
 
-def verify_orth_reference(root, trace, model, *, slots=32):
+def verify_orth_reference(root, trace, model, *, slots=32, revision=DE2):
     arm = root / "formal-c32/orthrus"
     deployment = read_json(arm / "deployment.json")
     expected = dict(arm="orthrus", host=socket.gethostname(), physical_cards=[4, 5, 6, 7],
@@ -91,9 +92,9 @@ def verify_orth_reference(root, trace, model, *, slots=32):
                           compact_heap=True, reserve_prefill=False)
     if (any(deployment.get(k) != v for k, v in expected.items())
             or any(graph.get(k) != v for k, v in expected_graph.items())
-            or not deployment["software"].startswith(DE2 + "/")
+            or not deployment["software"].startswith(revision + "/")
             or read_json(arm / "trace.json") != read_json(trace)):
-        raise ValueError(f"Previous {slots}-slot de2fd45 Orthrus reference does not match: {arm}")
+        raise ValueError(f"Previous {slots}-slot {revision[:7]} Orthrus reference does not match: {arm}")
     return deployment, verify_formal(arm, 32)
 
 
@@ -126,10 +127,13 @@ def main():
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--orth-reference", type=Path)
     parser.add_argument("--slots8-reference", type=Path)
+    parser.add_argument("--c886-reference", type=Path)
     parser.add_argument("--concurrency", type=int, choices=(32, 16))
     args = parser.parse_args()
     if args.slots8_reference and not args.orth_reference:
         parser.error("--slots8-reference requires --orth-reference")
+    if args.c886_reference and not args.slots8_reference:
+        parser.error("--c886-reference requires both de2fd45 references")
     reference = None
     if args.orth_reference:
         if args.concurrency != 32:
@@ -145,6 +149,13 @@ def main():
                 if (root / "formal-c32/mtp3").resolve() != (args.baseline / "formal-c32/mtp3").resolve():
                     raise ValueError("Previous Orthrus campaign used a different MTP3 baseline")
             print("Verified previous de2fd45 C32 / 8-slot Orthrus reference")
+        if args.c886_reference:
+            prior, prior_command = verify_orth_reference(args.c886_reference, args.trace, args.model, revision=PREFIX_FIX)
+            check_slot_ablation(reference, prior, slots=32, revision=PREFIX_FIX)
+            if (prior_command != reference_command or
+                    (args.c886_reference / "formal-c32/mtp3").resolve() != (args.baseline / "formal-c32/mtp3").resolve()):
+                raise ValueError("The c886ad8 reference used a different AgentX invocation or MTP3 baseline")
+            print("Verified previous c886ad8 C32 / 32-slot Orthrus reference")
     if args.compare:
         if args.concurrency is None:
             parser.error("--compare requires --concurrency")
@@ -159,6 +170,8 @@ def main():
             if actual != reference_command:
                 raise ValueError("Orthrus slot ablation client settings differ from previous Orthrus")
             options = dict(slots=32, revision=PREFIX_FIX) if args.slots8_reference else {}
+            if args.c886_reference:
+                options = dict(slots=32, revision=RESERVE_FIX)
             check_slot_ablation(reference, read_json(args.compare / "deployment.json"), **options)
         print(f"Verified matching AgentX C{conc} requests/settings and formal results")
     else:

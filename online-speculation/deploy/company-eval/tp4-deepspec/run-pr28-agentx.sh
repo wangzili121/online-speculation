@@ -15,9 +15,11 @@ if [[ "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
         { echo 'Prefix-fix retake requires Orthrus-only C32 with 32 service slots' >&2; exit 2; }
     : "${AGENTX_ORTHRUS_REFERENCE:?Set the previous 32-slot Orthrus C32 result}"
     : "${AGENTX_SLOTS8_REFERENCE:?Set the previous 8-slot Orthrus C32 result}"
+    : "${AGENTX_C886_REFERENCE:?Set the previous c886ad8 C32 result}"
     AGENTX_ORTHRUS_REFERENCE=$(cd "$AGENTX_ORTHRUS_REFERENCE" && pwd -P)
     AGENTX_SLOTS8_REFERENCE=$(cd "$AGENTX_SLOTS8_REFERENCE" && pwd -P)
-    export AGENTX_ORTHRUS_REFERENCE AGENTX_SLOTS8_REFERENCE CORE_PR28_AGENTX_PREFIX_FIX=1
+    AGENTX_C886_REFERENCE=$(cd "$AGENTX_C886_REFERENCE" && pwd -P)
+    export AGENTX_ORTHRUS_REFERENCE AGENTX_SLOTS8_REFERENCE AGENTX_C886_REFERENCE CORE_PR28_AGENTX_PREFIX_FIX=1
     export AGENTX_LIGHT_CAPTURE=1
 fi
 if [[ "$AGENTX_ORTHRUS_SLOTS" != 32 ]]; then
@@ -171,8 +173,11 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         if [[ "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
             [[ "$campaign" != "$AGENTX_SLOTS8_REFERENCE" && "$campaign" != "$AGENTX_SLOTS8_REFERENCE/"* ]]
             cmp "$ORTHRUS_HEAD/conversion.json" "$AGENTX_SLOTS8_REFERENCE/head-conversion.json"
-            reference_opts+=(--slots8-reference "$AGENTX_SLOTS8_REFERENCE")
+            [[ "$campaign" != "$AGENTX_C886_REFERENCE" && "$campaign" != "$AGENTX_C886_REFERENCE/"* ]]
+            cmp "$ORTHRUS_HEAD/conversion.json" "$AGENTX_C886_REFERENCE/head-conversion.json"
+            reference_opts+=(--slots8-reference "$AGENTX_SLOTS8_REFERENCE" --c886-reference "$AGENTX_C886_REFERENCE")
             printf '%s\n' "$AGENTX_SLOTS8_REFERENCE" >"$campaign/slots8-reference-source.txt"
+            printf '%s\n' "$AGENTX_C886_REFERENCE" >"$campaign/c886-reference-source.txt"
         else
             summary_opts+=(--allow-slot-difference)
         fi
@@ -204,7 +209,7 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
         } >"$campaign/summary.tsv.tmp"
         mv "$campaign/summary.tsv.tmp" "$campaign/summary.tsv"
         if [[ "$AGENTX_PREFIX_RETAKE" == 1 ]]; then
-            python3 agentx-pr28-prefix-report.py "$AGENTX_ORTHRUS_REFERENCE" "$AGENTX_SLOTS8_REFERENCE" "$campaign"
+            python3 agentx-pr28-prefix-report.py "$AGENTX_ORTHRUS_REFERENCE" "$AGENTX_SLOTS8_REFERENCE" "$AGENTX_C886_REFERENCE" "$campaign"
         fi
         printf 'orthrus\tC%s\t1638400\t1800\tPASS\n' "$c" | tee -a "$campaign/status.tsv"
     done
