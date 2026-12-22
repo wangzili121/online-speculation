@@ -1,5 +1,6 @@
 """Read-only dual campaign progress, no Python 3.10-only zip options."""
 import csv
+from collections import deque
 import json
 import sys
 import time
@@ -41,7 +42,16 @@ def samples(cell):
     return f'{active}/{queued}', f'{peak/1024:.2f}' if peak else '—'
 
 
+def last_log(path):
+    try:
+        return deque(path.open(errors='replace'), maxlen=1)[0].strip()[:170]
+    except (OSError, IndexError):
+        return ''
+
+
 def main(root):
+    if not any((root / name / 'status.tsv').exists() for name in ('0123', '4567')):
+        print('公共预检:', last_log(root / 'driver.log') or '等待启动')
     a = root / '0123'
     formal = a / 'official/formal-c32'
     table = formal / 'summary.tsv'
@@ -60,6 +70,9 @@ def main(root):
         cell = group / 'fixed/formal-c32/orthrus-run/orthrus/c32'
         print(f'{name} slots={slots}: {status(group)}')
         if not cell.exists():
+            log = last_log(group / "driver.log")
+            if log:
+                print("  " + log)
             continue
         p = read(cell / 'request-progress.json')
         t = read(cell / 'tree-progress.json')
