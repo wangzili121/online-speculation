@@ -52,7 +52,10 @@ def report(old32, old8, c886, current, reserve_reference=None):
             "—" if value is None else value)
 
     rows = []
-    for root, data, arm in [(current, latest, "mtp3"), *[(root, data, "orthrus") for root,data in zip(previous_roots,previous,strict=True)], (current, latest, "orthrus")]:
+    arms = [(current, latest, "mtp3")]
+    arms.extend((root, data, "orthrus") for root, data in zip(previous_roots, previous))
+    arms.append((current, latest, "orthrus"))
+    for root, data, arm in arms:
         deployment = data["deployments"][arm]
         result = data["cells"]["c32"][arm]
         validation = result["validation"]
