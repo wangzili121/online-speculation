@@ -20,9 +20,13 @@ def record_identity(record):
 
 def check(cell, profile):
     manifest = load(cell / "fixed-trees.json")
+    expected = Counter((session['id'], i, length) for tree in manifest['trees'] for session in tree['sessions']
+                       for i, length in enumerate(session['output_lengths']))
+    observed = Counter()
     roots, children, sources = set(), set(), Counter()
     output_tokens = 0
     errors = cancellations = warmup_records = 0
+    first_request = last_request = None
     with (cell / "aiperf/profile_export.jsonl").open() as stream:
         for line in stream:
             record=json.loads(line)
@@ -33,6 +37,11 @@ def check(cell, profile):
                 continue
             if "profil" not in phase:
                 continue
+            start, end = meta.get('request_start_ns'), meta.get('request_end_ns')
+            if not isinstance(start, int) or not isinstance(end, int) or end < start:
+                raise ValueError('Fixed-tree request lacks valid timestamps')
+            first_request = start if first_request is None else min(first_request, start)
+            last_request = end if last_request is None else max(last_request, end)
             root=meta.get("root_correlation_id")
             depth=meta.get("agent_depth")
             corr=meta.get("x_correlation_id")
@@ -47,6 +56,7 @@ def check(cell, profile):
             if not isinstance(output,(float,int)):
                 raise ValueError("Fixed-tree request lacks output token count")
             sources[(record_identity(record),int(output))]+=1
+            observed[(meta.get('conversation_id'),meta.get('turn_index'),int(output))]+=1
             output_tokens+=int(output)
     events=profile.get("agentx_tree_drains",[])
     drains=[d["root_correlation_id"] for d in events]
@@ -54,15 +64,18 @@ def check(cell, profile):
     after=load(cell/"metrics-after.txt")["_agentx_capture"]["boundary_ns"]
     last=max((event["time_ns"] for event in events),default=before)
     drain_wall_s=(last-before)/1e9
+    request_wall_s=(last_request-first_request)/1e9 if first_request is not None else 0
     complete=(before<last<=after and len(roots)==manifest["roots"]==32 and len(children)==manifest["children"]==187
               and sum(sources.values())==manifest["requests"]==4198 and len(drains)==32 and set(drains)==roots
-              and not errors and not cancellations and not warmup_records
+              and output_tokens==manifest['output_tokens']==4072677 and observed==expected
+              and request_wall_s>0 and not errors and not cancellations and not warmup_records
               and not profile.get("was_cancelled"))
     result=dict(complete=complete,roots=len(roots),children=len(children),requests=sum(sources.values()),
                 output_tokens=output_tokens,drained=len(set(drains)),errors=errors,
                 cancelled=cancellations,warmup_requests=warmup_records,
-                drain_wall_s=drain_wall_s,
-                output_tok_s=output_tokens/drain_wall_s if drain_wall_s>0 else None)
+                planned_requests_matched=observed==expected,
+                drain_wall_s=drain_wall_s,request_wall_s=request_wall_s,
+                output_tok_s=output_tokens/request_wall_s if request_wall_s>0 else None)
     return result,sources
 
 

@@ -55,8 +55,17 @@ case "$AGENTX_CAMPAIGN" in
         PRIOR_AGENTX_C32=$(cd "$PRIOR_AGENTX_C32" && pwd -P)
         export PRIOR_AGENTX_C32
         ;;
+    fixed32-orthrus-only)
+        : "${HEAD_PT:?Set updated HEAD_PT}" "${PRIOR_AGENTX_C32:?Set official 6d7e1bd C32 result}"
+        [[ "$AGENTX_CONCURRENCIES" == 32 && "$AGENTX_ORTHRUS_SLOTS" == 32 ]] || { echo 'Fixed-tree replay requires C32 and 32 slots' >&2; exit 2; }
+        export CORE_PR28_AGENTX_FIXED=1 AGENTX_FIXED32=1 AGENTX_LIGHT_CAPTURE=1
+        export CORE_PR28_AGENTX_PREFIX_FIX=1 CORE_PR28_AGENTX_NEXT_REV=6d7e1bd0e98f3a34a4f52e67bf5759f08e15700f
+        export TP4_ORTHRUS_COMPACT_HEAP=1 TP4_ORTHRUS_RESERVE_PREFILL=0
+        PRIOR_AGENTX_C32=$(cd "$PRIOR_AGENTX_C32" && pwd -P)
+        export PRIOR_AGENTX_C32
+        ;;
     paired) : "${HEAD_PT:?Set updated HEAD_PT}"; export AGENTX_LIGHT_CAPTURE=0 ;;
-    *) echo "Expected AGENTX_CAMPAIGN=mtp3-only, orthrus-only, fixed32 or paired" >&2; exit 2 ;;
+    *) echo "Expected AGENTX_CAMPAIGN=mtp3-only, orthrus-only, fixed32, fixed32-orthrus-only or paired" >&2; exit 2 ;;
 esac
 source ./pins.sh
 export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
@@ -78,12 +87,27 @@ export TP4_BOUND_CPUS="$TP4_EVAL_CPUSET"
 exec 8>"$RUN_DIR/.agentx-campaign.lock"
 flock -n 8 || { echo 'AgentX campaign already running'; exit 2; }
 campaign=$RUN_DIR
+if [[ "$AGENTX_CAMPAIGN" == fixed32-orthrus-only ]]; then
+    # Reserve the idle quartet without launching any process on its accelerators.
+    lock_dir=${NPU_LOCK_DIR:-/tmp/qwen38-tp4-deepspec-${UID}}
+    mkdir -p "$lock_dir"
+    for c in 0 1 2 3; do
+        exec {idle_fd}>"$lock_dir/npu${c}.lock"
+        flock -n "$idle_fd" || { echo "Cannot reserve idle card $c" >&2; exit 2; }
+    done
+    snapshot=$(timeout 10s npu-smi info)
+    for c in 0 1 2 3 4 5 6 7; do
+        grep -Eq "No running processes found in NPU ${c}([[:space:]|]|$)" <<<"$snapshot" || { echo "Card $c is not confirmed idle" >&2; exit 2; }
+    done
+    echo 'All eight physical cards idle; 0-3 reserved idle for this campaign'
+    cp agentx-fixed32-progress.py "$campaign/progress.py"
+fi
 mkdir -p "$BENCH_STATE"
 exec 6>"$BENCH_STATE/pr28-bootstrap.lock"
 flock -w 900 6 || { echo "Timed out waiting for shared source preparation" >&2; exit 2; }
 revs=("$PR27_SOURCE_REV")
 if [[ "$AGENTX_CAMPAIGN" == paired || "$AGENTX_CAMPAIGN" == fixed32 ]]; then revs+=("$CORE_SOURCE_REV"); fi
-if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then revs=("$CORE_SOURCE_REV"); fi
+if [[ "$AGENTX_CAMPAIGN" == orthrus-only || "$AGENTX_CAMPAIGN" == fixed32-orthrus-only ]]; then revs=("$CORE_SOURCE_REV"); fi
 for rev in "${revs[@]}"; do
     if [[ ! -f "$BENCH_STATE/serving-$rev/$PYPTO_SUBDIR/run.sh" || ! -s "$BENCH_STATE/pypto-image" ]]; then
         PYPTO_REV="$rev" PYPTO_REPO="$BENCH_STATE/serving-$rev" bash setup.sh
@@ -232,20 +256,20 @@ if [[ "$AGENTX_CAMPAIGN" == orthrus-only ]]; then
     exit 0
 fi
 # Complete fixed-tree custom replay. The 48h duration is only a stop guard.
-if [[ "$AGENTX_CAMPAIGN" == fixed32 ]]; then
+if [[ "$AGENTX_CAMPAIGN" == fixed32 || "$AGENTX_CAMPAIGN" == fixed32-orthrus-only ]]; then
     export CORE_AGENTX_SERVER_SLOTS=32
     [[ "$campaign" != "$PRIOR_AGENTX_C32" && "$campaign" != "$PRIOR_AGENTX_C32/"* ]]
     cmp "$ORTHRUS_HEAD/conversion.json" "$PRIOR_AGENTX_C32/head-conversion.json"
-    python3 - "$PRIOR_AGENTX_C32" <<'PY'
+    python3 - "$PRIOR_AGENTX_C32" "$CORE_SOURCE_REV" <<'PY'
 import json,sys
 from pathlib import Path
 root=Path(sys.argv[1])/"formal-c32"
 for arm in ("mtp3","orthrus"):
     v=json.loads((root/arm/"c32/validation.json").read_bytes())
     d=json.loads((root/arm/"deployment.json").read_bytes())
-    expected="de2fd45cd5fd32b4d3c26e525f8407d5d0cfc585" if arm=="orthrus" else "27b5d34e7ba4cc5dcc472c8e8fd0e436c82d43bf"
+    expected=sys.argv[2] if arm=="orthrus" else "27b5d34e7ba4cc5dcc472c8e8fd0e436c82d43bf"
     if (not v.get("valid") or v.get("submission_valid") is not True or d.get("physical_cards") != [4,5,6,7]
-        or not d.get("software","").startswith(expected+"/")):
+        or d.get("max_active") != 32 or not d.get("software","").startswith(expected+"/")):
         raise SystemExit(f"Official C32 prerequisite invalid: {arm}")
 print("Both formal C32 prerequisites verified")
 PY
@@ -255,8 +279,12 @@ PY
     # Run the repaired Orthrus first, freeze its manifest for the PR28 arm.
     run_case orthrus 32 1638400 172800 0 "$dir/orthrus-run"
     ln -sfn orthrus-run/orthrus "$dir/orthrus"
-    python3 agentx-report-html.py "$campaign" --out "$campaign/agentx-report.html"
+    python3 agentx-report-html.py "$campaign" --out "$campaign/agentx-32trees.html"
     printf 'orthrus\tC32\t1638400\t172800\tFIXED32_PASS\n' | tee -a "$campaign/status.tsv"
+    if [[ "$AGENTX_CAMPAIGN" == fixed32-orthrus-only ]]; then
+        echo "Fixed 32-tree Orthrus evaluation complete: $campaign"
+        exit 0
+    fi
     mkdir -p "$dir/mtp3-run"
     cp "$dir/orthrus/c32/fixed-trees.json" "$dir/mtp3-run/expected-fixed-trees.json"
     run_case mtp3 32 1835008 172800 0 "$dir/mtp3-run"

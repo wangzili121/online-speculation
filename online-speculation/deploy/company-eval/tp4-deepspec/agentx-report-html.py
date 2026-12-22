@@ -196,6 +196,31 @@ def unique_source(records):
     return {key:rows[0] for key,rows in result.items() if len(rows)==1}
 
 
+def fixed_reference_table(arms):
+    if 'orthrus' not in arms:
+        return ''
+    d=arms['orthrus']; p=d['profile']; fixed=d['validation'].get('fixed_validation') or {}
+    if not fixed.get('complete'):
+        return ''
+    # Historical fixed-tree report supplied by the user, with request-level ITL as TPOT.
+    peer=[('vLLM Ascend (historical)',63.99,153.45,420.26,184.40,302.87,51.90,17+40/60+50/3600),
+          ('PyPTO MTP3 85282c5 (historical)',62.28,65.51,750.28,79.61,129.01,61.16,18+9/60+54/3600)]
+    def seconds(name, quantile):
+        v=metric(p,name,quantile)
+        return v/1000 if v is not None else None
+    actual=('Orthrus '+d['deployment']['software'].split('/')[0][:7],fixed.get('output_tok_s'),
+            seconds('time_to_first_token','p50'),seconds('time_to_first_token','p95'),
+            metric(p,'inter_token_latency','p50'),metric(p,'inter_token_latency','p95'),
+            metric(p,'overall_usage_prompt_cache_read_pct'),fixed['request_wall_s']/3600)
+    rows=[[*r, 100*(actual[1]/r[1]-1)] for r in peer]+[[*actual,None]]
+    contract=table(['Trees','Children','Requests','Output tokens','Expected lengths matched','Errors','Cancelled','Custom valid','Official valid'],
+                   [[fixed.get('drained'),fixed.get('children'),fixed.get('requests'),fixed.get('output_tokens'),
+                     fixed.get('planned_requests_matched'),fixed.get('errors'),fixed.get('cancelled'),fixed.get('complete'),d['validation'].get('submission_valid')]])
+    return ('<h3>Fixed-tree completion contract</h3>'+contract+
+            '<h3>Historical fixed-tree comparison</h3><p>Historical figures from the user-supplied 32-tree report; different run and KV budgets. TPOT uses AIPerf request-level ITL. Raw historical paired records were not supplied.</p>'+table(
+                ['Backend','Output tok/s','TTFT p50 s','TTFT p95 s','TPOT p50 ms','TPOT p95 ms','Cache hit %','Actual wall h','Orthrus gain vs row %'],rows))
+
+
 def render_concurrency(name, arms):
     summary=[]; resource=[]; detail=[]; hist=[]; drain=[]
     fixed=any(d["validation"].get("fixed_tree_replay") for d in arms.values())
@@ -231,6 +256,7 @@ def render_concurrency(name, arms):
                       svg_chart([("paired requests","#5c6c8a",pairs)],"MTP3 (ms)","Orthrus (ms)",kind="scatter",identity=True))
     return (f"<section><h2>{escape(name)}</h2><h3>Overall performance</h3>"+table(
         ["Backend","Output tok/s","TTFT p50 ms","TTFT p95 ms","TPOT p50 ms","TPOT p95 ms","Accepted / round","Accept %","AIPerf cache %","Server cache %","Submission valid"],summary)+
+        (fixed_reference_table(arms) if fixed else '')+
         "<h3>Time-weighted request concurrency and counter coverage</h3>"+table(
         ["Backend","Before first token","After first token","Total","Time span","Counter scope","Prefix restore failures","Replay mismatches","Observed trees"],detail)+
         "<h3>Tree drain / last observation</h3><p>Older results without drain events show last observed request completion, not verified tree drain.</p>"+svg_chart(drain,"Elapsed seconds","Trees")+

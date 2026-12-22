@@ -16,6 +16,47 @@ def metrics(url):
 
 
 TREE_DRAINS = []
+DATASET_CLIENT = None
+PROGRESS = dict(completed=0, output_tokens=0, errors=0, cancelled=0, overflow=0, missing_output=0)
+LAST_PROGRESS = 0.0
+
+
+def atomic_json(path, data):
+    pending = path.with_suffix('.tmp')
+    pending.write_text(json.dumps(data, separators=(',', ':')) + '\n')
+    pending.replace(path)
+
+
+def capture_dataset_client(metadata):
+    global DATASET_CLIENT
+    DATASET_CLIENT = metadata
+
+
+def capture_request(message):
+    """Lightweight record-manager receipt; no token text, at most one write per 10s."""
+    global LAST_PROGRESS
+    phase = message.metadata.benchmark_phase
+    if getattr(phase, 'value', phase) != 'profiling':
+        return
+    if getattr(message.metadata, 'context_overflow_skip', False):
+        PROGRESS['overflow'] += 1
+    elif getattr(message.metadata, 'was_cancelled', False):
+        PROGRESS['cancelled'] += 1
+    elif message.error:
+        PROGRESS['errors'] += 1
+    else:
+        values = [r.metrics.get('output_sequence_length') for r in message.records
+                  if getattr(r, 'record_type', None) == 'metric_records']
+        if len(values) == 1 and isinstance(values[0], (int, float)):
+            PROGRESS['completed'] += 1
+            PROGRESS['output_tokens'] += int(values[0])
+        else:
+            PROGRESS['missing_output'] += 1
+    now = time.monotonic()
+    if now - LAST_PROGRESS >= 10 or PROGRESS['completed'] == 4198:
+        atomic_json(Path(os.environ['AGENTX_CAPTURE_DIR']) / 'request-progress.json',
+                    dict(PROGRESS, updated_ns=time.time_ns()))
+        LAST_PROGRESS = now
 
 
 def capture_phase(boundary):
@@ -44,6 +85,9 @@ def capture_phase(boundary):
 def capture_tree(root_correlation_id):
     """Buffer actual lane release timestamps; write once outside measurement."""
     TREE_DRAINS.append({"root_correlation_id": root_correlation_id, "time_ns": time.time_ns()})
+    if os.getenv('AGENTX_FIXED32_LIVE') == '1':
+        atomic_json(Path(os.environ['AGENTX_CAPTURE_DIR']) / 'tree-progress.json',
+                    {'drained': len(TREE_DRAINS), 'events': TREE_DRAINS})
 
 
 def freeze_fixed_trees(source, uses_tree_registry):
@@ -53,7 +97,11 @@ def freeze_fixed_trees(source, uses_tree_registry):
     trajectories = source.trajectories
     if len(trajectories) != 32 or len({t.conversation_id for t in trajectories}) != 32:
         raise RuntimeError("Expected 32 distinct root trajectories")
+    if DATASET_CLIENT is None:
+        raise RuntimeError('Missing data-access metadata for fixed-tree output-token validation')
+    from aiperf.dataset.memory_map_utils import MemoryMapDatasetClient, max_tokens_from_wire_payload
     trees = []
+    session_ids = set()
     for lane, trajectory in enumerate(trajectories):
         root = trajectory.conversation_id
         snapshot = trajectory.snapshot
@@ -65,21 +113,50 @@ def freeze_fixed_trees(source, uses_tree_registry):
             raise RuntimeError(f"Fixed-tree lane {lane} would skip or warm up a request")
         sessions = [{"id": cid, "requests": len(source.get_metadata(cid).turns)}
                     for cid in sorted(source._collect_trace_conversation_ids(root))]
+        for session in sessions:
+            cid = session['id']
+            if cid in session_ids or any(t.no_request for t in source.get_metadata(cid).turns):
+                raise RuntimeError(f'Unexpected repeated or virtual session in fixed tree: {cid}')
+            session_ids.add(cid)
         trees.append({"lane": lane, "root": root, "sessions": sessions})
+    path = Path(os.environ["AGENTX_CAPTURE_DIR"]) / "fixed-trees.json"
+    if path.is_file():
+        frozen = json.loads(path.read_text())
+        topology = [dict(lane=t['lane'], root=t['root'], sessions=[dict(id=s['id'], requests=s['requests'])
+                    for s in t['sessions']]) for t in frozen['trees']]
+        if topology != trees or frozen.get('output_tokens') != 4072677:
+            raise RuntimeError('Fixed cohort changed between configuration and profiling')
+        return
+    with MemoryMapDatasetClient(DATASET_CLIENT.data_file_path, DATASET_CLIENT.index_file_path) as client:
+        for tree in trees:
+            for session in tree['sessions']:
+                cid = session['id']
+                if cid in client.index.payload_offsets:
+                    offsets = client.index.payload_offsets[cid]
+                    lengths = [row.max_tokens if row.max_tokens is not None else client.get_payload_turn(cid, i).max_tokens
+                               for i, row in enumerate(offsets)]
+                else:
+                    turns = client.get_conversation(cid).turns
+                    lengths = [turn.max_tokens if turn.max_tokens is not None else max_tokens_from_wire_payload(turn.raw_payload)
+                               for turn in turns]
+                if len(lengths) != session['requests'] or any(type(v) is not int or v <= 0 for v in lengths):
+                    raise RuntimeError(f'Cannot verify requested output lengths for {cid}')
+                session['output_lengths'] = lengths
     manifest = {
         "roots": len(trees),
         "children": sum(len(tree["sessions"])-1 for tree in trees),
         "requests": sum(session["requests"] for tree in trees for session in tree["sessions"]),
+        "output_tokens": sum(sum(session['output_lengths']) for tree in trees for session in tree['sessions']),
         "trees": trees,
     }
-    path = Path(os.environ["AGENTX_CAPTURE_DIR"]) / "fixed-trees.json"
-    path.write_text(json.dumps(manifest, indent=2) + "\n")
-    if (manifest["roots"], manifest["children"], manifest["requests"]) != (32, 187, 4198):
-        raise RuntimeError(f"Fixed cohort differs from published 32/187/4198: {manifest['roots']}/{manifest['children']}/{manifest['requests']}; see {path}")
+    if (manifest["roots"], manifest["children"], manifest["requests"], manifest['output_tokens']) != (32, 187, 4198, 4072677):
+        atomic_json(path.with_name('rejected-fixed-trees.json'), manifest)
+        raise RuntimeError(f"Fixed cohort differs from published 32/187/4198/4072677: {manifest['roots']}/{manifest['children']}/{manifest['requests']}/{manifest['output_tokens']}")
     expected = os.getenv("AGENTX_FIXED32_EXPECTED")
     if expected and json.loads(Path(expected).read_text()) != manifest:
         raise RuntimeError("Fixed-tree manifest differs from the first backend")
-    print("Fixed cohort verified: 32 roots, 187 children, 4198 planned requests", flush=True)
+    atomic_json(path, manifest)
+    print("Fixed cohort verified: 32 roots, 187 children, 4198 requests, 4072677 expected output tokens", flush=True)
 
 
 def fixed_tree_drained():
@@ -131,6 +208,29 @@ def prepare_overlay(root, *, fixed32=False):
             capture_tree(root_corr)
 ''' + anchor, 1)
     if fixed32:
+        manager = target / 'timing/manager.py'
+        manager_text = manager.read_text()
+        dataset_anchor = '        self._dataset_metadata = message.metadata\n'
+        if manager_text.count(dataset_anchor) != 1:
+            raise RuntimeError('AIPerf dataset notification hook changed')
+        manager_text = manager_text.replace(dataset_anchor, dataset_anchor +
+            '        from agentx_capture_hook import capture_dataset_client\n'
+            '        capture_dataset_client(message.client_metadata)\n', 1)
+        setup_anchor = '        await self._phase_orchestrator.initialize()\n'
+        if manager_text.count(setup_anchor) != 1:
+            raise RuntimeError('AIPerf phase configuration hook changed')
+        manager.write_text(manager_text.replace(setup_anchor,
+            '        from agentx_capture_hook import freeze_fixed_trees\n'
+            '        freeze_fixed_trees(self._phase_orchestrator.conversation_source,\n'
+            '                           self._phase_orchestrator._session_tree_registry is not None)\n' + setup_anchor, 1))
+        records = target / 'records/records_manager.py'
+        records_text = records.read_text()
+        record_anchor = '        phase = message.metadata.benchmark_phase\n'
+        if records_text.count(record_anchor) != 1:
+            raise RuntimeError('AIPerf request progress hook changed')
+        records.write_text(records_text.replace(record_anchor, record_anchor +
+            '        from agentx_capture_hook import capture_request\n'
+            '        capture_request(message)\n', 1))
         setup = """        if self.config.phase == CreditPhase.PROFILING:
             for trajectory in self.conversation_source.trajectories:
 """

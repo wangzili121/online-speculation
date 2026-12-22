@@ -111,6 +111,8 @@ def run(args):
                 agentx_capture.prepare_overlay(Path(temp), fixed32=fixed32)
                 env = dict(os.environ, PYTHONPATH=temp, AGENTX_CAPTURE_DIR=str(cell),
                            AGENTX_CAPTURE_URL=args.url)
+                if fixed32:
+                    env['AGENTX_FIXED32_LIVE'] = '1'
                 expected = args.out.parent / "expected-fixed-trees.json"
                 if fixed32 and expected.is_file():
                     env["AGENTX_FIXED32_EXPECTED"] = str(expected)
@@ -165,7 +167,14 @@ def run(args):
         fixed_validation = None
         if fixed32:
             fixed_validation, _ = import_module("agentx-fixed32").check(cell, data)
-            valid = returncode == 0 and fixed_validation["complete"]
+            # AIPerf can reject coverage of the deliberately long stop guard
+            # after a custom replay drains; never reinterpret request failures.
+            coverage_only = False
+            if returncode == 1:
+                with (cell/'client.log').open(errors='replace') as stream:
+                    coverage_only = any('ProfileMetricCoverageError' in line for line in stream)
+            fixed_validation['coverage_exit'] = coverage_only
+            valid = fixed_validation["complete"] and (returncode == 0 or coverage_only)
             write_json(cell / "fixed-validation.json", fixed_validation)
         peak = []
         samples_path = cell / "runtime-samples.jsonl"
