@@ -15,13 +15,14 @@ PR28_SOURCE_REV=27b5d34e7ba4cc5dcc472c8e8fd0e436c82d43bf
 PR23_LATEST_REV=373dcafaf527f77e8af1cbb2a216c7bc36d83a91
 PR23_AGENTX_FIXED_REV=de2fd45cd5fd32b4d3c26e525f8407d5d0cfc585
 PR23_AGENTX_PREFIX_REV=37467806b838722a0897eb27a6a8b7e13b8dd2b8
+PR23_AGENTX_WAVE_REV=6d7e1bd0e98f3a34a4f52e67bf5759f08e15700f
 if [[ "${CORE_PR28:-0}" == 1 ]]; then
     CORE_SOURCE_REV=$PR23_LATEST_REV
     if [[ "${CORE_PR28_AGENTX_FIXED:-0}" == 1 || "${CORE_PR28_RING_FIX:-0}" == 1 ]]; then CORE_SOURCE_REV=$PR23_AGENTX_FIXED_REV; fi
     if [[ "${CORE_PR28_AGENTX_FIXED:-0}" == 1 && "${CORE_PR28_AGENTX_PREFIX_FIX:-0}" == 1 ]]; then CORE_SOURCE_REV=$PR23_AGENTX_PREFIX_REV; fi
     if [[ "${CORE_PR28_AGENTX_FIXED:-0}" == 1 && "${CORE_PR28_AGENTX_PREFIX_FIX:-0}" == 1 && -n "${CORE_PR28_AGENTX_NEXT_REV:-}" ]]; then
-        [[ "$CORE_PR28_AGENTX_NEXT_REV" =~ ^[0-9a-f]{40}$ ]] || { echo 'AgentX next revision must be a full commit hash' >&2; return 2; }
-        CORE_SOURCE_REV=$CORE_PR28_AGENTX_NEXT_REV
+        [[ "$CORE_PR28_AGENTX_NEXT_REV" == "$PR23_AGENTX_WAVE_REV" ]] || { echo 'AgentX wave retake must use the validated 6d7e1bd revision' >&2; return 2; }
+        CORE_SOURCE_REV=$PR23_AGENTX_WAVE_REV
     fi
     PR27_SOURCE_REV=$PR28_SOURCE_REV
 fi

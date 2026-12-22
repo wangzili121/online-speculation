@@ -9,11 +9,26 @@ def load(root):
     return json.loads((root / "formal-c32/summary.json").read_text())
 
 
+def decode_stalls(root, arm, result):
+    stored = result.get("runtime_checks", {}).get("decode_grant_stalls")
+    if stored is not None:
+        return stored
+    cell = root / "formal-c32" / arm / "c32"
+    try:
+        before, after = (json.loads((cell / f"metrics-{boundary}.txt").read_text())["tp4"]["cache"]["decode_grant_stalls"]
+                         for boundary in ("before", "after"))
+        return after - before
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
 def report(old32, old8, c886, current, reserve_reference=None):
     earlier, limited, prefix_fix, latest = map(load, (old32, old8, c886, current))
     previous = [earlier, limited, prefix_fix]
+    previous_roots = [old32, old8, c886]
     if reserve_reference:
         previous.append(load(reserve_reference))
+        previous_roots.append(reserve_reference)
     baseline = latest["cells"]["c32"]["mtp3"]
     for data in previous:
         if data["cells"]["c32"]["mtp3"] != baseline:
@@ -30,14 +45,14 @@ def report(old32, old8, c886, current, reserve_reference=None):
     extra_columns = ("vs_3746780_pct",) if reserve_reference else ()
     columns = ("version", "server_slots", "tok/s", "vs_MTP3_pct", "vs_de2_32_pct", "vs_de2_8_pct", "vs_c886_pct", *extra_columns, "TTFT_p50_ms",
                "TTFT_p95_ms", "TPOT_p50_ms", "TPOT_p95_ms", "accepted/round", "prefix_hit_pct",
-               "active_mean", "active_peak", "HBM_GiB", "completed", "submission_valid")
+               "active_mean", "active_peak", "decode_grant_stalls", "HBM_GiB", "completed", "submission_valid")
 
     def fmt(value):
         return f"{value:.2f}" if isinstance(value, float) else (
             "—" if value is None else value)
 
     rows = []
-    for data, arm in [(latest, "mtp3"), *[(data, "orthrus") for data in previous], (latest, "orthrus")]:
+    for root, data, arm in [(current, latest, "mtp3"), *[(root, data, "orthrus") for root,data in zip(previous_roots,previous,strict=True)], (current, latest, "orthrus")]:
         deployment = data["deployments"][arm]
         result = data["cells"]["c32"][arm]
         validation = result["validation"]
@@ -61,7 +76,7 @@ def report(old32, old8, c886, current, reserve_reference=None):
                      get("time_to_first_token", "p50"), get("time_to_first_token", "p95"),
                      get("time_per_output_token", "p50"), get("time_per_output_token", "p95"),
                      acceptance.get("accepted_per_request_round"), get("overall_usage_prompt_cache_read_pct"),
-                     runtime.get("active_mean"), runtime.get("active_peak"), validation.get("peak_hbm_gib"),
+                     runtime.get("active_mean"), runtime.get("active_peak"), decode_stalls(root, arm, result), validation.get("peak_hbm_gib"),
                      validation.get("completed"), validation["submission_valid"]])
 
     target = current / "prefix-comparison.tsv"
