@@ -1,4 +1,5 @@
 import asyncio
+from importlib import import_module
 import json
 import os
 import tempfile
@@ -32,6 +33,22 @@ class UltimateTests(unittest.TestCase):
                 self.assertEqual((p['slots'],p['kv'],p['prefix_entries']),(32,1835008,64))
                 self.assertFalse(p['reserve_prefill'])
                 self.assertTrue(p['sharded_embedding'])
+
+    def test_dual_assignment_covers_matrix_once(self):
+        report=import_module('ultimate-report')
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/'dual-node8').touch()
+            rows=list(report.all_rows(root))
+            self.assertEqual(len(rows),80)
+            self.assertEqual(len({(r['suite'],r['dataset'],r['C']) for r in rows}),80)
+            self.assertEqual(sum(r['physical_cards']=='0,1,2,3' for r in rows),55)
+            self.assertEqual(sum(r['physical_cards']=='4,5,6,7' for r in rows),25)
+            for label,expected in (('0123',55),('4567',25)):
+                group=root/label;group.mkdir();(group/'group.txt').write_text(label)
+                self.assertEqual(len(list(report.all_rows(group))),expected)
+            with patch('builtins.print') as out:
+                report.progress(root,rows)
+            self.assertLessEqual(out.call_count,12)
 
     def test_reference_reuse_and_common_capacity(self):
         rows=[dict(id=str(i),tokens=[2]*100) for i in range(4)]

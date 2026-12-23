@@ -35,6 +35,12 @@ case "$NPU_DEVICES" in
  4,5,6,7) export PORT=39070 AGENTX_PORT=39070 HCCL_IF_BASE_PORT=42000 HCCL_HOST_SOCKET_PORT_RANGE=42000-42099 HCCL_NPU_SOCKET_PORT_RANGE=42100-42199 ;;
  *) echo 'Expected one complete physical quartet'; exit 2 ;;
 esac
+group=${ULTIMATE_GROUP:-}
+if [[ -n "$group" ]]; then
+    [[ "$mode" == benchmark && "$group" == "${NPU_DEVICES//,/}" ]] || { echo 'Invalid dual benchmark group'; exit 2; }
+    export PYPTO_CACHE_DIR="$BENCH_STATE/jit"
+    if [[ "$group" == 4567 ]]; then export PYPTO_CACHE_DIR="$BENCH_STATE/jit-4567"; fi
+fi
 export TP4_PARALLEL=1 TP4_ALLOW_PARALLEL_STARTUP=1 MAX_JOBS=8
 export ORTHRUS_DYNAMIC_BLOCK=1 ORTHRUS_ENTROPY_WAVE_PACKING=1 CORE_GROUPED_CLOSED=1
 export LONG_VERIFY_WIDTH=16 DEEPSPEC_VERIFY_WIDTH=16
@@ -57,15 +63,18 @@ else
     printf '%s\n' "$CORE_SOURCE_REV" >"$RUN_DIR/revision.txt"
 fi
 printf '%s\n' "$mode" >"$RUN_DIR/mode.txt"
+if [[ -n "$group" ]]; then printf '%s\n' "$group" >"$RUN_DIR/group.txt"; fi
 status() { printf '%s\t%s\n' "$1" "$2" | tee -a "$RUN_DIR/status.tsv"; }
 trap 'rc=$?; if (( rc )); then status campaign FAILED; fi' EXIT
 if [[ "$mode" == benchmark ]]; then cp ultimate-report.py "$RUN_DIR/progress.py"; else cp agentx-fixed32-progress.py "$RUN_DIR/progress.py"; fi
 status setup RUNNING
-# Reserve the host for inference alone; if another workload is present, exit without stopping it.
+# For a dual run, validate only the assigned quartet.
 snapshot=$(timeout 15s npu-smi info)
 lock_dir=${NPU_LOCK_DIR:-/tmp/qwen38-tp4-deepspec-${UID}}
 mkdir -p "$lock_dir"
-for c in {0..7}; do
+cards=(0 1 2 3 4 5 6 7)
+if [[ -n "$group" ]]; then IFS=, read -ra cards <<<"$NPU_DEVICES"; fi
+for c in "${cards[@]}"; do
     grep -Eq "No running processes found in NPU ${c}([[:space:]|]|$)" <<<"$snapshot" || { echo "Host card $c is busy"; exit 2; }
     flock -n "$lock_dir/npu${c}.lock" true || { echo "Host card $c is locked"; exit 2; }
 done
@@ -79,7 +88,10 @@ for rev in "${revs[@]}"; do
     [[ $(git -C "$BENCH_STATE/serving-$rev" rev-parse HEAD) == "$rev" ]]
     git -C "$BENCH_STATE/serving-$rev" diff --quiet HEAD -- "$PYPTO_SUBDIR"
 done
-export CORE_FROZEN_HEAD=$(bash prepare-head.sh)
+if [[ -z "$group" || -z "${CORE_FROZEN_HEAD:-}" ]]; then
+    export CORE_FROZEN_HEAD=$(bash prepare-head.sh)
+fi
+[[ -s "$CORE_FROZEN_HEAD/conversion.json" ]]
 if [[ -f "$RUN_DIR/head-conversion.json" ]]; then cmp "$CORE_FROZEN_HEAD/conversion.json" "$RUN_DIR/head-conversion.json"; else cp "$CORE_FROZEN_HEAD/conversion.json" "$RUN_DIR/head-conversion.json"; fi
 export ORTHRUS_HEAD="$CORE_FROZEN_HEAD"
 status setup PASS
@@ -117,12 +129,17 @@ python3 ultimate-fixtures.py "$ULTIMATE_FIXTURES" --seal
 python3 ultimate-fixtures.py "$ULTIMATE_FIXTURES" --verify
 export AGENTX_LIGHT_CAPTURE=0
 counts=32,16,8,4,1
-for suite in speed deepspec longswe; do
+suites=(speed deepspec longswe)
+if [[ "$group" == 0123 ]]; then suites=(speed deepspec); fi
+if [[ "$group" == 4567 ]]; then suites=(speed longswe); fi
+for suite in "${suites[@]}"; do
     case "$suite" in
         speed) names=(throughput_100k-high_entropy throughput_32k-high_entropy throughput_100k-low_entropy throughput_32k-low_entropy) ;;
         deepspec) names=(alpaca livecodebench arena-hard-v2 mt-bench aime25 gsm8k math500 humaneval mbpp) ;;
         longswe) names=(longswe-128k longswe-64k longswe-32k) ;;
     esac
+    if [[ "$suite" == speed && "$group" == 0123 ]]; then names=(throughput_32k-high_entropy throughput_32k-low_entropy); fi
+    if [[ "$suite" == speed && "$group" == 4567 ]]; then names=(throughput_100k-high_entropy throughput_100k-low_entropy); fi
     selected=""
     for d in "${names[@]}"; do
         for c in 32 16 8 4 1; do selected="${selected:+$selected,}$d/c$c"; done
