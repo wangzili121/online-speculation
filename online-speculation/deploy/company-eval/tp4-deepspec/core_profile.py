@@ -112,6 +112,8 @@ def profile(suite, counts, fixture=None):
         launch["cache_task_args"] = False
     if os.getenv("CORE_PR28_RING_FIX") == "1" and not short and not dual:
         launch.update(compact_heap=True, reserve_prefill=False)
+    if os.getenv("CORE_DYNAMIC_QUICK") == "1":
+        launch.update(dynamic_block=True, entropy_wave_packing=True)
     if os.getenv("CORE_WAVE5_PAIR") == "1":
         launch["paired_kv_pool"] = True
     if native_mtp.enabled():
@@ -202,6 +204,8 @@ def check_config(cfg, p, *, legacy_c1=False):
             expected.update(prefix_cache_entries=p["prefix_entries"], prefix_cache_policy="lru")
         if "compact_heap" in p:
             graph.update(compact_heap=p["compact_heap"], reserve_prefill=p["reserve_prefill"])
+        if p.get("dynamic_block"):
+            graph.update(dynamic_block=True, entropy_wave_packing=True, dynamic_widths=[4, 8, 16])
         if p.get("prefix") and p["dual"]:
             expected.update(mixed_prefill_chunk_tokens=512, prefix_cache_policy="lru")
         for expected_fields, actual in ((expected, cfg), (graph, cfg["orthrus"])):

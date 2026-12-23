@@ -1,0 +1,86 @@
+--- a/serving/orthrus/config.py
++++ b/serving/orthrus/config.py
+@@ -8,6 +8,7 @@
+ 
+ 
+ BLOCK_WIDTH = 16
++TRAINED_BLOCK_SIZES = (16, 32)
+ SHORT_CONTEXT = 4096
+ LONG_CONTEXT = 262144
+ DEFAULT_WIDTH_CALIBRATION = Path(__file__).resolve().parents[2] / "configs" / "orthrus-width-calibration.json"
+@@ -92,11 +93,12 @@
+         raise ValueError("Orthrus requires 4096 or 262144 context, 8/16/32 slots and 128-token KV pages")
+     try:
+         manifest = json.loads((head / "manifest.json").read_text())
+-        block_size = manifest["block_size"]
++        trained_block_size = manifest["block_size"]
+     except (OSError, ValueError, TypeError, KeyError) as exc:
+         raise ValueError(f"Cannot read Orthrus block_size from {head / 'manifest.json'}: {exc}") from exc
+-    if type(block_size) is not int or block_size != BLOCK_WIDTH:
+-        raise ValueError(f"TP4 Orthrus supports checkpoint block_size {BLOCK_WIDTH}, got {block_size}")
++    if type(trained_block_size) is not int or trained_block_size not in TRAINED_BLOCK_SIZES:
++        raise ValueError(f"Unsupported Orthrus checkpoint block_size {trained_block_size}")
++    block_size = BLOCK_WIDTH
+     if dual_view not in ("", "0", "1"):
+         raise ValueError("--orthrus-dual-view must be 0 or 1")
+     dual = slots >= 16 if dual_view == "" else dual_view == "1"
+--- a/serving/orthrus/checkpoint.py
++++ b/serving/orthrus/checkpoint.py
+@@ -8,7 +8,7 @@
+ from safetensors import safe_open
+ from torch.nn.functional import pad
+ 
+-from .config import BLOCK_WIDTH
++from .config import TRAINED_BLOCK_SIZES
+ 
+ from .kernels.gdn import GATE_ROWS, PARAM_HEADS
+ from ..tp_layout import GDN_DIM, GDN_KEY_HEADS, GDN_VALUE_HEADS, HEAD_DIM, HIDDEN_SIZE, TP_WORLD_SIZE, VOCAB_SIZE
+@@ -46,7 +46,7 @@
+     expected_config = hashlib.sha256((model_root / "config.json").read_bytes()).hexdigest()
+     expected_index = hashlib.sha256((model_root / "model.safetensors.index.json").read_bytes()).hexdigest()
+     if (manifest.get("format") != FORMAT or manifest.get("hybrid_policy") != POLICY
+-            or manifest.get("block_size") != BLOCK_WIDTH or tp not in (2, TP_WORLD_SIZE)
++            or manifest.get("block_size") not in TRAINED_BLOCK_SIZES or tp not in (2, TP_WORLD_SIZE)
+             or manifest.get("base_config_sha256") != expected_config
+             or manifest.get("base_index_sha256") != expected_index
+             or type(mask) is not int or not 0 <= mask < VOCAB_SIZE):
+--- a/serving/orthrus/runtime.py
++++ b/serving/orthrus/runtime.py
+@@ -29,6 +29,7 @@
+         self.closed = self.dual_service = None
+         self.weights = []
+         self.rounds = self.proposed = self.accepted = 0
++        self.accepted_histogram = [0] * BLOCK_WIDTH
+         self.capacity_fallbacks = self.nonfinite_fallbacks = 0
+         self.verify_ns = self.draft_ns = 0
+ 
+@@ -124,6 +125,8 @@
+         loops = self.closed.all_loops if self.closed is not None else ()
+         result = dict(method="orthrus", block_size=BLOCK_WIDTH, draft_block_rows=get_config().draft_block_rows, candidates=self.verify_max_candidates,
+                       rounds=self.rounds, proposed=self.proposed, accepted=self.accepted,
++                      accepted_histogram=list(self.accepted_histogram),
++                      entropy_wave_packing=self.entropy_wave_packing,
+                       capacity_fallbacks=self.capacity_fallbacks, nonfinite_fallbacks=self.nonfinite_fallbacks,
+                       draft_ms=self.draft_ns / 1e6, verify_ms=self.verify_ns / 1e6,
+                       closed_loop_calls=sum(loop.calls for loop in loops),
+--- a/serving/orthrus/closed_loop/runtime.py
++++ b/serving/orthrus/closed_loop/runtime.py
+@@ -393,6 +393,8 @@
+         runtime.rounds += len(targets)
+         runtime.proposed += sum(len(t.drafts) for t in targets)
+         runtime.accepted += sum(accepted)
++        for count in accepted:
++            runtime.accepted_histogram[count] += 1
+         return answers
+ 
+     def _publish(self, runtime, targets, start, answers, accepted, *, banks=None):
+--- a/run.sh
++++ b/run.sh
+@@ -433,6 +433,7 @@
+ 
+         router = WidthRouter.from_profile(config)
+         orth["orthrus"]["dynamic_block"] = True
++        orth["orthrus"]["entropy_wave_packing"] = config.entropy_wave_packing
+         orth["orthrus"]["dynamic_widths"] = list(router.widths)
+         orth["orthrus"]["width_calibration"] = str(config.width_calibration)
+ print(json.dumps({

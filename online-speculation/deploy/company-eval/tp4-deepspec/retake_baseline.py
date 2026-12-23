@@ -17,8 +17,14 @@ def load(path):
     return json.loads(path.read_bytes())
 
 
-def comparable(profile):
+DYNAMIC_ORTHRUS_FIELDS = {"draft_window_tokens", "draft_window_policy", "compact_heap", "reserve_prefill",
+                          "dynamic_block", "entropy_wave_packing"}
+
+
+def comparable(profile, dynamic=False):
     excluded = {"cap", "draft_window_tokens", "draft_window_policy", "paged_history_nz", "dual", "paired_kv_pool"}
+    if dynamic:
+        excluded |= DYNAMIC_ORTHRUS_FIELDS
     if profile.get("mtp_backend") != "pypto":
         excluded.add("step")
     return {key: value for key, value in profile.items() if key not in excluded}
@@ -31,7 +37,7 @@ def entry(root, relative, raw, profile):
     record = load(path)["reports"].get(str(relative))
     if record is not None:
         require(record["sha256"] == digest(raw), f"{relative} changed after reuse")
-        require(comparable(record["profile"]) == comparable(profile), f"{relative} profile changed")
+        require(comparable(record["profile"], profile.get("dynamic_block", False)) == comparable(profile, profile.get("dynamic_block", False)), f"{relative} profile changed")
         require(load(root / relative)["provenance"]["core_profile"] == record["profile"],
                 f"{relative} provenance changed")
     return record
@@ -51,9 +57,16 @@ def reuse(source, dest, cards, counts, mtp_launch, head_hash, require_complete=F
         require(old_conversion == new_conversion, "checkpoint conversion differs")
     require((source / "cpuset.txt").read_bytes() == (dest / "cpuset.txt").read_bytes(), "CPU affinity differs")
     p, old = load(dest / "core-profile.json"), load(source / "core-profile.json")
-    require(comparable(p) == comparable(old), "launch profiles differ beyond verifier width/draft window")
+    dynamic = p.get("dynamic_block", False)
+    require(not dynamic or p.get("mtp_backend") == "pypto", "dynamic retake requires native MTP3")
+    require(comparable(p, dynamic) == comparable(old, dynamic), "launch profiles differ beyond verifier width/draft window")
     if require_complete:
-        require(p == old, "strict retake requires identical effective profile")
+        if dynamic:
+            require({k:v for k,v in p.items() if k not in DYNAMIC_ORTHRUS_FIELDS} ==
+                    {k:v for k,v in old.items() if k not in DYNAMIC_ORTHRUS_FIELDS},
+                    "dynamic-only retake changed a shared serving setting")
+        else:
+            require(p == old, "strict retake requires identical effective profile")
     fixture = json.loads(data)
     plan = core_profile.capacity_plan(fixture, p, counts)
     old_plan_path = source / "kv-effective.json"

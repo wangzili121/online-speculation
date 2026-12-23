@@ -204,7 +204,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_RING_FIX -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_RING_FIX -e CORE_DYNAMIC_QUICK -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -414,16 +414,22 @@ PY
     if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
         trained_block=$("$BENCH_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["block_size"])' \
             "$ORTHRUS_HEAD/manifest.json")
-        if [[ "$trained_block" == 32 || ( "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ) ]]; then
+        if [[ "$trained_block" == 32 || "${CORE_DYNAMIC_QUICK:-0}" == 1 || ( "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ) ]]; then
             # Copy a private serving tree for K32 compatibility and lightweight host acceptance counters.
             orthrus_source="$RUN_DIR/orthrus-k32-compat"
             compat_tmp=$(mktemp -d "$RUN_DIR/.k32-compat.XXXXXXXX")
             cp "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "$compat_tmp/"
             cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/serving" "$compat_tmp/"
             patches=()
-            if [[ "$trained_block" == 32 ]]; then patches+=(k32-trained-head.patch); fi
-            if [[ "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]]; then
-                patches+=(agentx-acceptance-histogram.patch)
+            if [[ "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
+                [[ "$PYPTO_REV" == "$PR23_DYNAMIC_QUICK_REV" ]]
+                cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/configs" "$compat_tmp/"
+                patches+=(dynamic-6780-compat.patch)
+            else
+                if [[ "$trained_block" == 32 ]]; then patches+=(k32-trained-head.patch); fi
+                if [[ "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]]; then
+                    patches+=(agentx-acceptance-histogram.patch)
+                fi
             fi
             for patch in "${patches[@]}"; do git -C "$compat_tmp" apply "$PWD/$patch"; done
             if [[ -d "$orthrus_source" ]]; then
@@ -598,6 +604,9 @@ start_pypto() {
         fi
         if [[ "${CORE_PAGED_HISTORY_NZ:-0}" == 1 ]]; then
             opts+=(-e TP4_PAGED_HISTORY_NZ=1)
+        fi
+        if [[ "$spec" == orthrus && "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
+            opts+=(-e ORTHRUS_DYNAMIC_BLOCK=1 -e ORTHRUS_ENTROPY_WAVE_PACKING=1)
         fi
         if [[ "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ]]; then
             if [[ "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]]; then
@@ -936,6 +945,16 @@ for arm in "${arms[@]}"; do
         sleep 2
     done
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out after 2400s\n" "$arm" >&2; exit 1; }
+    if [[ "$arm" == orthrus && "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
+        curl --noproxy '*' --silent --fail --max-time 10 "http://127.0.0.1:$PORT/metrics" >"$RUN_DIR/dynamic-ready.json"
+        "$BENCH_PYTHON" - "$RUN_DIR/dynamic-ready.json" <<'PYDYNAMIC'
+import json, sys
+spec = json.load(open(sys.argv[1]))['tp4']['speculative']
+if spec.get('dynamic_width', {}).get('widths') != [4, 8, 16] or spec.get('entropy_wave_packing') is not True:
+    raise SystemExit('Dynamic block and entropy wave packing did not initialize')
+print('Runtime verified: dynamic K4/K8/K16 and entropy wave packing', flush=True)
+PYDYNAMIC
+    fi
     if (( phase_lock )); then
         flock -u "$startup_fd"
         echo "Waiting for other startup to finish before timing $arm"

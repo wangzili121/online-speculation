@@ -74,6 +74,14 @@ async def counters(client, arm, profile=None, evidence=None):
                 "eight_request_rounds", "eight_tail_rounds", "eight_tail_tokens",
                 "eight_live_8_rounds"]
         counts = {key: int(metrics[key]) for key in keys if key in metrics}
+        if profile and profile.get("dynamic_block"):
+            dynamic = metrics.get("dynamic_width", {})
+            if dynamic.get("widths") != [4, 8, 16] or metrics.get("entropy_wave_packing") is not True:
+                raise ValueError("Dynamic-width runtime was not enabled")
+            for width in (4, 8, 16):
+                waves = dynamic["executed_waves"][str(width)]
+                counts[f"dynamic_k{width}_waves"] = sum(waves.values())
+                counts[f"dynamic_k{width}_request_rounds"] = sum(int(n)*v for n,v in waves.items())
         for phase in ("draft", "verify"):
             if phase + "_ms" in metrics and phase + "_ns" not in counts:
                 counts[phase + "_ns"] = round(metrics[phase + "_ms"] * 1e6)
