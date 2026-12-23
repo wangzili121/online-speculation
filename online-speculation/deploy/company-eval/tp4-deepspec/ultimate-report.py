@@ -61,7 +61,7 @@ def all_rows(root):
                     row['status']=audit.get('resource_status','REVIEW') if audit else 'MEASURED'
                     if audit and audit.get('resource_notes'): row['reason']=audit['resource_notes']
                     for arm,s in (('mtp3',ms),('orthrus',os)):
-                        for key in ('tok_s','ttft_ms_p50','tpot_ms_p50','tpot_ms_mean','draft_accepted_per_round','output_tokens','decode_grant_stalls','capacity_fallbacks','nonfinite_fallbacks','errors','cancelled'):
+                        for key in ('tok_s','ttft_ms_p50','tpot_ms_p50','tpot_ms_mean','draft_accepted_per_round','output_tokens','decode_grant_stalls','capacity_fallbacks','nonfinite_fallbacks','errors','cancelled','host_snapshot_spills','host_snapshot_restores'):
                             row[f'{arm}_{key}']=s.get(key)
                     waves=[os.get(f'dynamic_k{k}_waves',0) for k in (4,8,16)]
                     for k,v in zip((4,8,16),waves): row[f'K{k}_wave_pct']=100*v/sum(waves) if sum(waves) else None

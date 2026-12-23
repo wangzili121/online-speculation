@@ -40,7 +40,7 @@ def apply(root):
         ('entropy_wave_packing=self.entropy_wave_packing', '                      rounds=self.rounds, proposed=self.proposed, accepted=self.accepted,',
          '                      rounds=self.rounds, proposed=self.proposed, accepted=self.accepted,\n                      entropy_wave_packing=self.entropy_wave_packing,'),
         ('result["embedding_shard_bytes"]', '        if self.router is not None:\n            result["dynamic_width"] = self.router.stats()',
-         '        result["sharded_embedding"] = getattr(get_config(), "sharded_embedding", False)\n        if result["sharded_embedding"]:\n            result["embedding_shard_bytes"] = [int(shard.nbytes) for shard in self.runner.weights[0].shards]\n        if self.router is not None:\n            result["dynamic_width"] = self.router.stats()'),
+         '        result["sharded_embedding"] = getattr(get_config(), "sharded_embedding", False)\n        result["host_prefix_mirror_active"] = self.runner.prefix_mirrors is not None\n        result["effective_prefix_entries"] = self.runner.cache.max_prefix_entries\n        if result["sharded_embedding"]:\n            result["embedding_shard_bytes"] = [int(shard.nbytes) for shard in self.runner.weights[0].shards]\n        if self.router is not None:\n            result["dynamic_width"] = self.router.stats()'),
     ])
     update(root/'serving/orthrus/closed_loop/runtime.py', [
         ('runtime.accepted_histogram[count] += 1','        runtime.accepted += sum(accepted)\n        return answers',

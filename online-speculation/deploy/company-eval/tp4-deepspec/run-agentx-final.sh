@@ -11,13 +11,13 @@ export WORK=${WORK:-/workspace/models/wangzili/orthrus-eval-work}
 export BENCH_STATE="$WORK/tp4-deepspec"
 export MODEL_ROOT=/workspace/models/wangzili/Qwen3.8-27B HEAD_PT=/workspace/models/wangzili/best_tpf_draft
 export PYPTO_URL=https://github.com/wangzili121/Qwen3.8-27B.git
-export CORE_ULTIMATE=1 CORE_ULTIMATE_REV=1599444f05bd27aab0f8a77937d3750bc61671e8
+export CORE_ULTIMATE=1 CORE_ULTIMATE_REV=1a5426883d7820c0ebd17d40c92b8218718e0e89
 export CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1 CORE_ULTIMATE_MATCHED=0
 unset CORE_DYNAMIC_QUICK CORE_PR28_AGENTX_DUAL_F616 CORE_PR28_AGENTX_PREFIX_FIX CORE_PR28_AGENTX_NEXT_REV CORE_PR28_RING_FIX
 unset CORE_ORTHRUS_BASELINE CORE_RETAKE_BASELINE CORE_AGENTX_BASELINE CORE_MTP_BASELINE CORE_MTP_MATCH_LENGTH CORE_REQUIRE_MTP_REUSE CORE_RETAKE_NEW_HEAD
 unset CORE_PREFILL_RETAKE CORE_BALANCED_RETAKE CORE_PR27_SMOKE TP4_HOST_PROFILE TP4_MTP_PREFILL_PRESSURE PYPTO_REV PYPTO_REPO ORTHRUS_HEAD
 unset ORTHRUS_WIDTH_CALIBRATION ORTHRUS_DRAFT_BLOCK_ROWS
-export TP4_ORTHRUS_COMPACT_HEAP=1 TP4_ORTHRUS_SHARDED_EMBEDDING=1 TP4_ORTHRUS_RESERVE_PREFILL=0
+export TP4_ORTHRUS_COMPACT_HEAP=1 TP4_ORTHRUS_SHARDED_EMBEDDING=1 TP4_ORTHRUS_RESERVE_PREFILL=0 TP4_ORTHRUS_HOST_PREFIX_MIRROR=0
 export ORTHRUS_DYNAMIC_BLOCK=1 ORTHRUS_ENTROPY_WAVE_PACKING=1
 export CORE_PR28_AGENTX_FIXED=1 CORE_AGENTX_SERVER_SLOTS=32 CORE_AGENTX_KV_BUDGET=1835008 CORE_GROUPED_CLOSED=1
 export CORE_PAGED_HISTORY_NZ=1 CORE_DRAFT_WINDOW_TOKENS=8192 CORE_DRAFT_WINDOW_POLICY=mean
@@ -60,7 +60,7 @@ done
 export PYPTO_IMAGE=$(cat "$BENCH_STATE/pypto-image")
 repo="$BENCH_STATE/serving-$CORE_SOURCE_REV"
 mkdir -p "$repo"
-exec 6>"$BENCH_STATE/final-1599444-source.lock"
+exec 6>"$BENCH_STATE/final-1a54268-source.lock"
 flock -w 120 6
 if [[ ! -d "$repo/.git" ]]; then git init -q "$repo"; fi
 if ! git -C "$repo" cat-file -e "$CORE_SOURCE_REV^{commit}" 2>/dev/null; then
@@ -88,14 +88,15 @@ formal="$RUN_DIR/formal-c32"
 mkdir -p "$formal/orthrus-run"
 [[ ! -e "$formal/orthrus-run/orthrus/c32/validation.json" ]] || { echo 'Result already exists; use a new run directory'; exit 2; }
 if [[ "$mode" == official ]]; then
-    python3 agentx-final-report.py "$RUN_DIR" --prepare "$base/formal-c32" "$previous" "$DYNAMIC_AGENTX/agentx/formal-c32"
+    prior_final=$(cat "$WORK/results/latest-agentx-1599444-official.txt")
+    python3 agentx-final-report.py "$RUN_DIR" --prepare "$base/formal-c32" "$previous" "$DYNAMIC_AGENTX/agentx/formal-c32" "$prior_final/formal-c32"
     ln -sfn "$base/formal-c32/mtp3" "$formal/mtp3"
 else
-    official=$(cat "$WORK/results/latest-agentx-1599444-official.txt")
+    official=$(cat "$WORK/results/latest-agentx-1a54268-official.txt")
     cmp "$RUN_DIR/head-conversion.json" "$official/head-conversion.json"
     python3 - "$official/formal-c32/orthrus/c32/validation.json" <<'PY'
 import json,sys
-r=json.load(open(sys.argv[1])); assert r['valid'] and r['submission_valid'], 'Official 1800s has not passed'
+r=json.load(open(sys.argv[1])); assert r['valid'] and r['submission_valid'] and r.get('host_prefix_mirror_zero') is True, 'Official 1800s has not passed with zero host copies'
 PY
     manifest="$PREVIOUS_AGENTX/0123/fixed/formal-c32/orthrus-run/orthrus/c32/fixed-trees.json"
     if [[ -s "$manifest" ]]; then cp "$manifest" "$formal/orthrus-run/expected-fixed-trees.json"; fi

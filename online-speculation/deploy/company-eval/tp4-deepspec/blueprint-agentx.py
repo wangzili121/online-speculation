@@ -102,7 +102,7 @@ def run(args):
             graph = deployment["orthrus_config"]
             if os.getenv("CORE_ULTIMATE") == "1":
                 check_ultimate_agentx(initial, deployment)
-                print("Ultimate AgentX runtime verified: 1,835,008 live KV, 1G/4G rings, sharded embedding and dynamic widths", flush=True)
+                print("Ultimate AgentX runtime verified: 1,835,008 live KV, 1G/4G rings, sharded embedding, dynamic widths, 32 resident prefix states, host copies disabled", flush=True)
             else:
                 if not graph.get("compact_heap") or graph.get("reserve_prefill") is not False:
                     raise ValueError("Orthrus compact heap or prefill reservation differs from contract")
@@ -192,6 +192,11 @@ def run(args):
                 v = rank.get("sampled_peak_hbm_bytes") or rank.get("used_hbm_bytes")
                 if isinstance(v, (int, float)) and v > 0:
                     peak.append(v / 2**30)
+        host_prefix_mirror_zero = None
+        if os.getenv("CORE_ULTIMATE") == "1" and deployment["arm"] == "orthrus":
+            boundaries = [read_json(cell / f"metrics-{b}.txt") for b in ("before", "after")]
+            host_prefix_mirror_zero = all(ultimate_host_mirror_disabled(x) for x in boundaries)
+            valid = valid and host_prefix_mirror_zero
         error_count = data.get("error_request_count", {}).get("avg") or 0
         # A short unsafe-override profile remains exploratory, even if it completes.
         probe_pass = bool(probe and data and completed > 0 and error_count == 0 and peak
@@ -201,6 +206,7 @@ def run(args):
             completed=completed, submission_valid=metadata.get("submission_valid"),
             invalid_reasons=metadata.get("submission_invalid_reasons"), errors=data.get("error_summary"),
             fixed_tree_replay=fixed32, fixed_validation=fixed_validation,
+            host_prefix_mirror_zero=host_prefix_mirror_zero,
         ))
         if light and valid:
             # AIPerf records export already contains source and tree identities.
@@ -225,6 +231,13 @@ def run(args):
         raise SystemExit(f"Invalid AgentX cells: {failed}")
 
 
+def ultimate_host_mirror_disabled(snapshot):
+    tp = snapshot.get("tp4", {})
+    spec, cache = tp.get("speculative", {}), tp.get("cache", {})
+    return (spec.get("host_prefix_mirror_active") is False and spec.get("effective_prefix_entries") == 32
+            and cache.get("host_snapshot_spills") == 0 and cache.get("host_snapshot_restores") == 0)
+
+
 def check_ultimate_agentx(snapshot, deployment):
     """Check the actual initialized engine before the client opens its timing window."""
     graph = deployment["orthrus_config"]
@@ -244,7 +257,7 @@ def check_ultimate_agentx(snapshot, deployment):
     env = deployment["server_launch"]["environment"]
     expected_env = dict(TP4_ORTHRUS_COMPACT_HEAP="1", TP4_ORTHRUS_SHARDED_EMBEDDING="1",
                         ORTHRUS_DYNAMIC_BLOCK="1", ORTHRUS_ENTROPY_WAVE_PACKING="1",
-                        TP4_ORTHRUS_RESERVE_PREFILL="0", TP4_PAGED_HISTORY_NZ="1")
+                        TP4_ORTHRUS_RESERVE_PREFILL="0", TP4_PAGED_HISTORY_NZ="1", TP4_ORTHRUS_HOST_PREFIX_MIRROR="0")
     if any(env.get(k) != v for k,v in expected_env.items()) or env.get("TP4_HOST_PROFILE") == "1":
         raise ValueError("Ultimate AgentX launch environment differs from contract")
     tp = snapshot["tp4"]
@@ -255,6 +268,8 @@ def check_ultimate_agentx(snapshot, deployment):
             any(rank.get("target_kv_pool_bytes") != graph["kv_bytes_per_rank"] for rank in tp["memory"])):
         raise ValueError(f"Ultimate AgentX actual KV capacity differs: {live} live tokens")
     check_compact_ring(snapshot)
+    if not ultimate_host_mirror_disabled(snapshot):
+        raise ValueError("Host mirrors must be disabled with 32 effective resident prefix states")
     spec = tp["speculative"]
     # A BF16 full-vocabulary embedding is split along hidden width across four ranks.
     expected_shard_bytes = 248320 * 1280 * 2

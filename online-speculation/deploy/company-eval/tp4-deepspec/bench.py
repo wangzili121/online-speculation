@@ -56,7 +56,8 @@ async def counters(client, arm, profile=None, evidence=None):
     response = await client.get("/metrics")
     response.raise_for_status()
     if arm.startswith("orthrus"):
-        metrics = response.json()["tp4"]["speculative"]
+        snapshot = response.json()["tp4"]
+        metrics = snapshot["speculative"]
         if ((metrics["method"], metrics["block_size"]) != ("orthrus", 16)
                 or metrics.get("verify_mode", "direct") != "direct"):
             raise ValueError("Expected Orthrus K16 with direct commit")
@@ -83,6 +84,11 @@ async def counters(client, arm, profile=None, evidence=None):
                 waves = dynamic["executed_waves"][str(width)]
                 counts[f"dynamic_k{width}_waves"] = sum(waves.values())
                 counts[f"dynamic_k{width}_request_rounds"] = sum(int(n)*v for n,v in waves.items())
+        if profile and profile.get("matched_native_both"):
+            cache = snapshot["cache"]
+            if metrics.get("host_prefix_mirror_active") is not False or any(cache.get(k) != 0 for k in ("host_snapshot_spills", "host_snapshot_restores")):
+                raise ValueError("Ultimate benchmark unexpectedly used host prefix mirrors")
+            counts.update(host_snapshot_spills=0, host_snapshot_restores=0)
         for phase in ("draft", "verify"):
             if phase + "_ms" in metrics and phase + "_ns" not in counts:
                 counts[phase + "_ns"] = round(metrics[phase + "_ms"] * 1e6)

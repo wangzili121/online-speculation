@@ -615,6 +615,9 @@ start_pypto() {
         if [[ "$spec" == orthrus && ( "${CORE_DYNAMIC_QUICK:-0}" == 1 || "${CORE_ULTIMATE:-0}" == 1 ) ]]; then
             opts+=(-e ORTHRUS_DYNAMIC_BLOCK=1 -e ORTHRUS_ENTROPY_WAVE_PACKING=1)
         fi
+        if [[ "$spec" == orthrus && "${CORE_ULTIMATE:-0}" == 1 ]]; then
+            opts+=(-e TP4_ORTHRUS_HOST_PREFIX_MIRROR=0)
+        fi
         if [[ "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ]]; then
             if [[ "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]]; then
                 opts+=(-e TP4_HBM_SAMPLE_BATCHES=0 -e AGENTX_LIGHT_CAPTURE=1)
@@ -956,11 +959,15 @@ for arm in "${arms[@]}"; do
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out after 2400s\n" "$arm" >&2; exit 1; }
     if [[ "$arm" == orthrus && ( "${CORE_DYNAMIC_QUICK:-0}" == 1 || "${CORE_ULTIMATE:-0}" == 1 ) ]]; then
         curl --noproxy '*' --silent --fail --max-time 10 "http://127.0.0.1:$PORT/metrics" >"$RUN_DIR/dynamic-ready.json"
-        "$BENCH_PYTHON" - "$RUN_DIR/dynamic-ready.json" <<'PYDYNAMIC'
+        "$BENCH_PYTHON" - "$RUN_DIR/dynamic-ready.json" "${CORE_ULTIMATE:-0}" <<'PYDYNAMIC'
 import json, sys
 spec = json.load(open(sys.argv[1]))['tp4']['speculative']
 if spec.get('dynamic_width', {}).get('widths') != [4, 8, 16] or spec.get('entropy_wave_packing') is not True:
     raise SystemExit('Dynamic block and entropy wave packing did not initialize')
+if sys.argv[2] == '1':
+    cache = json.load(open(sys.argv[1]))['tp4']['cache']
+    if spec.get('host_prefix_mirror_active') is not False or any(cache.get(k) != 0 for k in ('host_snapshot_spills','host_snapshot_restores')):
+        raise SystemExit('Host prefix mirror is not confirmed disabled')
 print('Runtime verified: dynamic K4/K8/K16 and entropy wave packing', flush=True)
 PYDYNAMIC
     fi

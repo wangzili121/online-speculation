@@ -8,7 +8,9 @@ case "$mode/$node" in
  benchmark/node8|agentx/node7) ;;
  *) echo "Expected benchmark on node8 or agentx on node7 (got $mode/$node)" >&2; exit 2 ;;
 esac
-: "${CORE_ULTIMATE_REV:?Set the approved final full 4cardtp4 commit SHA}" "${RUN_DIR:?Set a campaign directory}"
+: "${RUN_DIR:?Set a campaign directory}"
+export CORE_ULTIMATE_REV=1a5426883d7820c0ebd17d40c92b8218718e0e89
+export TP4_ORTHRUS_HOST_PREFIX_MIRROR=0
 export CORE_ULTIMATE=1 CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto CORE_WAVE5_PAIR=1
 unset CORE_DYNAMIC_QUICK CORE_PR28_AGENTX_FIXED CORE_PR28_AGENTX_DUAL_F616 CORE_PR28_AGENTX_PREFIX_FIX CORE_PR28_AGENTX_NEXT_REV
 unset CORE_PREFILL_RETAKE CORE_BALANCED_RETAKE CORE_PR28_RING_FIX CORE_MTP_MATCH_LENGTH CORE_ORTHRUS_BASELINE CORE_MTP_BASELINE CORE_RETAKE_BASELINE CORE_AGENTX_BASELINE CORE_REQUIRE_MTP_REUSE CORE_RETAKE_NEW_HEAD CORE_PR27_SMOKE
@@ -22,7 +24,9 @@ if [[ "$mode" == agentx ]]; then
 else
     export BENCH_STATE=${BENCH_STATE:-$WORK/tp4-ultimate-$node}
 fi
-export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$old_state/pypto-image")}
+image_receipt="$BENCH_STATE/pypto-image"
+if [[ ! -s "$image_receipt" ]]; then image_receipt="$old_state/pypto-image"; fi
+export PYPTO_IMAGE=${PYPTO_IMAGE:-$(cat "$image_receipt")}
 export PYPTO_IMAGE=$(docker image inspect --format '{{.Id}}' "$PYPTO_IMAGE")
 export BENCH_PYTHON=${BENCH_PYTHON:-python3}
 export NPU_DEVICES=${NPU_DEVICES:-0,1,2,3}
