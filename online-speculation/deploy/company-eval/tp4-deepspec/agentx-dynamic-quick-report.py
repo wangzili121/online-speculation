@@ -148,7 +148,7 @@ def progress(root):
     table=root/'agentx-comparison.tsv'
     if table.is_file():
         for r in csv.DictReader(table.open(), delimiter='\t'):
-            print(f"AgentX {r['version']} {r['cards']}: {r['tok_s']}t/s vsMTP3 {r['vs_mtp3_pct']}% "
+            print(f"AgentX {r['version']} {r['cards']}: {r['tok_s']}t/s vsMTP3 {r['vs_mtp3_pct']}% vsf616 {r['vs_f616_pct']}% "
                   f"TTFT {r['TTFT_p50_ms']}/{r['TTFT_p95_ms']}ms TPOT {r['TPOT_p50_ms']}/{r['TPOT_p95_ms']}ms "
                   f"接受 {r['accepted_round']} K4/8/16 {r['K4_wave_pct']}/{r['K8_wave_pct']}/{r['K16_wave_pct']}% "
                   f"HBM {r['HBM_GiB']}GiB 错误/stalls {r['errors']}/{r['stalls']} valid={r['valid']}")
