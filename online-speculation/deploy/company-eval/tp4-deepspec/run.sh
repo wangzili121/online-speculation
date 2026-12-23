@@ -204,7 +204,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_RING_FIX -e CORE_DYNAMIC_QUICK -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_RING_FIX -e CORE_DYNAMIC_QUICK -e CORE_ULTIMATE -e CORE_ULTIMATE_MATCHED -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -414,14 +414,19 @@ PY
     if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
         trained_block=$("$BENCH_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["block_size"])' \
             "$ORTHRUS_HEAD/manifest.json")
-        if [[ "$trained_block" == 32 || "${CORE_DYNAMIC_QUICK:-0}" == 1 || ( "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ) ]]; then
+        if [[ "$trained_block" == 32 || "${CORE_ULTIMATE:-0}" == 1 || "${CORE_DYNAMIC_QUICK:-0}" == 1 || ( "$BENCH_SUITE" == agentx && "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ) ]]; then
             # Copy a private serving tree for K32 compatibility and lightweight host acceptance counters.
             orthrus_source="$RUN_DIR/orthrus-k32-compat"
             compat_tmp=$(mktemp -d "$RUN_DIR/.k32-compat.XXXXXXXX")
             cp "$PYPTO_REPO/$PYPTO_SUBDIR/run.sh" "$compat_tmp/"
             cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/serving" "$compat_tmp/"
             patches=()
-            if [[ "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
+            if [[ "${CORE_ULTIMATE:-0}" == 1 ]]; then
+                [[ "$PYPTO_REV" == "$CORE_ULTIMATE_REV" ]]
+                cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/configs" "$compat_tmp/"
+                "$BENCH_PYTHON" ultimate-compat.py "$compat_tmp"
+                patches+=(ultimate-compat.py)
+            elif [[ "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
                 [[ "$PYPTO_REV" == "$PR23_DYNAMIC_QUICK_REV" ]]
                 cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/configs" "$compat_tmp/"
                 patches+=(dynamic-6780-compat.patch)
@@ -431,7 +436,9 @@ PY
                     patches+=(agentx-acceptance-histogram.patch)
                 fi
             fi
-            for patch in "${patches[@]}"; do git -C "$compat_tmp" apply "$PWD/$patch"; done
+            if [[ "${CORE_ULTIMATE:-0}" != 1 ]]; then
+                for patch in "${patches[@]}"; do git -C "$compat_tmp" apply "$PWD/$patch"; done
+            fi
             if [[ -d "$orthrus_source" ]]; then
                 diff -qr -x __pycache__ "$compat_tmp" "$orthrus_source"
                 rm -rf -- "$compat_tmp"
@@ -605,7 +612,7 @@ start_pypto() {
         if [[ "${CORE_PAGED_HISTORY_NZ:-0}" == 1 ]]; then
             opts+=(-e TP4_PAGED_HISTORY_NZ=1)
         fi
-        if [[ "$spec" == orthrus && "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
+        if [[ "$spec" == orthrus && ( "${CORE_DYNAMIC_QUICK:-0}" == 1 || "${CORE_ULTIMATE:-0}" == 1 ) ]]; then
             opts+=(-e ORTHRUS_DYNAMIC_BLOCK=1 -e ORTHRUS_ENTROPY_WAVE_PACKING=1)
         fi
         if [[ "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ]]; then
@@ -615,7 +622,9 @@ start_pypto() {
                 opts+=(-e TP4_HBM_SAMPLE_BATCHES=32)
             fi
         fi
-        if [[ "$spec" == orthrus && ( "${CORE_PR28_AGENTX_FIXED:-0}" == 1 ||
+        if [[ "$spec" == orthrus && "${CORE_ULTIMATE:-0}" == 1 && "$EVAL_CONTEXT" == 262144 ]]; then
+            opts+=(-e TP4_ORTHRUS_COMPACT_HEAP=1)
+        elif [[ "$spec" == orthrus && ( "${CORE_PR28_AGENTX_FIXED:-0}" == 1 ||
               ( "${CORE_PR28_RING_FIX:-0}" == 1 && "$EVAL_CONTEXT" == 262144 &&
                 "$STEP_BUDGET" == 4096 && "$dual_view" == 0 ) ) ]]; then
             opts+=(-e TP4_ORTHRUS_COMPACT_HEAP=1 -e TP4_ORTHRUS_RESERVE_PREFILL=0)
@@ -945,7 +954,7 @@ for arm in "${arms[@]}"; do
         sleep 2
     done
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out after 2400s\n" "$arm" >&2; exit 1; }
-    if [[ "$arm" == orthrus && "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
+    if [[ "$arm" == orthrus && ( "${CORE_DYNAMIC_QUICK:-0}" == 1 || "${CORE_ULTIMATE:-0}" == 1 ) ]]; then
         curl --noproxy '*' --silent --fail --max-time 10 "http://127.0.0.1:$PORT/metrics" >"$RUN_DIR/dynamic-ready.json"
         "$BENCH_PYTHON" - "$RUN_DIR/dynamic-ready.json" <<'PYDYNAMIC'
 import json, sys
@@ -1003,7 +1012,7 @@ PYMETA
             # The client container has no NPU devices.
             client_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
                 --entrypoint "$AIPERF_CLIENT/bin/python"
-                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_AGENTX_FIXED -e AGENTX_LIGHT_CAPTURE -e AGENTX_FIXED32 -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
+                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_AGENTX_FIXED -e CORE_ULTIMATE -e AGENTX_LIGHT_CAPTURE -e AGENTX_FIXED32 -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
                 -e "HF_HOME=$BENCH_STATE/aiperf" -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub"
                 -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1
                 -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf" -v "$PWD:$PWD:ro"

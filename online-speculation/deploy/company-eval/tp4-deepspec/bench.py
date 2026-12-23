@@ -15,6 +15,7 @@ import core_profile
 import native_mtp
 import reuse_orthrus
 import retake_baseline
+import ultimate_match
 import kv_audit
 from prepare import CONTEXT, DATASETS, OUTPUT, REVISION, digest, write_json
 
@@ -273,6 +274,10 @@ async def run(args):
     if not profile and (fixture["revision"], fixture["context"], fixture["max_tokens"]) != (REVISION, CONTEXT, OUTPUT):
         raise ValueError("Expected the pinned DeepSpec fixture")
     audit = profile and profile.get("resource_audit")
+    match_both = bool(profile and profile.get("matched_native_both"))
+    if match_both and (not native_mtp.enabled() or args.smoke or args.arm not in ("mtp3", "orthrus")):
+        raise ValueError("Equal-length native evaluation requires the complete paired benchmark")
+    fixed_rows, reference_hashes = {}, {}
     plan = core_profile.capacity_plan(fixture, profile, args.concurrency) if audit else {}
     header = result_header(data, fixture, args.smoke, args.cards, args.length_reference is not None)
     if profile:
@@ -313,13 +318,39 @@ async def run(args):
             response.raise_for_status()
             if native_mtp.enabled():
                 kv = kv_audit.native_mtp_capacity(response.json())
-                page, available = 128, kv["admission_budget_pages"] * 128
+                page, available = 128, min(kv["admission_budget_pages"],kv["pool_pages"]-1) * 128
             else:
                 kv = kv_audit.vllm_config(response.text)
                 page = kv.get("effective_attention_block_size") or kv.get("block_size")
                 available = kv.get("kv_cache_size_tokens")
+            if match_both:
+                # Preflight both usable pools. The final live Orthrus capacity is
+                # measured before its own timed cells and can only reduce this plan.
+                graph = json.loads((args.output / "pypto-config.json").read_bytes())["orthrus"]
+                watermark = 16 if profile["context"] > CONTEXT else 0
+                available = min(profile["kv"], available, (graph["pool_pages"] - 1 - watermark)*128)
+                actual_receipt = args.output / "actual-common-kv.json"
+                if actual_receipt.is_file():
+                    available = min(available, json.loads(actual_receipt.read_bytes())["tokens"])
+                selected = os.getenv("CORE_CELLS", "").split(",") if os.getenv("CORE_CELLS") else list(plan)
+                for dataset in dict.fromkeys(cell.rsplit("/c", 1)[0] for cell in selected):
+                    input_rows = fixture["rows"][dataset]
+                    path = ultimate_match.ref_path(args.output, dataset)
+                    if not path.exists():
+                        candidates = [c for c in args.concurrency if f"{dataset}/c{c}" in plan and
+                                      len(input_rows)>=c and core_profile.required_tokens(input_rows,c,max_tokens,128)<=available]
+                        if not candidates:
+                            continue
+                        ref_c = max(candidates)
+                        print(f"MTP3 natural length reference {dataset} c{ref_c} ({len(input_rows)} requests)", flush=True)
+                        records, _, _ = await cohort(client,args,input_rows,ref_c,max_tokens,fixture["eos"],progress=True)
+                        path.parent.mkdir(parents=True,exist_ok=True)
+                        ref_prov = dict(header, arm="mtp3",dataset=dataset,concurrency=ref_c,launch=args.launch_identity,output_policy="natural")
+                        write_json(path,dict(provenance=ref_prov,requests=records))
+                    fixed_rows[dataset],reference_hashes[dataset]=ultimate_match.validate_reference(path,dataset,input_rows,header,args.launch_identity)
+                plan = ultimate_match.fixed_plan(fixture,profile,args.concurrency,fixed_rows,available)
             for cell, entry in plan.items():
-                if entry["status"] != "READY" or not (page and available):
+                if match_both or entry["status"] != "READY" or not (page and available):
                     continue
                 dataset, concurrency = cell.rsplit("/c", 1)
                 needed = core_profile.required_tokens(fixture["rows"][dataset], int(concurrency),
@@ -338,6 +369,21 @@ async def run(args):
             write_json(effective_plan, plan)
         elif audit:
             plan = json.loads(effective_plan.read_bytes())
+            if match_both:
+                response = await client.get("/metrics")
+                response.raise_for_status()
+                cache=response.json()["tp4"]["cache"]
+                available=min(profile["kv"],cache["admission_budget_pages"]*128,
+                              (cache["free_blocks"]+cache["used_blocks"]-cache["admission_watermark_pages"])*128)
+                prior_budget = min(entry['budget'] for entry in plan.values())
+                available = min(available,prior_budget)
+                write_json(args.output/"actual-common-kv.json",dict(tokens=available))
+                for dataset in dict.fromkeys(cell.rsplit("/c",1)[0] for cell in plan):
+                    path=ultimate_match.ref_path(args.output,dataset)
+                    if path.is_file():
+                        fixed_rows[dataset],reference_hashes[dataset]=ultimate_match.validate_reference(path,dataset,fixture["rows"][dataset],header)
+                plan=ultimate_match.fixed_plan(fixture,profile,args.concurrency,fixed_rows,available)
+                write_json(effective_plan,plan)
         names = core_profile.datasets(fixture, profile, args.smoke) if profile else (
             ("gsm8k", "livecodebench") if args.smoke else DATASETS)
         requested = os.getenv("CORE_CELLS", "")
@@ -370,6 +416,9 @@ async def run(args):
                 path = args.output / args.arm / dataset / f"c{concurrency}.json"
                 provenance = dict(arm=args.arm, dataset=dataset, concurrency=concurrency,
                                   launch=args.launch_identity, length_reference_sha256=reference_hash, **header)
+                if match_both:
+                    rows=fixed_rows[dataset]
+                    provenance.update(output_policy=ultimate_match.POLICY,length_reference_sha256=reference_hashes[dataset])
                 matched_native = (native_mtp.enabled() and (args.output/"orth-reuse.json").is_file()
                                   and args.arm == "mtp3")
                 if os.getenv("CORE_MTP_MATCH_LENGTH") == "1" and (args.arm == "orthrus" or matched_native):
@@ -436,6 +485,8 @@ async def run(args):
                     if stats.get("nonfinite_fallbacks", 0) or stats.get("eight_tail_tokens", 0):
                         raise ValueError(f"{dataset}: invalid M64 shortlist or acceptance above seven")
                     m64_dispatches += stats.get("eight_target_dispatches", 0)
+                if match_both and [(r["id"],r["completion_tokens"]) for r in records] != [(r["id"],r["fixed_output_tokens"]) for r in rows]:
+                    raise ValueError("Fixed native output lengths differ")
                 summary = summarize(records, wall_s, stats)
                 summary["client_peak_in_flight"] = peak
                 write_json(path, dict(provenance=provenance, model=model, health=health,
@@ -536,6 +587,11 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
             if any(base["provenance"][k] != orthrus["provenance"][k] for k in compared):
                 raise ValueError(f"Unmatched settings for {dataset} c{active}")
             left, right = base["requests"], orthrus["requests"]
+            matched_rows_for_audit = None
+            if core and profile.get("matched_native_both"):
+                native_header = dict(base["provenance"],core_profile=profile)
+                matched_rows_for_audit, ref_hash = ultimate_match.validate_reference(ultimate_match.ref_path(output,dataset),dataset,fixture["rows"][dataset],native_header,base["provenance"]["launch"])
+                ultimate_match.check_results(base,orthrus,matched_rows_for_audit,ref_hash)
             if [x["id"] for x in left] != [x["id"] for x in right]:
                 raise ValueError(f"Unmatched requests for {dataset} c{active}")
             row = dict(dataset=dataset, concurrency=active, requests=len(left))
@@ -557,7 +613,7 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
                                                      and a["output_ids_sha256"] != b["output_ids_sha256"])
                                                 for a, b in zip(left, right)))
             if audit:
-                inputs = fixture["rows"][dataset]
+                inputs = matched_rows_for_audit if matched_rows_for_audit is not None else fixture["rows"][dataset]
                 if smoke:
                     inputs = inputs[:active]
                 if (base["provenance"]["fixture_sha256"] != fixture_hash
@@ -604,6 +660,8 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
         writer.writeheader()
         writer.writerows(table)
     output_policy = "按串行 AR 的逐题输出长度生成，忽略 EOS" if length_reference else "自然 EOS"
+    if core and profile.get("matched_native_both"):
+        output_policy = "两端忽略 EOS，按同一原生 MTP3 自然输出长度向量逐题等长"
     if os.getenv("CORE_MTP_MATCH_LENGTH") == "1":
         output_policy = ("原生 MTP3 按阶段 1 已冻结的 Orthrus 逐题输出长度生成，忽略 EOS；复用阶段 1 Orthrus 实测"
                          if (output/"orth-reuse.json").is_file() else

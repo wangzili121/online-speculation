@@ -22,7 +22,7 @@ LONG_POOLS = (532480, LARGE_POOL, 1056768)
 
 
 def required_tokens(rows, count, output, page):
-    lengths = sorted((len(r["tokens"]) + output for r in rows), reverse=True)
+    lengths = sorted((len(r["tokens"]) + r.get("fixed_output_tokens", output) for r in rows), reverse=True)
     return sum((n + page - 1) // page * page for n in lengths[:count])
 
 
@@ -51,8 +51,9 @@ def profile(suite, counts, fixture=None):
         raise ValueError(f"Expected one of {SUITES}")
     if not counts or len(set(counts)) != len(counts) or not set(counts) <= {1, 2, 4, 8, 16, 32}:
         raise ValueError("Expected distinct C1/2/4/8/16/32")
-    slots = max(8, max(counts))
-    if slots > 8 and len(counts) != 1:
+    ultimate = os.getenv("CORE_ULTIMATE") == "1"
+    slots = 32 if ultimate else max(8, max(counts))
+    if not ultimate and slots > 8 and len(counts) != 1:
         raise ValueError("Use separate service launches for the 8, 16 and 32 slot graphs")
     short = suite not in LONG
     dual = slots >= 16 and suite != "w16"
@@ -76,6 +77,8 @@ def profile(suite, counts, fixture=None):
         # Choose the smallest pool covering all cohorts that can fit.
         demand = max((n for n in demands if n <= choices[-1]), default=0)
         kv = next(n for n in choices if demand <= n)
+    if ultimate:
+        kv = min(1835008, (CONTEXT if short else 262144) * slots)
     sizes = [n for n in (1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128) if n <= slots * 4]
     launch = dict(suite=suite, slots=slots, context=CONTEXT if short else 262144,
                   vllm_capture_sizes=sizes, vllm_async=True,
@@ -112,8 +115,14 @@ def profile(suite, counts, fixture=None):
         launch["cache_task_args"] = False
     if os.getenv("CORE_PR28_RING_FIX") == "1" and not short and not dual:
         launch.update(compact_heap=True, reserve_prefill=False)
-    if os.getenv("CORE_DYNAMIC_QUICK") == "1":
+    if os.getenv("CORE_DYNAMIC_QUICK") == "1" or ultimate:
         launch.update(dynamic_block=True, entropy_wave_packing=True)
+    if ultimate:
+        if dual:
+            raise ValueError("Ultimate profile requires grouped closed-loop")
+        if not short:
+            launch["compact_heap"] = True
+        launch["matched_native_both"] = os.getenv("CORE_ULTIMATE_MATCHED") == "1"
     if os.getenv("CORE_WAVE5_PAIR") == "1":
         launch["paired_kv_pool"] = True
     if native_mtp.enabled():
@@ -155,11 +164,15 @@ def blueprint_profile(counts, context, output, prefix, *, agentx_width=8):
         p["prefix_entries"] = 64
     if os.getenv("CORE_PR28_AGENTX_FIXED") == "1":
         allowed_kv = (1638400, 1703936) if (server_slots == "8" and os.getenv("CORE_PR28_AGENTX_DUAL_F616") == "1") else (1638400,)
+        if os.getenv("CORE_ULTIMATE") == "1":
+            allowed_kv = (1835008,)
         if p["kv"] not in allowed_kv or (p["slots"], p["context"], p["step"], p["dual"], p["cap"],
                 p.get("draft_window_tokens"), p.get("draft_window_policy"), p.get("prefix_entries"),
                 p.get("paged_history_nz")) != (int(server_slots or "32"), 262144, 4096, False, 15, 8192, "mean", 64, True):
             raise ValueError("Expected the validated de2fd45 AgentX compact-heap profile")
-        p.update(compact_heap=True, reserve_prefill=False)
+        p["compact_heap"] = True
+        if os.getenv("CORE_ULTIMATE") != "1":
+            p["reserve_prefill"] = False
     return p
 
 
@@ -203,7 +216,9 @@ def check_config(cfg, p, *, legacy_c1=False):
         if p.get("prefix_entries"):
             expected.update(prefix_cache_entries=p["prefix_entries"], prefix_cache_policy="lru")
         if "compact_heap" in p:
-            graph.update(compact_heap=p["compact_heap"], reserve_prefill=p["reserve_prefill"])
+            graph["compact_heap"] = p["compact_heap"]
+            if "reserve_prefill" in p:
+                graph["reserve_prefill"] = p["reserve_prefill"]
         if p.get("dynamic_block"):
             graph.update(dynamic_block=True, entropy_wave_packing=True, dynamic_widths=[4, 8, 16])
         if p.get("prefix") and p["dual"]:

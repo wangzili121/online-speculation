@@ -39,6 +39,10 @@ if [[ -n "${CONCURRENCY:-}" ]]; then
     if [[ -n "$small" ]]; then groups+=("$small"); fi
     if (( ${#wide[@]} )); then groups+=("${wide[@]}"); fi
 fi
+if [[ "${CORE_ULTIMATE:-0}" == 1 ]]; then
+    : "${CONCURRENCY:?Ultimate campaign requires explicit ordered concurrencies}"
+    groups=("$CONCURRENCY")
+fi
 : "${RUN_DIR:?Choose a result directory}" "${NPU_DEVICES:?Select four physical A2 cards}"
 for group in "${groups[@]}"; do
     "${BENCH_PYTHON:-python3}" core_profile.py "$CORE_SUITE" "$group" --preview "${preview[@]}"
@@ -62,6 +66,16 @@ for group in "${groups[@]}"; do
     name="c${group//,/-}"
     echo "$CORE_SOURCE_REV $CORE_SUITE $mode $group on $NPU_DEVICES"
     printf '%s\tRUNNING\n' "$name" >> "$root/status.tsv"
+    if [[ "${CORE_ULTIMATE_MATCHED:-0}" == 1 && -n "${ULTIMATE_REUSE_ROOT:-}" ]]; then
+        "$BENCH_PYTHON" - "$ULTIMATE_REUSE_ROOT/$CORE_SUITE/${root##*/}/$name" "$root/$name" "$CORE_REPLAY_FIXTURE" "$CORE_SUITE" "$group" "$NPU_DEVICES" "$PYPTO_IMAGE" <<'PYSEED'
+import sys,socket,json
+from pathlib import Path
+import ultimate_match,core_profile
+source,dest,fixture=map(Path,sys.argv[1:4]);suite,counts,cards,image=sys.argv[4:]
+p=core_profile.profile(suite,tuple(map(int,counts.split(','))),json.loads(fixture.read_bytes()))
+print('Reused equal-length MTP3 cells:',ultimate_match.seed_baseline(source,dest,fixture,p,socket.gethostname(),cards,image))
+PYSEED
+    fi
     if ! RUN_DIR="$root/$name" CONCURRENCY="$group" bash run.sh "$mode"; then
         printf '%s\tFAILED\n' "$name" | tee -a "$root/status.tsv"
         exit 1

@@ -100,10 +100,21 @@ def run(args):
             check_full_mtp3(initial)
         if os.getenv("CORE_PR28_AGENTX_FIXED") == "1" and deployment["arm"] == "orthrus":
             graph = deployment["orthrus_config"]
-            if not graph.get("compact_heap") or graph.get("reserve_prefill") is not False:
-                raise ValueError("Orthrus compact heap or prefill reservation differs from contract")
-            check_compact_ring(initial)
-            print("Orthrus runtime verified: 1G/4G ring heaps, W16 closed loop, Mean64", flush=True)
+            if os.getenv("CORE_ULTIMATE") == "1":
+                if (deployment.get("pypto_kv_admission_tokens") != 1835008 or
+                        not graph.get("compact_heap") or not graph.get("dynamic_block") or
+                        not graph.get("entropy_wave_packing") or graph.get("dual_view") or
+                        graph.get("draft_window_tokens") != 8192 or graph.get("draft_window_policy") != "mean"):
+                    raise ValueError("Ultimate AgentX physical configuration differs from contract")
+                spec = initial["tp4"]["speculative"]
+                if spec.get("dynamic_width", {}).get("widths") != [4,8,16] or spec.get("entropy_wave_packing") is not True:
+                    raise ValueError("Ultimate dynamic AgentX runtime not active")
+                print("Ultimate AgentX runtime verified: matched KV, closed loop, Mean64, dynamic widths", flush=True)
+            else:
+                if not graph.get("compact_heap") or graph.get("reserve_prefill") is not False:
+                    raise ValueError("Orthrus compact heap or prefill reservation differs from contract")
+                check_compact_ring(initial)
+                print("Orthrus runtime verified: 1G/4G ring heaps, W16 closed loop, Mean64", flush=True)
         probe = os.getenv("AGENTX_PROBE") == "1"
         if probe:
             command.append("--unsafe-override")

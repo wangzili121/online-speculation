@@ -28,6 +28,10 @@ if [[ "${CORE_PR28:-0}" == 1 ]]; then
     fi
     if [[ "${CORE_PR28_AGENTX_FIXED:-0}" == 1 && "${CORE_PR28_AGENTX_DUAL_F616:-0}" == 1 ]]; then CORE_SOURCE_REV=$PR23_AGENTX_DUAL_REV; fi
     if [[ "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then CORE_SOURCE_REV=$PR23_DYNAMIC_QUICK_REV; fi
+    if [[ "${CORE_ULTIMATE:-0}" == 1 ]]; then
+        [[ "${CORE_ULTIMATE_REV:-}" =~ ^[0-9a-f]{40}$ ]] || { echo 'CORE_ULTIMATE_REV must be the final full commit SHA' >&2; return 2; }
+        CORE_SOURCE_REV=$CORE_ULTIMATE_REV
+    fi
     PR27_SOURCE_REV=$PR28_SOURCE_REV
 fi
 PYPTO_REV=${PYPTO_REV:-$M64_SOURCE_REV}
