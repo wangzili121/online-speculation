@@ -101,15 +101,8 @@ def run(args):
         if os.getenv("CORE_PR28_AGENTX_FIXED") == "1" and deployment["arm"] == "orthrus":
             graph = deployment["orthrus_config"]
             if os.getenv("CORE_ULTIMATE") == "1":
-                if (deployment.get("pypto_kv_admission_tokens") != 1835008 or
-                        not graph.get("compact_heap") or not graph.get("dynamic_block") or
-                        not graph.get("entropy_wave_packing") or graph.get("dual_view") or
-                        graph.get("draft_window_tokens") != 8192 or graph.get("draft_window_policy") != "mean"):
-                    raise ValueError("Ultimate AgentX physical configuration differs from contract")
-                spec = initial["tp4"]["speculative"]
-                if spec.get("dynamic_width", {}).get("widths") != [4,8,16] or spec.get("entropy_wave_packing") is not True:
-                    raise ValueError("Ultimate dynamic AgentX runtime not active")
-                print("Ultimate AgentX runtime verified: matched KV, closed loop, Mean64, dynamic widths", flush=True)
+                check_ultimate_agentx(initial, deployment)
+                print("Ultimate AgentX runtime verified: 1,835,008 live KV, 1G/4G rings, sharded embedding and dynamic widths", flush=True)
             else:
                 if not graph.get("compact_heap") or graph.get("reserve_prefill") is not False:
                     raise ValueError("Orthrus compact heap or prefill reservation differs from contract")
@@ -230,6 +223,45 @@ def run(args):
             failed.append(concurrency)
     if failed:
         raise SystemExit(f"Invalid AgentX cells: {failed}")
+
+
+def check_ultimate_agentx(snapshot, deployment):
+    """Check the actual initialized engine before the client opens its timing window."""
+    graph = deployment["orthrus_config"]
+    expected_graph = dict(block_size=16, verify_max_candidates=15, dual_view=False,
+                          compact_heap=True, sharded_embedding=True, reserve_prefill=False,
+                          dynamic_block=True, entropy_wave_packing=True, dynamic_widths=[4,8,16],
+                          draft_window_tokens=8192, draft_window_policy="mean")
+    expected_config = dict(tp=4, dp=1, ep=1, devices=[0,1,2,3], max_num_seqs=32,
+                           max_model_len=262144, max_num_batched_tokens=4096, kv_page_tokens=128,
+                           kv_pool_tokens=1835008, kv_admission_budget_tokens=1835008,
+                           mtp_draft_count=0, prefix_cache=True, prefix_cache_entries=64)
+    if (deployment.get("physical_cards") != [0,1,2,3] or
+            deployment.get("pypto_kv_admission_tokens") != 1835008 or
+            any(graph.get(k) != v for k,v in expected_graph.items()) or
+            any(snapshot["config"].get(k) != v for k,v in expected_config.items())):
+        raise ValueError("Ultimate AgentX effective configuration differs from contract")
+    env = deployment["server_launch"]["environment"]
+    expected_env = dict(TP4_ORTHRUS_COMPACT_HEAP="1", TP4_ORTHRUS_SHARDED_EMBEDDING="1",
+                        ORTHRUS_DYNAMIC_BLOCK="1", ORTHRUS_ENTROPY_WAVE_PACKING="1",
+                        TP4_ORTHRUS_RESERVE_PREFILL="0", TP4_PAGED_HISTORY_NZ="1")
+    if any(env.get(k) != v for k,v in expected_env.items()) or env.get("TP4_HOST_PROFILE") == "1":
+        raise ValueError("Ultimate AgentX launch environment differs from contract")
+    tp = snapshot["tp4"]
+    cache = tp["cache"]
+    physical_pages = cache["free_blocks"] + cache["used_blocks"] + 1
+    live = min(cache["admission_budget_pages"], physical_pages - 1 - cache["admission_watermark_pages"]) * 128
+    if (tp["state_slots"] != 32 or live != 1835008 or physical_pages != graph["pool_pages"] or
+            any(rank.get("target_kv_pool_bytes") != graph["kv_bytes_per_rank"] for rank in tp["memory"])):
+        raise ValueError(f"Ultimate AgentX actual KV capacity differs: {live} live tokens")
+    check_compact_ring(snapshot)
+    spec = tp["speculative"]
+    # A BF16 full-vocabulary embedding is split along hidden width across four ranks.
+    expected_shard_bytes = 248320 * 1280 * 2
+    if (spec.get("dynamic_width", {}).get("widths") != [4,8,16] or
+            spec.get("entropy_wave_packing") is not True or spec.get("sharded_embedding") is not True or
+            spec.get("embedding_shard_bytes") != [expected_shard_bytes]*4):
+        raise ValueError("Ultimate AgentX dynamic widths / actual sharded embedding not initialized")
 
 
 def check_full_mtp3(snapshot):

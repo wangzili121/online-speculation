@@ -121,7 +121,7 @@ def profile(suite, counts, fixture=None):
         if dual:
             raise ValueError("Ultimate profile requires grouped closed-loop")
         if not short:
-            launch["compact_heap"] = True
+            launch.update(compact_heap=True, sharded_embedding=True, reserve_prefill=False)
         launch["matched_native_both"] = os.getenv("CORE_ULTIMATE_MATCHED") == "1"
     if os.getenv("CORE_WAVE5_PAIR") == "1":
         launch["paired_kv_pool"] = True
@@ -219,6 +219,8 @@ def check_config(cfg, p, *, legacy_c1=False):
             graph["compact_heap"] = p["compact_heap"]
             if "reserve_prefill" in p:
                 graph["reserve_prefill"] = p["reserve_prefill"]
+        if p.get("sharded_embedding"):
+            graph["sharded_embedding"] = True
         if p.get("dynamic_block"):
             graph.update(dynamic_block=True, entropy_wave_packing=True, dynamic_widths=[4, 8, 16])
         if p.get("prefix") and p["dual"]:

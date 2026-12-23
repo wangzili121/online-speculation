@@ -1,0 +1,67 @@
+import copy
+import csv
+import json
+from importlib import import_module
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+agentx = import_module('blueprint-agentx')
+report = import_module('agentx-final-report')
+
+
+class FinalAgentXTests(unittest.TestCase):
+    def test_live_configuration(self):
+        graph = dict(block_size=16,verify_max_candidates=15,dual_view=False,compact_heap=True,
+                     sharded_embedding=True,reserve_prefill=False,dynamic_block=True,entropy_wave_packing=True,
+                     dynamic_widths=[4,8,16],draft_window_tokens=8192,draft_window_policy='mean',
+                     pool_pages=14401,kv_bytes_per_rank=30201085952)
+        env=dict(TP4_ORTHRUS_COMPACT_HEAP='1',TP4_ORTHRUS_SHARDED_EMBEDDING='1',
+                 ORTHRUS_DYNAMIC_BLOCK='1',ORTHRUS_ENTROPY_WAVE_PACKING='1',TP4_ORTHRUS_RESERVE_PREFILL='0',TP4_PAGED_HISTORY_NZ='1')
+        config=dict(tp=4,dp=1,ep=1,devices=[0,1,2,3],max_num_seqs=32,max_model_len=262144,
+                    max_num_batched_tokens=4096,kv_page_tokens=128,kv_pool_tokens=1835008,
+                    kv_admission_budget_tokens=1835008,mtp_draft_count=0,prefix_cache=True,prefix_cache_entries=64)
+        tp=dict(state_slots=32,cache=dict(free_blocks=14400,used_blocks=0,admission_budget_pages=14336,admission_watermark_pages=16),
+                memory=[dict(ring_heap_bytes=[0,0,1<<30,4<<30],target_kv_pool_bytes=30201085952) for _ in range(4)],
+                speculative=dict(dynamic_width={'widths':[4,8,16]},entropy_wave_packing=True,sharded_embedding=True,
+                                 embedding_shard_bytes=[248320*1280*2]*4))
+        snapshot=dict(config=config,tp4=tp)
+        deploy=dict(physical_cards=[0,1,2,3],pypto_kv_admission_tokens=1835008,orthrus_config=graph,
+                    server_launch={'environment':env})
+        agentx.check_ultimate_agentx(snapshot,deploy)
+        for section,key,value in [('cache','admission_budget_pages',14335),('speculative','embedding_shard_bytes',[1]*4),
+                                  ('speculative','entropy_wave_packing',False)]:
+            bad=copy.deepcopy(snapshot);bad['tp4'][section][key]=value
+            with self.assertRaises(ValueError): agentx.check_ultimate_agentx(bad,deploy)
+        bad=copy.deepcopy(snapshot);bad['tp4']['memory'][0]['ring_heap_bytes'][2]=2<<30
+        with self.assertRaises(ValueError): agentx.check_ultimate_agentx(bad,deploy)
+
+    def test_four_way_report_progress(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            rows=[]
+            for label,tps in zip(report.VERSIONS,(84.22,83.04,84.54,85.00)):
+                r=dict(version=label,cards='0,1,2,3',tok_s=tps,vs_mtp3_pct=100*(tps/84.22-1),TPOT_metric='time_per_output_token',
+                       accepted_round=5, K4_wave_pct=10,K8_wave_pct=20,K16_wave_pct=70,prefix_hit_pct=76,HBM_GiB=62,errors=0,stalls=0,valid=True)
+                for name in ('TTFT','TPOT'):
+                    for stat in ('mean','p50','p95'): r[f'{name}_{stat}_ms']=1
+                rows.append(r)
+            report.write_table(root,rows)
+            with (root/'agentx-comparison.tsv').open() as f:
+                self.assertEqual(len(list(csv.DictReader(f,delimiter='\t'))),4)
+            with patch('builtins.print') as out:
+                report.progress(root)
+            self.assertLessEqual(out.call_count,10)
+            self.assertIn('1599444',str(out.call_args_list))
+
+    def test_manual_quartet_script(self):
+        script=Path(__file__).with_name('run-agentx-final.sh').read_text()
+        self.assertIn('official|fixed)',script)
+        self.assertIn('for c in 0 1 2 3;',script)
+        self.assertNotIn('npu4.lock',script)
+        self.assertNotIn('bash "$0" fixed',script)
+        self.assertIn(report.REV,script)
+
+
+if __name__=='__main__': unittest.main()

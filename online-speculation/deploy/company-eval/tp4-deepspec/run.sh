@@ -623,7 +623,7 @@ start_pypto() {
             fi
         fi
         if [[ "$spec" == orthrus && "${CORE_ULTIMATE:-0}" == 1 && "$EVAL_CONTEXT" == 262144 ]]; then
-            opts+=(-e TP4_ORTHRUS_COMPACT_HEAP=1)
+            opts+=(-e TP4_ORTHRUS_COMPACT_HEAP=1 -e TP4_ORTHRUS_SHARDED_EMBEDDING=1 -e TP4_ORTHRUS_RESERVE_PREFILL=0)
         elif [[ "$spec" == orthrus && ( "${CORE_PR28_AGENTX_FIXED:-0}" == 1 ||
               ( "${CORE_PR28_RING_FIX:-0}" == 1 && "$EVAL_CONTEXT" == 262144 &&
                 "$STEP_BUDGET" == 4096 && "$dual_view" == 0 ) ) ]]; then

@@ -30,7 +30,8 @@ class UltimateTests(unittest.TestCase):
             with patch.dict(os.environ,dict(CORE_PR28_AGENTX_FIXED='1',CORE_AGENTX_SERVER_SLOTS='32',CORE_AGENTX_KV_BUDGET='1835008')):
                 p=core_profile.blueprint_profile((32,),262144,262143,True,agentx_width=16)
                 self.assertEqual((p['slots'],p['kv'],p['prefix_entries']),(32,1835008,64))
-                self.assertNotIn('reserve_prefill',p)
+                self.assertFalse(p['reserve_prefill'])
+                self.assertTrue(p['sharded_embedding'])
 
     def test_reference_reuse_and_common_capacity(self):
         rows=[dict(id=str(i),tokens=[2]*100) for i in range(4)]
