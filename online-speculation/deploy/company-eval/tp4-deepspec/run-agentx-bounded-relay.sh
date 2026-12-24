@@ -7,11 +7,20 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 root=$(cd "$RUN_DIR" && pwd -P)
 exec 9>"$root/.relay.lock"
 flock -n 9
-[[ ! -e "$root/status.tsv" ]] || { echo 'Use a fresh result directory'; exit 2; }
+case "${1:-start}" in
+    start) [[ ! -e "$root/status.tsv" ]] || { echo 'Use a fresh result directory'; exit 2; } ;;
+    resume)
+        [[ $(tail -1 "$root/status.tsv") == GATE_FAILED && $(tail -1 "$root/official/status.tsv") == PASS &&
+           $(tail -1 "$root/official/0123/status.tsv") == PASS && ! -e "$root/fixed" ]] ||
+            { echo 'Resume requires a completed official stage and no fixed run'; exit 2; }
+        ;;
+    *) exit 2 ;;
+esac
+export CORE_PR28=1 CORE_PR27=1 CORE_MTP_BACKEND=pypto
 
 status() { printf '%s\n' "$1" | tee -a "$root/status.tsv"; }
 trap 'rc=$?; if (( rc )) && [[ $(tail -n 1 "$root/status.tsv") != GATE_FAILED ]]; then status FAILED; fi' EXIT
-status SETUP
+if [[ "${1:-start}" == start ]]; then status SETUP; fi
 lock_dir=${NPU_LOCK_DIR:-/tmp/qwen38-tp4-deepspec-${UID}}
 mkdir -p "$lock_dir"
 for card in 4 5 6 7; do
@@ -27,11 +36,16 @@ all_idle() {
     done
 }
 all_idle
-mkdir "$root/official"
-status OFFICIAL_RUNNING
 rc=0
-AGENTX_BOUNDED_RELAY=1 RUN_DIR="$root/official" bash run-agentx-scheduler.sh official 0123 \
-    >"$root/official/driver.log" 2>&1 || rc=$?
+if [[ "${1:-start}" == resume ]]; then
+    cp "$root/gate.json" "$root/gate-before-resume.json"
+    status RECHECKING
+else
+    mkdir "$root/official"
+    status OFFICIAL_RUNNING
+    AGENTX_BOUNDED_RELAY=1 RUN_DIR="$root/official" bash run-agentx-scheduler.sh official 0123 \
+        >"$root/official/driver.log" 2>&1 || rc=$?
+fi
 if ! python3 agentx-bounded-relay.py "$root" --gate "$rc"; then
     status GATE_FAILED
     exit 1

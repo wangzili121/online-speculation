@@ -3,10 +3,15 @@ import argparse
 from collections import deque
 from importlib import import_module
 import math
+import os
 from pathlib import Path
 
 from prepare import write_json
 
+# The relay is a separate process from the server launcher. Resolve the
+# PR28 dataset and metric schema before importing the comparison modules.
+if __name__ == '__main__':
+    os.environ.update(CORE_PR28='1', CORE_PR27='1', CORE_MTP_BACKEND='pypto')
 scheduler = import_module('agentx-scheduler-report')
 final = scheduler.final
 COUNTERS = ('errors', 'stalls', 'host_spills', 'host_restores')
