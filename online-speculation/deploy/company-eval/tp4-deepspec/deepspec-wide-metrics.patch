@@ -1,0 +1,10 @@
+diff --git a/serving/orthrus/runtime.py b/serving/orthrus/runtime.py
+--- a/serving/orthrus/runtime.py
++++ b/serving/orthrus/runtime.py
+@@ -140,4 +140,6 @@
+             result["embedding_shard_bytes"] = [int(shard.nbytes) for shard in self.runner.weights[0].shards]
++        result["wide_short_graphs"] = [f"L{lanes}/K{width}" for width, _, lanes in self.closed.wide_loops] \
++            if self.closed else []
+         if self.router is not None:
+             result["dynamic_width"] = self.router.stats()
+         return result

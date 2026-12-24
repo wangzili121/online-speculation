@@ -89,6 +89,19 @@ async def counters(client, arm, profile=None, evidence=None):
             if metrics.get("host_prefix_mirror_active") is not False or any(cache.get(k) != 0 for k in ("host_snapshot_spills", "host_snapshot_restores")):
                 raise ValueError("Ultimate benchmark unexpectedly used host prefix mirrors")
             counts.update(host_snapshot_spills=0, host_snapshot_restores=0)
+        if os.getenv("CORE_DEEPSPEC_WIDE_RETAKE") == "1":
+            if set(metrics.get("wide_short_graphs", [])) != {"L16/K8", "L32/K4"}:
+                raise ValueError("Missing wide short closed-loop graph registration")
+            executed = metrics["dynamic_width"]["executed_waves"]
+            counts.update(
+                l16_k8_waves=sum(v for n, v in executed["8"].items() if 8 < int(n) <= 16),
+                l32_k4_waves=sum(v for n, v in executed["4"].items() if 16 < int(n) <= 32),
+            )
+            if evidence is not None:
+                hbm = [r.get("sampled_peak_hbm_bytes") for r in snapshot["memory"]]
+                if len(hbm) != 4 or any(type(v) is not int or v <= 0 for v in hbm):
+                    raise ValueError("Missing four-rank sampled HBM peak")
+                evidence["sampled_process_peak_hbm_gib"] = max(hbm) / 2**30
         for phase in ("draft", "verify"):
             if phase + "_ms" in metrics and phase + "_ns" not in counts:
                 counts[phase + "_ns"] = round(metrics[phase + "_ms"] * 1e6)
@@ -627,6 +640,8 @@ def report(output, concurrency, smoke, include_m64=False, length_reference=None,
                                [(r["id"], len(r["tokens"])) for r in inputs] for records in (left, right))):
                     raise ValueError(f"{dataset} c{active}: input records differ from fixture")
                 kv_audit.audit(row, base, orthrus, inputs)
+                if "sampled_process_peak_hbm_gib" in orthrus["resources"]:
+                    row["orthrus_sampled_process_peak_hbm_gib"] = orthrus["resources"]["sampled_process_peak_hbm_gib"]
                 if row["resource_status"] != "PASS":
                     row["orthrus_vs_mtp3_pct"] = None
             ar_path = output / "ar" / dataset / f"c{active}.json"

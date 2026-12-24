@@ -19,6 +19,7 @@ PR23_AGENTX_WAVE_REV=6d7e1bd0e98f3a34a4f52e67bf5759f08e15700f
 PR23_AGENTX_DUAL_REV=f616e3ea593e14153bee23790890d04f0ee1c03c
 PR23_DYNAMIC_QUICK_REV=6780b521cfa401716e449afa08ff73c43d777699
 ULTIMATE_SOURCE_REV=1a5426883d7820c0ebd17d40c92b8218718e0e89
+DEEPSPEC_WIDE_RETAKE_REV=85db479bc441bef70819ff92b30fce68e99d3615
 if [[ "${CORE_PR28:-0}" == 1 ]]; then
     CORE_SOURCE_REV=$PR23_LATEST_REV
     if [[ "${CORE_PR28_AGENTX_FIXED:-0}" == 1 || "${CORE_PR28_RING_FIX:-0}" == 1 ]]; then CORE_SOURCE_REV=$PR23_AGENTX_FIXED_REV; fi
@@ -31,7 +32,9 @@ if [[ "${CORE_PR28:-0}" == 1 ]]; then
     if [[ "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then CORE_SOURCE_REV=$PR23_DYNAMIC_QUICK_REV; fi
     if [[ "${CORE_ULTIMATE:-0}" == 1 ]]; then
         CORE_ULTIMATE_REV=${CORE_ULTIMATE_REV:-$ULTIMATE_SOURCE_REV}
-        [[ "$CORE_ULTIMATE_REV" == "$ULTIMATE_SOURCE_REV" ]] || { echo 'Ultimate campaign requires the new 1a54268 pin' >&2; return 2; }
+        expected_ultimate_rev=$ULTIMATE_SOURCE_REV
+        if [[ "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 ]]; then expected_ultimate_rev=$DEEPSPEC_WIDE_RETAKE_REV; fi
+        [[ "$CORE_ULTIMATE_REV" == "$expected_ultimate_rev" ]] || { echo 'Unexpected ultimate campaign pin' >&2; return 2; }
         CORE_SOURCE_REV=$CORE_ULTIMATE_REV
     fi
     PR27_SOURCE_REV=$PR28_SOURCE_REV

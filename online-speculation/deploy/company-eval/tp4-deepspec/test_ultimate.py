@@ -1,4 +1,5 @@
 import asyncio
+import csv
 from importlib import import_module
 import json
 import os
@@ -95,6 +96,82 @@ class UltimateTests(unittest.TestCase):
                 self.assertEqual(result['completion_tokens'],2)
                 self.assertEqual((client.payload['max_tokens'],client.payload['ignore_eos']),(2,True))
                 with self.assertRaises(ValueError): asyncio.run(bench.completion(client,args,dict(row,fixed_output_tokens=3),256,[]))
+
+    def test_deepspec_wide_retake_reuses_exact_capacity_and_lengths(self):
+        retake = import_module('deepspec-wide-retake')
+        env = dict(CORE_ULTIMATE='1', CORE_ULTIMATE_MATCHED='1', CORE_PR28='1', CORE_PR27='1',
+                   CORE_MTP_BACKEND='pypto', CORE_GROUPED_CLOSED='1', CORE_WAVE5_PAIR='1')
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, env, clear=True):
+            old = Path(folder) / 'original'
+            stage, dest = old / retake.STAGE, Path(folder) / 'retake'
+            image = 'sha256:image'
+            profile = core_profile.profile('deepspec', retake.COUNTS)
+            self.assertEqual(profile, core_profile.profile('deepspec', retake.WIDE))
+            rows = {name: [dict(id=str(i), tokens=[2]) for i in range(30 if name == 'aime25' else 64)]
+                    for name in retake.DATASETS}
+            fixture = dict(context=4096, max_tokens=2048, model_files={'x': 'abc'}, rows=rows)
+            write_json(stage / 'fixture.json', fixture)
+            write_json(stage / 'core-profile.json', profile)
+            write_json(stage / 'head-conversion.json', {'source': 'step750'})
+            (old / '0123/deepspec/.ultimate-complete').touch()
+            header = dict(bench.result_header((stage / 'fixture.json').read_bytes(), fixture, False,
+                                             retake.CARDS, True), core_profile=profile)
+            mh = f'{match.PR28}/{image}/native-mtp3/tp4/core-{digest((stage / "core-profile.json").read_bytes())}'
+            ref_rows, old_report, new_report = {}, [], []
+            summary = dict(wall_s=1, tok_s=100, draft_accepted_per_round=3,
+                           ttft_ms_p50=5, tpot_ms_mean=10, l16_k8_waves=12, l32_k4_waves=8)
+            for name, prompts in rows.items():
+                requests = [dict(id=r['id'], prompt_tokens=1, completion_tokens=16) for r in prompts]
+                prov = dict(header, arm='mtp3', dataset=name, concurrency=1, launch=mh, output_policy='natural')
+                ref = match.ref_path(stage, name)
+                write_json(ref, dict(provenance=prov, requests=requests))
+                ref_rows[name], ref_hash = match.validate_reference(ref, name, prompts, header, mh)
+                for count in retake.COUNTS:
+                    if name == 'aime25' and count == 32:
+                        continue
+                    for arm in ('mtp3', 'orthrus'):
+                        launch = mh if arm == 'mtp3' else f'{retake.OLD}/{image}/{"0" * 64}/orthrus/tp4/core-test'
+                        measured = dict(prov, arm=arm, launch=launch, concurrency=count, output_policy=match.POLICY,
+                                        length_reference_sha256=ref_hash)
+                        write_json(retake.cell(stage, arm, name, count), dict(provenance=measured,
+                                   requests=requests, summary=summary, resources={'sampled_process_peak_hbm_gib': 60.0}))
+                    row = dict(dataset=name, concurrency=count, resource_status='PASS',
+                               output_length_differences=0, orthrus_tok_s=100)
+                    old_report.append(row)
+                    if count in retake.WIDE:
+                        new_report.append(row)
+
+            def report(path, records):
+                with path.open('w') as out:
+                    writer = csv.DictWriter(out, fieldnames=list(records[0]))
+                    writer.writeheader()
+                    writer.writerows(records)
+
+            write_json(stage / 'kv-effective.json', match.fixed_plan(fixture, profile, retake.COUNTS, ref_rows, 131072))
+            report(stage / 'summary.csv', old_report)
+            retake.prepare(old, dest, stage / 'head-conversion.json', image)
+            self.assertEqual(len(list((dest / 'mtp3').glob('*/*.json'))), 17)
+            self.assertFalse((dest / 'orthrus').exists())
+            write_json(dest / 'core-profile.json', profile)
+            report(dest / 'summary.csv', new_report)
+            for row in new_report:
+                name, count = row['dataset'], row['concurrency']
+                payload = retake.load(retake.cell(stage, 'orthrus', name, count))
+                payload['provenance']['launch'] = payload['provenance']['launch'].replace(retake.OLD, retake.NEW)
+                payload['summary']['tok_s'] = 105
+                write_json(retake.cell(dest, 'orthrus', name, count), payload)
+            retake.merge(dest)
+            with (dest / 'deepspec-combined.tsv').open() as f:
+                combined = list(csv.DictReader(f, delimiter='\t'))
+            self.assertEqual(len(combined), 45)
+            self.assertEqual(sum(r['output_len_diff'] == '0' for r in combined), 44)
+            self.assertEqual(sum(r['orth_revision'] == retake.NEW for r in combined), 17)
+            target = retake.cell(dest, 'orthrus', 'aime25', 16)
+            wrong = retake.load(target)
+            wrong['requests'][0]['completion_tokens'] -= 1
+            write_json(target, wrong)
+            with self.assertRaisesRegex(ValueError, 'exactly match'):
+                retake.merge(dest)
 
 
 if __name__=='__main__': unittest.main()

@@ -85,7 +85,8 @@ if [[ "$diagnose" == 1 ]]; then
 fi
 if [[ -n "$core" ]]; then
     if [[ "$PYPTO_REV" != "$expected_rev" || "$BENCH_SUITE/$BLUEPRINT_PROFILE" != deepspec/short ||
-          ( "${ARM:-both}" != both && "$core/${ARM:-both}" != w16/orthrus && "$diagnose" != 1 ) || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
+          ( "${ARM:-both}" != both && "$core/${ARM:-both}" != w16/orthrus && "$diagnose" != 1 &&
+            "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" != 1 ) || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
         echo "Use bash run-core.sh with the pinned PyPTO container" >&2
         exit 2
     fi
@@ -111,6 +112,12 @@ if [[ "$BENCH_SUITE" != deepspec && "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
     GPU_FRACTION=.85
 fi
 arm_selection=${ARM:-both}
+if [[ "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 ]]; then
+    [[ $(hostname -s) == node8 && "$NPU_DEVICES" == 0,1,2,3 && "$core" == deepspec &&
+       "$MODE" == full && "$arm_selection" == orthrus && "$CONCURRENCY" == 32,16 ]] || {
+        echo 'DeepSpec wide retake is restricted to node8/0123 and the C32/C16 Orthrus arm' >&2; exit 2;
+    }
+fi
 case "$arm_selection" in
     all) arms=(ar mtp3 orthrus) ;;
     both) arms=(mtp3 orthrus) ;;
@@ -204,7 +211,7 @@ bench() {
         return
     fi
     local opts=(--rm -i --pull=never --network=host --user "$(id -u):$(id -g)" -e HOME=/tmp
-        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_RING_FIX -e CORE_DYNAMIC_QUICK -e CORE_ULTIMATE -e CORE_ULTIMATE_MATCHED -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
+        -e "BENCH_HOST=$(hostname)" -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_RING_FIX -e CORE_DYNAMIC_QUICK -e CORE_ULTIMATE -e CORE_ULTIMATE_MATCHED -e CORE_DEEPSPEC_WIDE_RETAKE -e CORE_AGENTX_KV_BUDGET -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e CORE_PR27_SMOKE -e CORE_WAVE5_PAIR -e CORE_ORTHRUS_BASELINE -e LONG_VERIFY_WIDTH -e CORE_DRAFT_WINDOW_TOKENS -e CORE_DRAFT_WINDOW_POLICY -e CORE_GROUPED_CLOSED -e CORE_CELLS -e CORE_PAGED_HISTORY_NZ -e CORE_MTP_MATCH_LENGTH -e DEEPSPEC_VERIFY_WIDTH -e PYPTO_ORTHRUS_CACHE_TASK_ARGS
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e ALL_PROXY
         -e https_proxy -e http_proxy -e no_proxy -e all_proxy
         -v "$PWD:$PWD:ro" -v "$MODEL_ROOT:$MODEL_ROOT:ro"
@@ -410,6 +417,9 @@ PY
     if [[ "$diagnose" == 1 && "$head_hash" != abd282d848010762e95b82f91299b17ade84d744289c7d026c90b35918b18458 ]]; then
         echo "Head differs from the original 383 run" >&2; exit 2
     fi
+    if [[ "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 ]]; then
+        [[ "$head_hash" == "$(cat "$RUN_DIR/expected-head.sha256")" ]] || { echo 'Historical Orthrus head digest differs'; exit 2; }
+    fi
     printf 'Orthrus head SHA256: %s\n' "$head_hash"
     if [[ "$PYPTO_REV" == "$CORE_SOURCE_REV" ]]; then
         trained_block=$("$BENCH_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["block_size"])' \
@@ -426,6 +436,10 @@ PY
                 cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/configs" "$compat_tmp/"
                 "$BENCH_PYTHON" ultimate-compat.py "$compat_tmp"
                 patches+=(ultimate-compat.py)
+                if [[ "$CORE_ULTIMATE_REV" == "$DEEPSPEC_WIDE_RETAKE_REV" ]]; then
+                    git -C "$compat_tmp" apply "$PWD/deepspec-wide-metrics.patch"
+                    patches+=(deepspec-wide-metrics.patch)
+                fi
             elif [[ "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
                 [[ "$PYPTO_REV" == "$PR23_DYNAMIC_QUICK_REV" ]]
                 cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/configs" "$compat_tmp/"
@@ -617,6 +631,9 @@ start_pypto() {
         fi
         if [[ "$spec" == orthrus && "${CORE_ULTIMATE:-0}" == 1 ]]; then
             opts+=(-e TP4_ORTHRUS_HOST_PREFIX_MIRROR=0)
+        fi
+        if [[ "$spec" == orthrus && "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 ]]; then
+            opts+=(-e TP4_HBM_SAMPLE_BATCHES=128)
         fi
         if [[ "$BENCH_SUITE" == agentx && "${CORE_PR28:-0}" == 1 ]]; then
             if [[ "${AGENTX_LIGHT_CAPTURE:-0}" == 1 ]]; then
@@ -878,7 +895,7 @@ if (( ${#cpu_opts[@]} )); then
         phase_lock=1
     fi
 fi
-if [[ "$strict_retake" == 1 && "${arms[*]}" != orthrus ]]; then
+if [[ ( "$strict_retake" == 1 || "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 ) && "${arms[*]}" != orthrus ]]; then
     echo "Strict retake must launch Orthrus only" >&2; exit 2
 fi
 failures=()
@@ -959,7 +976,7 @@ for arm in "${arms[@]}"; do
     [[ "$healthy" == 1 ]] || { printf "%s health check timed out after 2400s\n" "$arm" >&2; exit 1; }
     if [[ "$arm" == orthrus && ( "${CORE_DYNAMIC_QUICK:-0}" == 1 || "${CORE_ULTIMATE:-0}" == 1 ) ]]; then
         curl --noproxy '*' --silent --fail --max-time 10 "http://127.0.0.1:$PORT/metrics" >"$RUN_DIR/dynamic-ready.json"
-        "$BENCH_PYTHON" - "$RUN_DIR/dynamic-ready.json" "${CORE_ULTIMATE:-0}" <<'PYDYNAMIC'
+        "$BENCH_PYTHON" - "$RUN_DIR/dynamic-ready.json" "${CORE_ULTIMATE:-0}" "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" <<'PYDYNAMIC'
 import json, sys
 spec = json.load(open(sys.argv[1]))['tp4']['speculative']
 if spec.get('dynamic_width', {}).get('widths') != [4, 8, 16] or spec.get('entropy_wave_packing') is not True:
@@ -968,6 +985,10 @@ if sys.argv[2] == '1':
     cache = json.load(open(sys.argv[1]))['tp4']['cache']
     if spec.get('host_prefix_mirror_active') is not False or any(cache.get(k) != 0 for k in ('host_snapshot_spills','host_snapshot_restores')):
         raise SystemExit('Host prefix mirror is not confirmed disabled')
+if sys.argv[3] == '1':
+    if set(spec.get('wide_short_graphs', [])) != {'L16/K8', 'L32/K4'}:
+        raise SystemExit('Both DeepSpec wide single-wave graphs must be registered')
+    print('Runtime verified: both wide short single-wave graphs', flush=True)
 print('Runtime verified: dynamic K4/K8/K16 and entropy wave packing', flush=True)
 PYDYNAMIC
     fi
