@@ -67,6 +67,17 @@ class FinalAgentXTests(unittest.TestCase):
             self.assertLessEqual(out.call_count,10)
             self.assertIn('1a54268',str(out.call_args_list))
 
+    def test_exclusive_relay_gate_thresholds(self):
+        relay = import_module('agentx-bounded-relay')
+        row = dict(valid=True, errors=0, stalls=0, host_spills=0, host_restores=0,
+                   HBM_GiB=63.499, tok_s=84.5)
+        self.assertEqual(relay.blockers(row), [])
+        for field, invalid in (('HBM_GiB',63.5), ('tok_s',84.499), ('valid',False),
+                               ('errors',1), ('stalls',None), ('host_spills',1),
+                               ('host_restores',1), ('tok_s',float('inf'))):
+            with self.subTest(field=field, invalid=invalid):
+                self.assertEqual(len(relay.blockers(dict(row, **{field:invalid}))), 1)
+
     def test_manual_quartet_script(self):
         script=Path(__file__).with_name('run-agentx-final.sh').read_text()
         self.assertIn('official|fixed)',script)

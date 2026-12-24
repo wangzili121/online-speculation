@@ -36,7 +36,11 @@ if [[ "$mode" == stop ]]; then
     done
     exit 2
 fi
-[[ "$mode" != official || "$selection" == both ]] || { echo 'Official comparison requires both groups'; exit 2; }
+if [[ "$mode" == official && "$selection" != both ]]; then
+    [[ "$selection" == 0123 && "${AGENTX_BOUNDED_RELAY:-0}" == 1 ]] || {
+        echo 'Single-group official mode requires the bounded relay'; exit 2;
+    }
+fi
 : "${RUN_DIR:?Set a fresh campaign directory}"
 export BENCH_STATE="$WORK/tp4-deepspec"
 export MODEL_ROOT=/workspace/models/wangzili/Qwen3.8-27B HEAD_PT=/workspace/models/wangzili/best_tpf_draft
