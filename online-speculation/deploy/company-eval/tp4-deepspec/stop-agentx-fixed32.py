@@ -38,7 +38,11 @@ def processes(root, dual_group=False):
                 continue
             if not within(directory, root):
                 continue
-            if executable in ('bash','sh') and script == 'run-pr28-agentx.sh':
+            if (executable in ('bash','sh') and script == 'run-agentx-final.sh'
+                    and directory == root and argv[2:3] == ['fixed']
+                    and root.name.startswith('tp4-agentx-1a54268-fixed32-')):
+                pass
+            elif executable in ('bash','sh') and script == 'run-pr28-agentx.sh':
                 if directory != root or env.get(b'AGENTX_CAMPAIGN') != b'fixed32-orthrus-only':
                     continue
             elif executable in ('bash','sh') and script in ('run-agentx.sh','run.sh','setup-aiperf.sh','setup.sh','prepare-head.sh'):
@@ -86,7 +90,8 @@ def containers(root):
 
 
 def locked(root):
-    with (root/'.agentx-campaign.lock').open('rb') as f:
+    name = '.final-agentx.lock' if root.name.startswith('tp4-agentx-1a54268-fixed32-') else '.agentx-campaign.lock'
+    with (root/name).open('rb') as f:
         try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError: return True
     return False
@@ -97,7 +102,15 @@ def main():
     p.add_argument('campaign',type=Path)
     args=p.parse_args(); root=args.campaign.resolve()
     dual_group = root.name == '4567' and root.parent.name.startswith('tp4-agentx-f616e3e-')
-    if dual_group:
+    final = root.name.startswith('tp4-agentx-1a54268-fixed32-')
+    if final:
+        if os.uname().nodename.split('.')[0] != 'node7':
+            p.error('The 1a54268 fixed-tree stop is restricted to node7')
+        d = json.loads((root/'formal-c32/orthrus-run/orthrus-deployment.json').read_text())
+        if (d.get('physical_cards') != [0,1,2,3] or d.get('max_active') != 32 or
+                not d.get('software','').startswith('1a5426883d7820c0ebd17d40c92b8218718e0e89/')):
+            p.error('Expected the 1a54268 fixed-tree campaign on physical cards 0-3')
+    elif dual_group:
         deployment_path = root/'fixed/formal-c32/orthrus-run/orthrus-deployment.json'
         if not deployment_path.is_file():
             p.error('Missing deployment receipt for the old 4567 fixed-tree arm')
@@ -107,7 +120,7 @@ def main():
             p.error('Expected only the historical f616e3e eight-slot physical 4-7 arm')
     elif not root.name.startswith('tp4-agentx-fixed32-'):
         p.error('Expected the exact fixed-tree Orthrus campaign directory')
-    if not (root/'.agentx-campaign.lock').is_file():
+    if not (root/('.final-agentx.lock' if final else '.agentx-campaign.lock')).is_file():
         p.error('Missing group campaign lock')
     status=root/'status.tsv'
     deadline=time.monotonic()+120
@@ -120,7 +133,7 @@ def main():
                 rows=status.read_text().splitlines()
                 if rows and 'RUNNING' in rows[-1]:
                     with status.open('a') as f:
-                        f.write('FIXED32 STOPPED_BY_USER\n' if dual_group else 'orthrus\tC32\t1638400\t172800\tSTOPPED_BY_USER\n')
+                        f.write('fixed\tSTOPPED_BY_USER\n' if final else 'FIXED32 STOPPED_BY_USER\n' if dual_group else 'orthrus\tC32\t1638400\t172800\tSTOPPED_BY_USER\n')
             print('Stopped fixed-tree campaign; partial data retained:',root)
             return
         if time.monotonic()>=deadline:

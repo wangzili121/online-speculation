@@ -440,6 +440,10 @@ PY
                     git -C "$compat_tmp" apply "$PWD/deepspec-wide-metrics.patch"
                     patches+=(deepspec-wide-metrics.patch)
                 fi
+                if [[ "${CORE_AGENTX_SCHED_COMPARE:-0}" == 1 ]]; then
+                    "$BENCH_PYTHON" agentx-scheduler-metrics.py "$compat_tmp"
+                    patches+=(agentx-scheduler-metrics.py)
+                fi
             elif [[ "${CORE_DYNAMIC_QUICK:-0}" == 1 ]]; then
                 [[ "$PYPTO_REV" == "$PR23_DYNAMIC_QUICK_REV" ]]
                 cp -R "$PYPTO_REPO/$PYPTO_SUBDIR/configs" "$compat_tmp/"
@@ -631,6 +635,9 @@ start_pypto() {
         fi
         if [[ "$spec" == orthrus && "${CORE_ULTIMATE:-0}" == 1 ]]; then
             opts+=(-e TP4_ORTHRUS_HOST_PREFIX_MIRROR=0)
+        fi
+        if [[ "$spec" == orthrus && "${CORE_AGENTX_SCHED_COMPARE:-0}" == 1 ]]; then
+            opts+=(-e TP4_ORTHRUS_MAX_OVERTAKES -e TP4_ORTHRUS_HARD_WAIT_S)
         fi
         if [[ "$spec" == orthrus && "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 ]]; then
             opts+=(-e TP4_HBM_SAMPLE_BATCHES=128)
@@ -1040,7 +1047,7 @@ PYMETA
             # The client container has no NPU devices.
             client_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
                 --entrypoint "$AIPERF_CLIENT/bin/python"
-                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_AGENTX_FIXED -e CORE_ULTIMATE -e AGENTX_LIGHT_CAPTURE -e AGENTX_FIXED32 -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
+                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_AGENTX_FIXED -e CORE_ULTIMATE -e AGENTX_SCHED_ARM -e AGENTX_LIGHT_CAPTURE -e AGENTX_FIXED32 -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
                 -e "HF_HOME=$BENCH_STATE/aiperf" -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub"
                 -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1
                 -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf" -v "$PWD:$PWD:ro"

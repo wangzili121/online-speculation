@@ -30,6 +30,18 @@ class FinalAgentXTests(unittest.TestCase):
         deploy=dict(physical_cards=[0,1,2,3],pypto_kv_admission_tokens=1835008,orthrus_config=graph,
                     server_launch={'environment':env})
         agentx.check_ultimate_agentx(snapshot,deploy)
+        for label, cards, overtakes in (("bounded", [0,1,2,3], 2), ("fifo", [4,5,6,7], 0)):
+            active = copy.deepcopy(snapshot)
+            active["scheduler"] = {"admission_policy": dict(adaptive_short_lane=True,
+                max_overtakes=overtakes, hard_wait_ns=30_000_000_000)}
+            configured = copy.deepcopy(deploy)
+            configured["physical_cards"] = cards
+            configured["server_launch"]["environment"].update(TP4_ORTHRUS_MAX_OVERTAKES=str(overtakes),
+                TP4_ORTHRUS_HARD_WAIT_S="30")
+            agentx.check_ultimate_agentx(active,configured,schedule_arm=label)
+            active["scheduler"]["admission_policy"]["max_overtakes"] += 1
+            with self.assertRaisesRegex(ValueError, "scheduler configuration"):
+                agentx.check_ultimate_agentx(active,configured,schedule_arm=label)
         for section,key,value in [('cache','admission_budget_pages',14335),('speculative','embedding_shard_bytes',[1]*4),
                                   ('speculative','entropy_wave_packing',False), ('cache','host_snapshot_spills',1),('speculative','host_prefix_mirror_active',True),('speculative','effective_prefix_entries',64)]:
             bad=copy.deepcopy(snapshot);bad['tp4'][section][key]=value

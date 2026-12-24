@@ -101,7 +101,10 @@ def run(args):
         if os.getenv("CORE_PR28_AGENTX_FIXED") == "1" and deployment["arm"] == "orthrus":
             graph = deployment["orthrus_config"]
             if os.getenv("CORE_ULTIMATE") == "1":
-                check_ultimate_agentx(initial, deployment)
+                schedule_arm = os.getenv("AGENTX_SCHED_ARM")
+                check_ultimate_agentx(initial, deployment, schedule_arm=schedule_arm)
+                if schedule_arm:
+                    print(f"Orthrus scheduler verified: {schedule_arm} {initial['scheduler']['admission_policy']}", flush=True)
                 print("Ultimate AgentX runtime verified: 1,835,008 live KV, 1G/4G rings, sharded embedding, dynamic widths, 32 resident prefix states, host copies disabled", flush=True)
             else:
                 if not graph.get("compact_heap") or graph.get("reserve_prefill") is not False:
@@ -238,7 +241,7 @@ def ultimate_host_mirror_disabled(snapshot):
             and cache.get("host_snapshot_spills") == 0 and cache.get("host_snapshot_restores") == 0)
 
 
-def check_ultimate_agentx(snapshot, deployment):
+def check_ultimate_agentx(snapshot, deployment, *, schedule_arm=None):
     """Check the actual initialized engine before the client opens its timing window."""
     graph = deployment["orthrus_config"]
     expected_graph = dict(block_size=16, verify_max_candidates=15, dual_view=False,
@@ -249,7 +252,8 @@ def check_ultimate_agentx(snapshot, deployment):
                            max_model_len=262144, max_num_batched_tokens=4096, kv_page_tokens=128,
                            kv_pool_tokens=1835008, kv_admission_budget_tokens=1835008,
                            mtp_draft_count=0, prefix_cache=True, prefix_cache_entries=64)
-    if (deployment.get("physical_cards") != [0,1,2,3] or
+    cards = [4,5,6,7] if schedule_arm == "fifo" else [0,1,2,3]
+    if (deployment.get("physical_cards") != cards or
             deployment.get("pypto_kv_admission_tokens") != 1835008 or
             any(graph.get(k) != v for k,v in expected_graph.items()) or
             any(snapshot["config"].get(k) != v for k,v in expected_config.items())):
@@ -260,6 +264,13 @@ def check_ultimate_agentx(snapshot, deployment):
                         TP4_ORTHRUS_RESERVE_PREFILL="0", TP4_PAGED_HISTORY_NZ="1", TP4_ORTHRUS_HOST_PREFIX_MIRROR="0")
     if any(env.get(k) != v for k,v in expected_env.items()) or env.get("TP4_HOST_PROFILE") == "1":
         raise ValueError("Ultimate AgentX launch environment differs from contract")
+    if schedule_arm:
+        overtake = {"bounded": 2, "fifo": 0}[schedule_arm]
+        expected = dict(adaptive_short_lane=True, max_overtakes=overtake, hard_wait_ns=30_000_000_000)
+        if (snapshot["scheduler"].get("admission_policy") != expected
+                or env.get("TP4_ORTHRUS_MAX_OVERTAKES") != str(overtake)
+                or env.get("TP4_ORTHRUS_HARD_WAIT_S") != "30"):
+            raise ValueError(f"Unexpected {schedule_arm} scheduler configuration")
     tp = snapshot["tp4"]
     cache = tp["cache"]
     physical_pages = cache["free_blocks"] + cache["used_blocks"] + 1
@@ -405,10 +416,14 @@ def runtime_samples(cell):
                 completed_decode_overlap_peak=peak if events else None)
 
 
-def summarize(root, *, allow_slot_difference=False, historical_cross_quartet=False):
+def summarize(root, *, allow_slot_difference=False, historical_cross_quartet=False, orth_only=False):
     selected = tuple(arm for arm in ARMS if (root / arm).is_dir())
-    if "mtp3" not in selected:
+    if orth_only:
+        if selected != ("orthrus",) or allow_slot_difference or historical_cross_quartet:
+            raise ValueError("Expected an Orthrus-only AgentX result")
+    elif "mtp3" not in selected:
         raise ValueError("AgentX summary requires a measured MTP3 baseline")
+    reference = "orthrus" if orth_only else "mtp3"
     deployments = {arm: read_json(root / arm / "deployment.json") for arm in selected}
     fields = ("host", "physical_cards", "tp", "dp", "pd_mode", "model_index_sha256",
               "tokenizer_sha256", "model_context", "max_active", "prefix_cache")
@@ -425,10 +440,10 @@ def summarize(root, *, allow_slot_difference=False, historical_cross_quartet=Fal
             raise ValueError("Expected the explicit 32-slot MTP3 / 8-slot Orthrus comparison")
         fields = tuple(key for key in fields if key != "max_active")
     for arm in selected:
-        if any(deployments[arm][key] != deployments["mtp3"][key] for key in fields):
+        if any(deployments[arm][key] != deployments[reference][key] for key in fields):
             raise ValueError(f"Unmatched AgentX deployment: {arm}")
     traces = {arm: read_json(root / arm / "trace.json") for arm in selected}
-    if any(trace != traces["mtp3"] for trace in traces.values()):
+    if any(trace != traces[reference] for trace in traces.values()):
         raise ValueError("AgentX services used different trace manifests")
     cells = {}
     for arm in selected:
@@ -490,8 +505,8 @@ def summarize(root, *, allow_slot_difference=False, historical_cross_quartet=Fal
                 for arm, rate in rates.items() if arm != "orthrus" and rate
             }
     write_json(root / "summary.json", dict(
-        deployments=deployments, trace=traces["mtp3"], cells=cells, orthrus_gain_pct=gains,
-        comparison_scope="historical_cross_quartet" if historical_cross_quartet else "same_cards",
+        deployments=deployments, trace=traces[reference], cells=cells, orthrus_gain_pct=gains,
+        comparison_scope="orth_only" if orth_only else "historical_cross_quartet" if historical_cross_quartet else "same_cards",
     ))
 
 

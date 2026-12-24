@@ -49,7 +49,7 @@ def row(formal, label, arm):
         if deployment['orthrus_config'].get('dynamic_block') or deployment['orthrus_config']['verify_max_candidates'] != 15:
             raise ValueError('Historical f616 comparison is not fixed W16')
         widths = [0,0,100]
-    elif label in ('6780b52','1599444','1a54268'):
+    elif label in ('6780b52','1599444','1a54268') or label.startswith('ac7ee49 '):
         b,a = (x['tp4']['speculative'] for x in (before,after))
         if a.get('entropy_wave_packing') is not True or a.get('dynamic_width',{}).get('widths') != [4,8,16]:
             raise ValueError('Dynamic block metrics missing')
