@@ -11,6 +11,8 @@ agentx = import_module('blueprint-agentx')
 final = import_module('agentx-final-report')
 reuse = import_module('agentx-pr28-reuse')
 REV = 'd0d9bedcfefc0dae38b5cef63567d7c047f042f9' if os.getenv('AGENTX_DIAG') == '1' else 'ac7ee494bce4509615f5b7d04e78c7ac9f1a9084'
+if os.getenv('AGENTX_SEALED') == '1':
+    REV = "b3bfd0815d5e1f2fe687b5290888f1532bbd25cb"
 GROUPS = {'0123': ('ac7ee49 bounded', [0,1,2,3], 'bounded'),
           '4567': ('ac7ee49 FIFO', [4,5,6,7], 'fifo')}
 COMMON = ('host','tp','dp','pd_mode','model_context','max_active','prefix_cache','step_budget',
@@ -47,11 +49,12 @@ def current(root, group, previous):
     if (o['physical_cards'] != cards or ot != pt or command(cell) != command(pcell)
             or o['head_sha256'] != p['head_sha256']
             or o['software'].split('/')[:3] != [REV,*p['software'].split('/')[1:3]]
-            or any(o[k]!=p[k] for k in COMMON) or o['orthrus_config']!=p['orthrus_config']):
+            or any(o[k]!=p[k] for k in COMMON) or (os.getenv('AGENTX_SEALED') != '1' and o['orthrus_config']!=p['orthrus_config'])):
         raise ValueError(f'{group}: Orthrus model, trace or deployment contract differs')
     for boundary in ('before','after'):
         agentx.check_ultimate_agentx(final.read(cell/f'metrics-{boundary}.txt'),o,schedule_arm=schedule)
     if os.getenv('AGENTX_DIAG') == '1': label='d0d9bed '+schedule
+    if os.getenv('AGENTX_SEALED') == '1': label='b3bfd08 '+group
     result=final.row(formal,label,'orthrus')
     result['valid'] = (result['valid'] and result['host_spills'] == result['host_restores'] == 0)
     return result

@@ -39,7 +39,9 @@ fi
 if [[ "${AGENTX_DIAG:-0}" == 1 ]]; then
     [[ "$mode" == official && "$selection" == both ]] || exit 2
     idle 0123
-    if ! idle 4567; then groups=(0123); selection=0123; fi
+    if [[ "${AGENTX_SEALED:-0}" == 1 ]]; then
+        idle 4567
+    elif ! idle 4567; then groups=(0123); selection=0123; fi
     export AGENTX_BOUNDED_RELAY=1
 fi
 if [[ "$mode" == official && "$selection" != both ]]; then
@@ -68,6 +70,11 @@ if [[ "$mode" == fixed ]]; then export AGENTX_FIXED32=1 AGENTX_DURATION_SECONDS=
 if [[ "${AGENTX_DIAG:-0}" == 1 ]]; then
     export CORE_ULTIMATE_REV=d0d9bedcfefc0dae38b5cef63567d7c047f042f9
     unset TP4_ORTHRUS_HARD_WAIT_S
+fi
+if [[ "${AGENTX_SEALED:-0}" == 1 ]]; then
+    [[ "${AGENTX_DIAG:-0}" == 1 && "$mode" == official && "$selection" == both ]] || exit 2
+    export CORE_ULTIMATE_REV=b3bfd0815d5e1f2fe687b5290888f1532bbd25cb
+    unset TP4_ORTHRUS_SCHEDULE_MODE TP4_ORTHRUS_DECODE_QUOTA_MIN TP4_ORTHRUS_MAX_OVERTAKES
 fi
 source ./pins.sh
 root=$(cd "$RUN_DIR" && pwd -P)
@@ -144,6 +151,11 @@ run_group() {
         export HCCL_HOST_SOCKET_PORT_RANGE=42000-42099 HCCL_NPU_SOCKET_PORT_RANGE=42100-42199
         export AGENTX_SCHED_ARM=fifo TP4_ORTHRUS_MAX_OVERTAKES=0
     fi
+    if [[ "${AGENTX_SEALED:-0}" == 1 ]]; then
+        export AGENTX_PORT=auto
+        unset TP4_ORTHRUS_MAX_OVERTAKES
+        if [[ "$group" == 4567 ]]; then export TP4_ORTHRUS_DECODE_QUOTA_MIN=0; fi
+    fi
     trap 'rc=$?; if (( rc )); then echo FAILED >>"$RUN_DIR/status.tsv"; fi' EXIT
     printf '%s\n' RUNNING >"$RUN_DIR/status.tsv"
     if [[ "$mode" == fixed ]]; then cp "$manifest" "$formal/orthrus-run/expected-fixed-trees.json"; fi
@@ -170,7 +182,11 @@ done
 result=0
 for pid in "${pids[@]}"; do wait "$pid" || result=1; done
 if [[ "${AGENTX_DIAG:-0}" == 1 ]]; then
-    python3 agentx-diagnostic.py "$root" | tee "$root/diagnosis.txt"
+    if [[ "${AGENTX_SEALED:-0}" == 1 ]]; then
+        python3 agentx-sealed.py "$root" | tee "$root/diagnosis.txt"
+    else
+        python3 agentx-diagnostic.py "$root" | tee "$root/diagnosis.txt"
+    fi
 elif [[ "$mode" == official ]]; then python3 agentx-scheduler-report.py "$root" --write; fi
 (( result == 0 )) || exit "$result"
 status PASS

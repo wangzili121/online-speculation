@@ -103,7 +103,9 @@ def run(args):
             if os.getenv("CORE_ULTIMATE") == "1":
                 schedule_arm = os.getenv("AGENTX_SCHED_ARM")
                 check_ultimate_agentx(initial, deployment, schedule_arm=schedule_arm)
-                if schedule_arm:
+                if os.getenv("AGENTX_SEALED") == "1":
+                    print("Verified mtp_parity quota", initial["scheduler"]["decode_quota_min"], flush=True)
+                elif schedule_arm:
                     print(f"Orthrus scheduler verified: {schedule_arm} {initial['scheduler']['admission_policy']}", flush=True)
                 print("Ultimate AgentX runtime verified: 1,835,008 live KV, 1G/4G rings, sharded embedding, dynamic widths, device prefix states, host copies disabled", flush=True)
             else:
@@ -264,7 +266,14 @@ def check_ultimate_agentx(snapshot, deployment, *, schedule_arm=None):
                         TP4_ORTHRUS_RESERVE_PREFILL="0", TP4_PAGED_HISTORY_NZ="1", TP4_ORTHRUS_HOST_PREFIX_MIRROR="0")
     if any(env.get(k) != v for k,v in expected_env.items()) or env.get("TP4_HOST_PROFILE") == "1":
         raise ValueError("Ultimate AgentX launch environment differs from contract")
-    if schedule_arm:
+    if os.getenv("AGENTX_SEALED") == "1":
+        quota = {"bounded": 0.4, "fifo": 0.0}[schedule_arm]
+        if (snapshot["scheduler"].get("decode_quota_min") != quota
+                or env.get("TP4_ORTHRUS_SCHEDULE_MODE", "mtp_parity") != "mtp_parity"
+                or env.get("TP4_ORTHRUS_DECODE_QUOTA_MIN") != (None if quota else "0")
+                or snapshot["tp4"]["speculative"].get("effective_prefix_entries") != 64):
+            raise ValueError("Expected mtp_parity, verified quota and 64 device mirrors")
+    elif schedule_arm:
         overtake = {"bounded": 2, "fifo": 0}[schedule_arm]
         expected = dict(adaptive_short_lane=True, max_overtakes=overtake, hard_wait_ns=30_000_000_000)
         default = os.getenv("AGENTX_DIAG") == "1"
