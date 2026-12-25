@@ -1005,7 +1005,9 @@ PYDYNAMIC
         flock -s 5
         flock -s 6
     fi
-    if [[ "$BENCH_SUITE" == deepspec ]]; then
+    if [[ "${ARTICLE_SMOKE:-0}" == 1 ]]; then
+        bash article-client.sh "$arm" "$PORT"
+    elif [[ "$BENCH_SUITE" == deepspec ]]; then
         capture_hbm ready
         bench bench.py "$arm" "${core_args[@]}" --fixture "$RUN_DIR/fixture.json" --output "$RUN_DIR" \
             --cards "$NPU_DEVICES" --url "http://127.0.0.1:$PORT" --concurrency "$arm_concurrency" \
