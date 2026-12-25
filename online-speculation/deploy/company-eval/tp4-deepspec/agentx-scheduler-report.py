@@ -1,5 +1,6 @@
 """Read the node7 scheduling comparison or publish its four-row TSV."""
 import argparse
+import os
 from importlib import import_module
 from pathlib import Path
 import time
@@ -9,7 +10,7 @@ from prepare import write_json
 agentx = import_module('blueprint-agentx')
 final = import_module('agentx-final-report')
 reuse = import_module('agentx-pr28-reuse')
-REV = 'ac7ee494bce4509615f5b7d04e78c7ac9f1a9084'
+REV = 'd0d9bedcfefc0dae38b5cef63567d7c047f042f9' if os.getenv('AGENTX_DIAG') == '1' else 'ac7ee494bce4509615f5b7d04e78c7ac9f1a9084'
 GROUPS = {'0123': ('ac7ee49 bounded', [0,1,2,3], 'bounded'),
           '4567': ('ac7ee49 FIFO', [4,5,6,7], 'fifo')}
 COMMON = ('host','tp','dp','pd_mode','model_context','max_active','prefix_cache','step_budget',
@@ -50,6 +51,7 @@ def current(root, group, previous):
         raise ValueError(f'{group}: Orthrus model, trace or deployment contract differs')
     for boundary in ('before','after'):
         agentx.check_ultimate_agentx(final.read(cell/f'metrics-{boundary}.txt'),o,schedule_arm=schedule)
+    if os.getenv('AGENTX_DIAG') == '1': label='d0d9bed '+schedule
     result=final.row(formal,label,'orthrus')
     result['valid'] = (result['valid'] and result['host_spills'] == result['host_restores'] == 0)
     return result

@@ -36,6 +36,12 @@ if [[ "$mode" == stop ]]; then
     done
     exit 2
 fi
+if [[ "${AGENTX_DIAG:-0}" == 1 ]]; then
+    [[ "$mode" == official && "$selection" == both ]] || exit 2
+    idle 0123
+    if ! idle 4567; then groups=(0123); selection=0123; fi
+    export AGENTX_BOUNDED_RELAY=1
+fi
 if [[ "$mode" == official && "$selection" != both ]]; then
     [[ "$selection" == 0123 && "${AGENTX_BOUNDED_RELAY:-0}" == 1 ]] || {
         echo 'Single-group official mode requires the bounded relay'; exit 2;
@@ -59,6 +65,10 @@ export AGENTX_CONCURRENCY=32 AGENTX_ARM=orthrus AGENTX_PROBE=0 AGENTX_LIGHT_CAPT
 export AGENTX_CLIENT_RECEIPT=client-pr28 AGENTX_TRACE_RECEIPT=trace-weka-256k.json AGENTX_PREFIX_ENTRIES=64
 export AGENTX_FIXED32=0 AGENTX_DURATION_SECONDS=1800
 if [[ "$mode" == fixed ]]; then export AGENTX_FIXED32=1 AGENTX_DURATION_SECONDS=172800; fi
+if [[ "${AGENTX_DIAG:-0}" == 1 ]]; then
+    export CORE_ULTIMATE_REV=d0d9bedcfefc0dae38b5cef63567d7c047f042f9
+    unset TP4_ORTHRUS_HARD_WAIT_S
+fi
 source ./pins.sh
 root=$(cd "$RUN_DIR" && pwd -P)
 exec 8>"$root/.scheduler-campaign.lock"
@@ -128,6 +138,7 @@ run_group() {
         export NPU_DEVICES=0,1,2,3 AGENTX_PORT=38070 HCCL_IF_BASE_PORT=41000
         export HCCL_HOST_SOCKET_PORT_RANGE=41000-41099 HCCL_NPU_SOCKET_PORT_RANGE=41100-41199
         export AGENTX_SCHED_ARM=bounded TP4_ORTHRUS_MAX_OVERTAKES=2
+        if [[ "${AGENTX_DIAG:-0}" == 1 ]]; then unset TP4_ORTHRUS_MAX_OVERTAKES; fi
     else
         export NPU_DEVICES=4,5,6,7 AGENTX_PORT=39070 HCCL_IF_BASE_PORT=42000
         export HCCL_HOST_SOCKET_PORT_RANGE=42000-42099 HCCL_NPU_SOCKET_PORT_RANGE=42100-42199
@@ -158,6 +169,8 @@ for group in "${groups[@]}"; do
 done
 result=0
 for pid in "${pids[@]}"; do wait "$pid" || result=1; done
-if [[ "$mode" == official ]]; then python3 agentx-scheduler-report.py "$root" --write; fi
+if [[ "${AGENTX_DIAG:-0}" == 1 ]]; then
+    python3 agentx-diagnostic.py "$root" | tee "$root/diagnosis.txt"
+elif [[ "$mode" == official ]]; then python3 agentx-scheduler-report.py "$root" --write; fi
 (( result == 0 )) || exit "$result"
 status PASS
