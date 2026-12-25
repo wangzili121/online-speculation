@@ -37,10 +37,6 @@ case "$NPU_DEVICES" in
 esac
 if [[ "${TP4_ACCEPTANCE_8688:-0}" == 1 ]]; then
     export PORT=auto AGENTX_PORT=auto
-    if [[ "$mode" == agentx ]]; then
-        [[ "$NPU_DEVICES" == 0,1,2,3 ]] || exit 2
-        export CORE_AGENTX_SCHED_COMPARE=1 AGENTX_SEALED=1 AGENTX_DIAG=1 AGENTX_SCHED_ARM=bounded
-    fi
 fi
 group=${ULTIMATE_GROUP:-}
 if [[ -n "$group" ]]; then
@@ -57,6 +53,10 @@ if [[ "${TP4_ACCEPTANCE_8688:-0}" == 1 ]]; then
     export AGENTX_FIFO_COMPARE=1 CORE_ULTIMATE_REV=8688d8337de4c776bf4818ff343775e0ffd3b249
     unset TP4_ORTHRUS_SCHEDULE_MODE TP4_ORTHRUS_DECODE_QUOTA_MIN TP4_ORTHRUS_MAX_OVERTAKES TP4_ORTHRUS_HARD_WAIT_S
     unset CORE_DEEPSPEC_WIDE_RETAKE CORE_AGENTX_SCHED_COMPARE AGENTX_SEALED AGENTX_DIAG AGENTX_SCHED_ARM
+    if [[ "$mode" == agentx ]]; then
+        [[ "$NPU_DEVICES" == 0,1,2,3 ]] || exit 2
+        export CORE_AGENTX_SCHED_COMPARE=1 AGENTX_SEALED=1 AGENTX_DIAG=1 AGENTX_SCHED_ARM=bounded
+    fi
 fi
 source ./pins.sh
 mkdir -p "$RUN_DIR/tmp" "$BENCH_STATE"
