@@ -20,11 +20,13 @@ docker run --rm --pull=never --network=host --cpuset-cpus "$TP4_EVAL_CPUSET" \
   ' >"$RUN_DIR/$arm-client.log" 2>&1
 curl --noproxy '*' -fsS --max-time 10 "$url/metrics" > "$out/after.txt"
 echo "$arm JSON outputs $(find "$out" -name '*.json' | wc -l) wall_s=$(($(date +%s)-start))"
-python3 - "$out" <<'PYMETRICS'
+python3 - "$out" "$arm" <<'PYMETRICS'
 import json, sys
 from pathlib import Path
 p=Path(sys.argv[1])
-a,b=[json.loads((p/f'{name}.txt').read_text())['tp4']['speculative'] for name in ('before','after')]
+from native_mtp import counters
+read = counters if sys.argv[2]=='mtp3' else lambda x:x['tp4']['speculative']
+a,b=[read(json.loads((p/f'{name}.txt').read_text())) for name in ('before','after')]
 rounds=b['rounds']-a['rounds']
 if rounds<=0:
     raise SystemExit('No speculative rounds observed')
