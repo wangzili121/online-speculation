@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 
 if __name__ == '__main__':
+    if (Path(sys.argv[1])/'fifo-compare').is_file():
+        os.environ['AGENTX_FIFO_COMPARE']='1'
     os.environ.update(AGENTX_SEALED='1', AGENTX_DIAG='1', CORE_PR28='1',
                       CORE_PR27='1', CORE_MTP_BACKEND='pypto')
 report = import_module('agentx-scheduler-report')
@@ -67,10 +69,12 @@ def group_report(root, group):
     def latency(name):
         return '/'.join(f"{r[name+'_'+q+'_ms']:.1f}" for q in ('mean','p50','p95'))
     rate=r['tok_s']
-    quota='0.40' if group=='0123' else '0'
-    print(f"{group} q={quota} | {rate:.2f} | {100*(rate/84.22-1):+.2f}% / {100*(rate/79.60-1):+.2f}% | {latency('TTFT')} | {latency('TPOT')} | {r['valid']}")
+    compare = os.getenv("AGENTX_FIFO_COMPARE") == "1"
+    quota = ('mtp_parity' if group=='0123' else 'strict_fifo') if compare else ('q=0.40' if group=='0123' else 'q=0')
+    reference = 105.85 if compare else 79.60
+    print(f"{group} {quota} | {rate:.2f} | {100*(rate/84.22-1):+.2f}% / {100*(rate/reference-1):+.2f}% | {latency('TTFT')} | {latency('TPOT')} | {r['valid']}")
     print(f"  前缀 {r['prefix_hit_pct']:.2f}% 镜像 {r['effective_prefix_entries']} | spills/restores {r['host_spills']}/{r['host_restores']} | stalls {r['stalls']} | fallback 容量/非有限 {r['capacity_fallbacks']}/{r['nonfinite_fallbacks']} | HBM {r['HBM_GiB']:.2f} GiB")
-    print(f"  接受/轮 {accepted/sum(h):.3f} | 0–15 {h} | K4/8/16 波次 {waves}")
+    print(f"  接受/轮 {accepted/sum(h):.3f} | K4/8/16 波次 {waves}")
     print(f"  Prefill/Decode {pre:.0f}/{dec:.0f} ms | 占比 {100*pre/(pre+dec):.1f}%/{100*dec/(pre+dec):.1f}%")
     print(f"  Decode B>16 {large}/{total} ({100*large/total:.2f}%) | 拆波 {split} | B×次数 "+' '.join(f'{k}×{n}' for k,n in sorted(hist.items()) if n))
     if not r['valid'] or any(r[k] for k in ('errors','stalls','host_spills','host_restores','capacity_fallbacks','nonfinite_fallbacks')) or rate<84.22:
@@ -78,7 +82,8 @@ def group_report(root, group):
 
 
 def main(root):
-    print('b3bfd08 | tok/s | vs MTP3 84.22 / d0d9bed 79.60 | TTFT | TPOT 均/p50/p95 ms | valid')
+    reference = 'b3bfd08 105.85' if os.getenv('AGENTX_FIFO_COMPARE') == '1' else 'd0d9bed 79.60'
+    print(f'{report.REV[:7]} | tok/s | vs MTP3 84.22 / {reference} | TTFT | TPOT 均/p50/p95 ms | valid')
     for group in report.GROUPS:
         if not (root/group).is_dir():
             print(group,report.status(root),brief(root/'driver.log'))

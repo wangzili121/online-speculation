@@ -13,6 +13,8 @@ reuse = import_module('agentx-pr28-reuse')
 REV = 'd0d9bedcfefc0dae38b5cef63567d7c047f042f9' if os.getenv('AGENTX_DIAG') == '1' else 'ac7ee494bce4509615f5b7d04e78c7ac9f1a9084'
 if os.getenv('AGENTX_SEALED') == '1':
     REV = "b3bfd0815d5e1f2fe687b5290888f1532bbd25cb"
+if os.getenv('AGENTX_FIFO_COMPARE') == '1':
+    REV = "8688d8337de4c776bf4818ff343775e0ffd3b249"
 GROUPS = {'0123': ('ac7ee49 bounded', [0,1,2,3], 'bounded'),
           '4567': ('ac7ee49 FIFO', [4,5,6,7], 'fifo')}
 COMMON = ('host','tp','dp','pd_mode','model_context','max_active','prefix_cache','step_budget',
@@ -54,7 +56,7 @@ def current(root, group, previous):
     for boundary in ('before','after'):
         agentx.check_ultimate_agentx(final.read(cell/f'metrics-{boundary}.txt'),o,schedule_arm=schedule)
     if os.getenv('AGENTX_DIAG') == '1': label='d0d9bed '+schedule
-    if os.getenv('AGENTX_SEALED') == '1': label='b3bfd08 '+group
+    if os.getenv('AGENTX_SEALED') == '1': label=REV[:7]+' '+group
     result=final.row(formal,label,'orthrus')
     result['valid'] = (result['valid'] and result['host_spills'] == result['host_restores'] == 0)
     return result

@@ -641,6 +641,9 @@ start_pypto() {
             if [[ "${AGENTX_SEALED:-0}" == 1 && -n "${TP4_ORTHRUS_DECODE_QUOTA_MIN:-}" ]]; then
                 opts+=(-e TP4_ORTHRUS_DECODE_QUOTA_MIN)
             fi
+            if [[ "${AGENTX_FIFO_COMPARE:-0}" == 1 && -n "${TP4_ORTHRUS_SCHEDULE_MODE:-}" ]]; then
+                opts+=(-e TP4_ORTHRUS_SCHEDULE_MODE)
+            fi
         fi
         if [[ "$spec" == orthrus && "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 ]]; then
             opts+=(-e TP4_HBM_SAMPLE_BATCHES=128)
@@ -1052,7 +1055,7 @@ PYMETA
             # The client container has no NPU devices.
             client_opts=(--rm --pull=never --network=host --user "$(id -u):$(id -g)"
                 --entrypoint "$AIPERF_CLIENT/bin/python"
-                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_AGENTX_FIXED -e CORE_ULTIMATE -e AGENTX_SCHED_ARM -e AGENTX_SEALED -e AGENTX_DIAG -e AGENTX_LIGHT_CAPTURE -e AGENTX_FIXED32 -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
+                -e CORE_MTP_BACKEND -e CORE_PR27 -e CORE_PR28 -e CORE_PR28_AGENTX_FIXED -e CORE_ULTIMATE -e AGENTX_SCHED_ARM -e AGENTX_FIFO_COMPARE -e AGENTX_SEALED -e AGENTX_DIAG -e AGENTX_LIGHT_CAPTURE -e AGENTX_FIXED32 -e AGENTX_DURATION_SECONDS -e AGENTX_PROBE -e HOME=/tmp -e PYTHONPATH= -e PYTHONNOUSERSITE=1 -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1
                 -e "HF_HOME=$BENCH_STATE/aiperf" -e "HF_HUB_CACHE=$BENCH_STATE/aiperf/hub"
                 -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1
                 -v "$BENCH_STATE/aiperf:$BENCH_STATE/aiperf" -v "$PWD:$PWD:ro"

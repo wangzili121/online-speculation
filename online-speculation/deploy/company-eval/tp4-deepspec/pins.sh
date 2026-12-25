@@ -19,6 +19,7 @@ PR23_AGENTX_WAVE_REV=6d7e1bd0e98f3a34a4f52e67bf5759f08e15700f
 PR23_AGENTX_DUAL_REV=f616e3ea593e14153bee23790890d04f0ee1c03c
 PR23_DYNAMIC_QUICK_REV=6780b521cfa401716e449afa08ff73c43d777699
 ULTIMATE_SOURCE_REV=1a5426883d7820c0ebd17d40c92b8218718e0e89
+AGENTX_FIFO_REV=8688d8337de4c776bf4818ff343775e0ffd3b249
 AGENTX_SEALED_REV=b3bfd0815d5e1f2fe687b5290888f1532bbd25cb
 AGENTX_DIAG_REV=d0d9bedcfefc0dae38b5cef63567d7c047f042f9
 AGENTX_SCHED_REV=ac7ee494bce4509615f5b7d04e78c7ac9f1a9084
@@ -40,6 +41,7 @@ if [[ "${CORE_PR28:-0}" == 1 ]]; then
         if [[ "${CORE_AGENTX_SCHED_COMPARE:-0}" == 1 ]]; then expected_ultimate_rev=$AGENTX_SCHED_REV; fi
         if [[ "${AGENTX_DIAG:-0}" == 1 ]]; then expected_ultimate_rev=$AGENTX_DIAG_REV; fi
         if [[ "${AGENTX_SEALED:-0}" == 1 ]]; then expected_ultimate_rev=$AGENTX_SEALED_REV; fi
+        if [[ "${AGENTX_FIFO_COMPARE:-0}" == 1 ]]; then expected_ultimate_rev=$AGENTX_FIFO_REV; fi
         [[ "$CORE_ULTIMATE_REV" == "$expected_ultimate_rev" ]] || { echo 'Unexpected ultimate campaign pin' >&2; return 2; }
         CORE_SOURCE_REV=$CORE_ULTIMATE_REV
     fi

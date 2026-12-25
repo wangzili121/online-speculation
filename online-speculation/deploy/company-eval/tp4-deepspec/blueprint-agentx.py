@@ -104,7 +104,9 @@ def run(args):
                 schedule_arm = os.getenv("AGENTX_SCHED_ARM")
                 check_ultimate_agentx(initial, deployment, schedule_arm=schedule_arm)
                 if os.getenv("AGENTX_SEALED") == "1":
-                    print("Verified mtp_parity quota", initial["scheduler"]["decode_quota_min"], flush=True)
+                    print("Verified schedule", deployment["server_launch"]["environment"].get("TP4_ORTHRUS_SCHEDULE_MODE", "mtp_parity"),
+                          "quota", initial["scheduler"]["decode_quota_min"],
+                          "overtakes", initial["scheduler"].get("max_admission_overtakes"), flush=True)
                 elif schedule_arm:
                     print(f"Orthrus scheduler verified: {schedule_arm} {initial['scheduler']['admission_policy']}", flush=True)
                 print("Ultimate AgentX runtime verified: 1,835,008 live KV, 1G/4G rings, sharded embedding, dynamic widths, device prefix states, host copies disabled", flush=True)
@@ -267,9 +269,16 @@ def check_ultimate_agentx(snapshot, deployment, *, schedule_arm=None):
     if any(env.get(k) != v for k,v in expected_env.items()) or env.get("TP4_HOST_PROFILE") == "1":
         raise ValueError("Ultimate AgentX launch environment differs from contract")
     if os.getenv("AGENTX_SEALED") == "1":
-        quota = {"bounded": 0.4, "fifo": 0.0}[schedule_arm]
+        compare = os.getenv("AGENTX_FIFO_COMPARE") == "1"
+        if compare:
+            mode = {"bounded": None, "fifo": "strict_fifo"}[schedule_arm]
+            limit = {"bounded": 2, "fifo": 0}[schedule_arm]
+            if (env.get("TP4_ORTHRUS_SCHEDULE_MODE") != mode or
+                    snapshot["scheduler"].get("max_admission_overtakes") != limit):
+                raise ValueError("Unexpected scheduler mode or overtake limit")
+        quota = 0.4 if compare else {"bounded": 0.4, "fifo": 0.0}[schedule_arm]
         if (snapshot["scheduler"].get("decode_quota_min") != quota
-                or env.get("TP4_ORTHRUS_SCHEDULE_MODE", "mtp_parity") != "mtp_parity"
+                or (not compare and env.get("TP4_ORTHRUS_SCHEDULE_MODE", "mtp_parity") != "mtp_parity")
                 or env.get("TP4_ORTHRUS_DECODE_QUOTA_MIN") != (None if quota else "0")
                 or snapshot["tp4"]["speculative"].get("effective_prefix_entries") != 64):
             raise ValueError("Expected mtp_parity, verified quota and 64 device mirrors")

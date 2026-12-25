@@ -11,6 +11,7 @@ if __name__ == '__main__':
             ('counts["decode_quota_min"]', '            return counts\n',
              '            if hasattr(self, "decode_quota_min"):\n'
              '                counts["decode_quota_min"] = self.decode_quota_min\n'
+             '                counts["max_admission_overtakes"] = self.max_admission_overtakes\n'
              '            return counts\n'),
         ])
         sys.exit(0)

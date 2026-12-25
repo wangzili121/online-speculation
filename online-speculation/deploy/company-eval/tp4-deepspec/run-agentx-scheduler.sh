@@ -74,6 +74,9 @@ fi
 if [[ "${AGENTX_SEALED:-0}" == 1 ]]; then
     [[ "${AGENTX_DIAG:-0}" == 1 && "$mode" == official && "$selection" == both ]] || exit 2
     export CORE_ULTIMATE_REV=b3bfd0815d5e1f2fe687b5290888f1532bbd25cb
+    if [[ "${AGENTX_FIFO_COMPARE:-0}" == 1 ]]; then
+        export CORE_ULTIMATE_REV=8688d8337de4c776bf4818ff343775e0ffd3b249
+    fi
     unset TP4_ORTHRUS_SCHEDULE_MODE TP4_ORTHRUS_DECODE_QUOTA_MIN TP4_ORTHRUS_MAX_OVERTAKES
 fi
 source ./pins.sh
@@ -84,6 +87,7 @@ flock -n 8
 status() { printf '%s\n' "$1" | tee -a "$root/status.tsv"; }
 trap 'rc=$?; if (( rc )); then status FAILED; fi' EXIT
 status SETUP
+if [[ "${AGENTX_FIFO_COMPARE:-0}" == 1 ]]; then touch "$root/fifo-compare"; fi
 idle "${groups[@]}"
 export PYPTO_IMAGE
 PYPTO_IMAGE=$(docker image inspect --format '{{.Id}}' "$(cat "$BENCH_STATE/pypto-image")")
@@ -154,7 +158,13 @@ run_group() {
     if [[ "${AGENTX_SEALED:-0}" == 1 ]]; then
         export AGENTX_PORT=auto
         unset TP4_ORTHRUS_MAX_OVERTAKES
-        if [[ "$group" == 4567 ]]; then export TP4_ORTHRUS_DECODE_QUOTA_MIN=0; fi
+        if [[ "$group" == 4567 ]]; then
+            if [[ "${AGENTX_FIFO_COMPARE:-0}" == 1 ]]; then
+                export TP4_ORTHRUS_SCHEDULE_MODE=strict_fifo
+            else
+                export TP4_ORTHRUS_DECODE_QUOTA_MIN=0
+            fi
+        fi
     fi
     trap 'rc=$?; if (( rc )); then echo FAILED >>"$RUN_DIR/status.tsv"; fi' EXIT
     printf '%s\n' RUNNING >"$RUN_DIR/status.tsv"
