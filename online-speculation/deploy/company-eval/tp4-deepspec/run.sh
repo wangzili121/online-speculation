@@ -86,7 +86,7 @@ fi
 if [[ -n "$core" ]]; then
     if [[ "$PYPTO_REV" != "$expected_rev" || "$BENCH_SUITE/$BLUEPRINT_PROFILE" != deepspec/short ||
           ( "${ARM:-both}" != both && "$core/${ARM:-both}" != w16/orthrus && "$diagnose" != 1 &&
-            "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" != 1 ) || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
+            "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" != 1 && "${TP4_ACCEPTANCE_8688:-0}" != 1 ) || "${DEEPSPEC_M64:-0}" != 0 || -z "$PYPTO_IMAGE" ]]; then
         echo "Use bash run-core.sh with the pinned PyPTO container" >&2
         exit 2
     fi
@@ -908,7 +908,7 @@ if (( ${#cpu_opts[@]} )); then
         phase_lock=1
     fi
 fi
-if [[ ( "$strict_retake" == 1 || "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 ) && "${arms[*]}" != orthrus ]]; then
+if [[ ( "$strict_retake" == 1 || "${CORE_DEEPSPEC_WIDE_RETAKE:-0}" == 1 || "${TP4_ACCEPTANCE_8688:-0}" == 1 ) && "${arms[*]}" != orthrus ]]; then
     echo "Strict retake must launch Orthrus only" >&2; exit 2
 fi
 failures=()

@@ -76,6 +76,11 @@ p=core_profile.profile(suite,tuple(map(int,counts.split(','))),json.loads(fixtur
 print('Reused equal-length MTP3 cells:',ultimate_match.seed_baseline(source,dest,fixture,p,socket.gethostname(),cards,image))
 PYSEED
     fi
+    if [[ "${TP4_ACCEPTANCE_8688:-0}" == 1 ]]; then
+        [[ "$CORE_ULTIMATE_MATCHED" == 1 && -n "$ULTIMATE_REUSE_ROOT" && "$mode" == full ]] || exit 2
+        python3 acceptance-report.py seed "$root/$name" "$ULTIMATE_REUSE_ROOT/$CORE_SUITE/${root##*/}/$name"
+        export ARM=orthrus
+    fi
     if ! RUN_DIR="$root/$name" CONCURRENCY="$group" bash run.sh "$mode"; then
         printf '%s\tFAILED\n' "$name" | tee -a "$root/status.tsv"
         exit 1

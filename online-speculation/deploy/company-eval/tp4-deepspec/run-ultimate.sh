@@ -35,6 +35,13 @@ case "$NPU_DEVICES" in
  4,5,6,7) export PORT=39070 AGENTX_PORT=39070 HCCL_IF_BASE_PORT=42000 HCCL_HOST_SOCKET_PORT_RANGE=42000-42099 HCCL_NPU_SOCKET_PORT_RANGE=42100-42199 ;;
  *) echo 'Expected one complete physical quartet'; exit 2 ;;
 esac
+if [[ "${TP4_ACCEPTANCE_8688:-0}" == 1 ]]; then
+    export PORT=auto AGENTX_PORT=auto
+    if [[ "$mode" == agentx ]]; then
+        [[ "$NPU_DEVICES" == 0,1,2,3 ]] || exit 2
+        export CORE_AGENTX_SCHED_COMPARE=1 AGENTX_SEALED=1 AGENTX_DIAG=1 AGENTX_SCHED_ARM=bounded
+    fi
+fi
 group=${ULTIMATE_GROUP:-}
 if [[ -n "$group" ]]; then
     [[ "$mode" == benchmark && "$group" == "${NPU_DEVICES//,/}" ]] || { echo 'Invalid dual benchmark group'; exit 2; }
@@ -46,6 +53,11 @@ export ORTHRUS_DYNAMIC_BLOCK=1 ORTHRUS_ENTROPY_WAVE_PACKING=1 CORE_GROUPED_CLOSE
 export LONG_VERIFY_WIDTH=16 DEEPSPEC_VERIFY_WIDTH=16
 export CORE_ULTIMATE_MATCHED=0
 if [[ "$mode" == benchmark ]]; then export CORE_ULTIMATE_MATCHED=1; fi
+if [[ "${TP4_ACCEPTANCE_8688:-0}" == 1 ]]; then
+    export AGENTX_FIFO_COMPARE=1 CORE_ULTIMATE_REV=8688d8337de4c776bf4818ff343775e0ffd3b249
+    unset TP4_ORTHRUS_SCHEDULE_MODE TP4_ORTHRUS_DECODE_QUOTA_MIN TP4_ORTHRUS_MAX_OVERTAKES TP4_ORTHRUS_HARD_WAIT_S
+    unset CORE_DEEPSPEC_WIDE_RETAKE CORE_AGENTX_SCHED_COMPARE AGENTX_SEALED AGENTX_DIAG AGENTX_SCHED_ARM
+fi
 source ./pins.sh
 mkdir -p "$RUN_DIR/tmp" "$BENCH_STATE"
 export RUN_DIR=$(cd "$RUN_DIR" && pwd -P)
@@ -116,10 +128,24 @@ if [[ "$mode" == agentx ]]; then
         if [[ -s "$manifest" ]]; then cp "$manifest" "$dir/orthrus-run/expected-fixed-trees.json"; fi
     fi
     [[ -s "$BENCH_STATE/aiperf/$AGENTX_TRACE_RECEIPT" && -s "$BENCH_STATE/aiperf/$AGENTX_CLIENT_RECEIPT" ]]
+    if [[ "${TP4_ACCEPTANCE_8688:-0}" == 1 ]]; then
+        previous=$(cat "$WORK/results/latest-agentx-1a54268-fixed32.txt")
+        manifest="$previous/formal-c32/orthrus-run/orthrus/c32/fixed-trees.json"
+        test -s "$manifest"
+        cmp "$previous/head-conversion.json" "$RUN_DIR/head-conversion.json"
+        cp "$manifest" "$dir/orthrus-run/expected-fixed-trees.json"
+        export AGENTX_MMAP_CACHE_DIR="$BENCH_STATE/aiperf/mmap-0123"
+        mkdir -p "$AGENTX_MMAP_CACHE_DIR"
+    fi
     status agentx RUNNING
-    RUN_DIR="$dir/orthrus-run" bash run-agentx.sh 16
+    rc=0
+    RUN_DIR="$dir/orthrus-run" bash run-agentx.sh 16 || rc=$?
+    if (( rc != 0 )); then exit "$rc"; fi
     ln -sfn orthrus-run/orthrus "$dir/orthrus"
     python3 agentx-report-html.py "$RUN_DIR" --out "$RUN_DIR/agentx-32trees.html"
+    if [[ "${TP4_ACCEPTANCE_8688:-0}" == 1 ]]; then
+        python3 acceptance-report.py agentx "$RUN_DIR"
+    fi
     status agentx PASS
     exit 0
 fi

@@ -202,6 +202,14 @@ def fixed_reference_table(arms):
     d=arms['orthrus']; p=d['profile']; fixed=d['validation'].get('fixed_validation') or {}
     if not fixed.get('complete'):
         return ''
+    if d['deployment']['software'].startswith("8688d83"):
+        hours = fixed["request_wall_s"] / 3600
+        return ("<h3>Fixed-tree completion contract</h3>" + table(
+            ["Trees","Children","Requests","Output tokens","Errors","Cancelled","Warmup requests"],
+            [[fixed[k] for k in ("drained","children","requests","output_tokens","errors","cancelled","warmup_requests")]]) +
+            "<h3>Historical PR28 MTP3 comparison</h3><p>Reference wall time supplied for the fixed 32-tree cohort.</p>" +
+            table(["PR28 MTP3 hours","Orthrus hours","Speedup","Time saved %"],
+                  [[18.17,hours,18.17/hours,100*(1-hours/18.17)]]))
     # Historical fixed-tree report supplied by the user, with request-level ITL as TPOT.
     peer=[('vLLM Ascend (historical)',63.99,153.45,420.26,184.40,302.87,51.90,17+40/60+50/3600),
           ('PyPTO MTP3 85282c5 (historical)',62.28,65.51,750.28,79.61,129.01,61.16,18+9/60+54/3600)]
