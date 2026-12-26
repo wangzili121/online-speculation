@@ -1,4 +1,5 @@
 """Run the real article_summary CLI, C1, on the two pinned node7 TP4 services."""
+import argparse
 import concurrent.futures
 import fcntl
 import json
@@ -292,16 +293,24 @@ def progress(root):
               "wall delta%", info["relative_wall_pct"])
 
 
-if __name__ == "__main__":
-    mode, value = sys.argv[1:]
-    if mode == "client":
-        sys.exit(client_batch(value))
-    elif mode == "run":
-        run(Path(value))
-    elif mode == "progress":
-        progress(Path(value))
-    elif mode in GROUPS:
-        # Group workers execute inside the isolated runtime image.
-        worker(mode)
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=(*GROUPS, "run", "progress", "client"))
+    parser.add_argument("value", nargs="?")
+    args = parser.parse_args(argv)
+    if args.mode in GROUPS:
+        if args.value is not None:
+            parser.error("Group workers take only the group name")
+        worker(args.mode)
+    elif args.value is None:
+        parser.error("Expected a directory or batch name")
+    elif args.mode == "client":
+        return client_batch(args.value)
+    elif args.mode == "run":
+        run(Path(args.value))
     else:
-        raise ValueError(mode)
+        progress(Path(args.value))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
