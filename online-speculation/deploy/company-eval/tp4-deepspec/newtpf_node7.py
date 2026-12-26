@@ -185,7 +185,9 @@ def group(group_name, head, image, fixture_path, stage_dir):
     for name in ("tmp", "jit", "ascend-log"):
         (directory / name).mkdir()
     name = "newtpf500-p1-" + group_name + "-" + str(os.getpid())
-    options = ["docker", "run", "--rm", "--pull=never", "--runtime=runc", "--network=host",
+    # The official ServiceProcess waits for the whole process group. Docker's
+    # init reaps orphaned workers before that check, including after uvicorn exits.
+    options = ["docker", "run", "--rm", "--init", "--pull=never", "--runtime=runc", "--network=host",
                "--shm-size=96g", "--cpuset-cpus", cpus, "--name", name,
                "--label", "qwen38.deepspec.run=" + str(directory)]
     for device in ("davinci_manager", "devmm_svm", "hisi_hdc"):
