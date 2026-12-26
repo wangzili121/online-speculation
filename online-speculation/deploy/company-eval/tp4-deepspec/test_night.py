@@ -1,3 +1,4 @@
+import http.client
 import contextlib
 import io
 import json
@@ -138,7 +139,9 @@ class DryRun(unittest.TestCase):
                 t, "run_child", side_effect=[sp.TimeoutExpired("bad", 1), 1, 0]
             ) as child,
             patch.object(t, "cleanup") as cleanup,
-            patch.object(t, "reserve", side_effect=lambda g: contextlib.nullcontext()),
+            patch.object(
+                t, "reserve", side_effect=lambda g, **kw: contextlib.nullcontext()
+            ),
         ):
             self.assertEqual(t.lane(2, "0123"), "partial")
             self.assertEqual(child.call_count, 3)
@@ -170,34 +173,91 @@ class DryRun(unittest.TestCase):
             self.assertLessEqual(len(t.overview().splitlines()), 15)
 
     def test_occupied_port_is_not_cleanup_failure(self):
-        import socket
-
         with (
-            socket.socket() as busy,
-            socket.socket() as free,
             patch.object(t.n, "LOCK_DIR", self.root / "locks"),
             patch.object(t, "wait_idle"),
+            patch.object(t.socket, "socket") as sock,
         ):
-            busy.bind(("127.0.0.1", 0))
-            busy.listen(1)
-            free.bind(("127.0.0.1", 0))
-            a, b = busy.getsockname()[1], free.getsockname()[1]
-            free.close()
-            with (
-                patch.dict(t.PORT, {"4567": a}),
-                patch.object(t, "port_candidates", return_value=[a, b]),
-            ):
-                with t.reserve("4567"), t.endpoint("4567") as selected:
-                    self.assertEqual(selected, b)
-                    self.assertEqual(t.PORT["4567"], b)
-                    self.assertEqual(t.PORT["0123"], 38070)
-                with t.reserve("4567"):
-                    self.assertEqual(t.PORT["4567"], a)
-                with socket.create_connection(("127.0.0.1", a), timeout=1):
-                    pass
+            with t.reserve("4567", bind=False):
+                pass
+            sock.assert_not_called()
+
+    def test_ports_below_ephemeral_range(self):
+        self.assertEqual(t.PORT, {"0123": 18070, "4567": 19070})
+        with (
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(Path, "read_text", return_value="32768 60999"),
+        ):
+            t.check_ports()
+        with (
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(Path, "read_text", return_value="19070 60999"),
+        ):
+            with self.assertRaises(RuntimeError):
+                t.check_ports()
+
+    def test_boot_bad_status_line(self):
+        from http.client import BadStatusLine
+        import newtpf_articles, native_mtp
+
+        src = self.root / "src"
+        src.mkdir()
+        folder = self.root / "server"
+        folder.mkdir()
+        t.save(t.R / "service-identity.json", dict(image="image"))
+        proc = Mock()
+        proc.poll.return_value = None
+        with (
+            patch.object(newtpf_articles, "mtp3_source", return_value=src),
+            patch.object(t, "template", return_value={"argv": []}),
+            patch.object(
+                t, "options", return_value=["--name", "trial", "--entrypoint", "bash"]
+            ),
+            patch.object(t.sp, "Popen", return_value=proc),
+            patch.object(t.time, "sleep") as sleep,
+            patch.object(native_mtp, "counters"),
+            patch.object(
+                t,
+                "get",
+                side_effect=[
+                    BadStatusLine("GET /health HTTP/1.1"),
+                    {"status": "ready"},
+                    {"tp4": {}},
+                ],
+            ),
+        ):
+            _, _, url = t.boot("4567", "long", "mtp3", folder)
+            self.assertEqual(url, "http://127.0.0.1:19070")
+            self.assertEqual(proc.poll.call_count, 2)
+            sleep.assert_called_once_with(5)
+
+    def test_reserve_retries_eaddrinuse(self):
+        import errno
+
+        busy = OSError(errno.EADDRINUSE, "in use")
+        with (
+            patch.object(t.n, "LOCK_DIR", self.root / "locks"),
+            patch.object(t, "wait_idle"),
+            patch.object(t.socket, "socket") as sock,
+            patch.object(t.time, "sleep") as sleep,
+        ):
+            bind = sock.return_value.__enter__.return_value.bind
+            bind.side_effect = [busy, None]
+            with t.reserve("4567"):
+                pass
+            self.assertEqual(bind.call_count, 2)
+            sleep.assert_called_once_with(3)
+            bind.side_effect = busy
+            with patch.object(t.time, "monotonic", side_effect=[0, 0, 0, 0, 0, 0, 75]):
+                with self.assertRaises(OSError):
+                    with t.reserve("4567"):
+                        pass
+
     def test_hot_retry_only_when_lane_finished(self):
         with (
-            patch.object(t, "reserve", side_effect=lambda g: contextlib.nullcontext()),
+            patch.object(
+                t, "reserve", side_effect=lambda g, **kw: contextlib.nullcontext()
+            ),
             patch.object(t, "lane", return_value="passed") as lane,
         ):
             t.record(2, "4567", "long-orthrus-s2", "running")

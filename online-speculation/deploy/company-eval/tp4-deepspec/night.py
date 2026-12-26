@@ -4,6 +4,7 @@ import concurrent.futures as futures
 import contextlib
 import fcntl
 import errno
+import http.client
 import json
 import os
 import re
@@ -38,7 +39,7 @@ COMMON = dict(
     no_proxy="127.0.0.1,localhost",
 )
 LABEL = "newtpf.overnight="
-PORT = {"0123": 38070, "4567": 39070}
+PORT = {"0123": 18070, "4567": 19070}
 
 
 def save(path, obj):
@@ -120,54 +121,40 @@ def lock(path, seconds=0):
         yield
 
 
+def check_ports():
+    path = Path("/proc/sys/net/ipv4/ip_local_port_range")
+    if path.is_file():
+        low = int(path.read_text().split()[0])
+        require(
+            max(PORT.values()) < low,
+            f"HTTP ports {PORT} must be below ip_local_port_range {low}",
+        )
+
+
 @contextlib.contextmanager
-def reserve(g):
-    # Cleanup checks GPU ownership, not whether a previous TCP address is reusable.
+def reserve(g, *, bind=True):
     with contextlib.ExitStack() as stack:
         for i in g:
             stack.enter_context(lock(n.LOCK_DIR / ("npu" + i + ".lock"), 10))
         wait_idle(g)
-        yield
-
-
-def port_candidates(g):
-    # Avoid the Linux ephemeral range throughout lengthy JIT compilation.
-    first = 18070 if g == "0123" else 19070
-    lo, hi = 32768, 60999
-    path = Path("/proc/sys/net/ipv4/ip_local_port_range")
-    if path.is_file():
-        lo, hi = map(int, path.read_text().split())
-    for port in list(range(first, first + 64)) + list(
-        range(first - 10000, first - 9936)
-    ):
-        if not lo <= port <= hi:
-            yield port
-
-
-@contextlib.contextmanager
-def endpoint(g):
-    with contextlib.ExitStack() as stack:
-        for port in port_candidates(g):
-            try:
-                with contextlib.ExitStack() as trial:
-                    trial.enter_context(lock(n.LOCK_DIR / f"port{port}.lock"))
+        if bind:
+            check_ports()
+            port = PORT[g]
+            stack.enter_context(lock(n.LOCK_DIR / f"port{port}.lock", 10))
+            until = time.monotonic() + 75
+            while True:
+                try:
                     with socket.socket() as sock:
                         sock.bind(("127.0.0.1", port))
                         sock.listen(1)
-                    stack.enter_context(trial.pop_all())
-            except OSError as exc:
-                if exc.errno in (errno.EADDRINUSE, errno.EACCES, errno.EAGAIN):
-                    continue
-                raise
-            previous = PORT[g]
-            PORT[g] = port
-            try:
-                print(f"HTTP {g} 127.0.0.1:{port}", flush=True)
-                yield port
-            finally:
-                PORT[g] = previous
-            return
-    raise RuntimeError("No free non-ephemeral HTTP port for " + g)
+                    break
+                except OSError as exc:
+                    left = until - time.monotonic()
+                    if exc.errno != errno.EADDRINUSE or left <= 0:
+                        raise
+                    time.sleep(min(3, left))
+            print(f"HTTP {g} 127.0.0.1:{port}", flush=True)
+        yield
 
 
 def run_child(args, seconds, logfile):
@@ -362,11 +349,11 @@ def boot(g, profile, arm, folder):
         require(time.monotonic() < until, "startup timeout")
         try:
             if get(url + "/health").get("status") == "ready":
+                m = get(url + "/metrics")
                 break
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             pass
         time.sleep(5)
-    m = get(url + "/metrics")
     save(folder / "ready.json", m)
     if arm == "mtp3":
         native_mtp.counters(m)
@@ -856,7 +843,7 @@ def run_reserved(stage, g, profile, arm):
         for path in [paired(g, x)[x["arms"].index(arm)]]
     ):
         return 0
-    with reserve(g), endpoint(g):
+    with reserve(g):
         try:
             return unit(stage, g, profile, arm, rows)
         finally:
@@ -882,7 +869,7 @@ def step(stage, g, task, args, limit):
     finally:
         try:
             cleanup(g, stage == 1)
-            with reserve(g):
+            with reserve(g, bind=False):
                 pass
         except Exception as exc:
             if status == "passed":
@@ -943,12 +930,20 @@ def overview():
         for line in (R / "summary.jsonl").read_text().splitlines():
             with contextlib.suppress(ValueError):
                 events.append(json.loads(line))
-    lines = []
+    start = max(
+        (i for i, e in enumerate(events) if e["name"] == "wait-phase1"), default=0
+    )
+    events = events[start:]
+    lines = [
+        e["name"] for e in events if e["stage"] == 0 and e["name"].startswith("S0 ")
+    ][-1:]
     for s in range(1, 6):
         rows = [e for e in events if e["stage"] == s]
         state = next(
             (e["status"] for e in reversed(rows) if e["name"] == "stage"), "waiting"
         )
+        if s == 1 and any(e.get("reused") for e in rows):
+            state = "passed (复用，未重跑)"
         last = {(e["group"], e["name"]): e for e in rows if e["name"] != "stage"}
         bad = [
             e
@@ -1090,7 +1085,7 @@ def run_ais():
         "unsupported AISBench model config",
     )
     script += (
-        "\nfor entry in models:\n    entry.update(host_ip='127.0.0.1', host_port=38070, model='qwen38-tp4', path="
+        f"\nfor entry in models:\n    entry.update(host_ip='127.0.0.1', host_port={PORT[g]}, model='qwen38-tp4', path="
         + repr(str(n.MODEL))
         + ", batch_size=32, max_out_len=2048, retry=0, generation_kwargs=dict(temperature=0,chat_template_kwargs=dict(enable_thinking=False)))\n"
     )
@@ -1117,9 +1112,8 @@ def run_ais():
         folder / "input.json",
         dict(split=split, sha256=sha256(split), expected=1319, config=ds.name),
     )
-    with reserve(g), endpoint(g):
+    with reserve(g):
         try:
-            m.write_text(script.replace("host_port=38070", f"host_port={PORT[g]}"))
             boot(g, "long", "orthrus", folder)
             sp.run(
                 [
@@ -1247,7 +1241,7 @@ def fast_retry(g):
         if not last or last[-1]["status"] not in {"failed", "partial", "timeout"}:
             return
         # The old controller logs its final 4567 task only after releasing its resources.
-        with reserve(g):
+        with reserve(g, bind=False):
             pass
         record(2, g, "catchup", "running")
         result = lane(2, g)
@@ -1300,7 +1294,7 @@ def repair():
             finally:
                 for g in GROUPS:
                     try:
-                        with reserve(g):
+                        with reserve(g, bind=False):
                             pass
                         record(0, g, "release", "passed")
                     except Exception as exc:
@@ -1316,6 +1310,20 @@ def main():
     with lock(R / ".night.lock"):
         (R / "night.pid").write_text(str(os.getpid()))
         (R / "night-path.txt").write_text(str(HERE) + "\n")
+        check_ports()
+        separate_report = PH / "separate/4567/runtime.json"
+        reuse = (
+            separate_report.is_file()
+            and read(separate_report)["status"] == "passed"
+            and (BASE / "matrix.json").exists()
+            and (R / "summary.jsonl").is_file()
+            and any(
+                e["stage"] == 0
+                and e["name"] == "384/384 preserved, Step500 verified"
+                and e["status"] == "passed"
+                for e in events()
+            )
+        )
         record(0, "all", "wait-phase1", "running")
         with contextlib.ExitStack() as stack:
             try:
@@ -1323,17 +1331,20 @@ def main():
             except BlockingIOError:
                 # Stop only prior containers under this exact Phase 1 directory.
                 for g in GROUPS:
-                    cleanup(g, True)
+                    cleanup(g, not reuse)
                 stack.enter_context(lock(R / ".campaign.lock", 120))
             try:
                 for g in GROUPS:
-                    cleanup(g, True)
+                    cleanup(g, not reuse)
                 require(
                     run_child(PY + ["verify"], 900, BASE / "verify.log") == 0,
                     "preflight failed, see night/verify.log",
                 )
                 record(0, "all", "384/384 preserved, Step500 verified", "passed")
-                for s in range(1, 6):
+                if reuse:
+                    record(0, "all", "S0 384/384 已复用，仅复核 SHA 和凭证", "passed")
+                    record(1, "all", "stage", "passed", reused=True)
+                for s in range(2 if reuse else 1, 6):
                     try:
                         stage_run(s)
                     except Exception as exc:
@@ -1344,7 +1355,7 @@ def main():
                 for g in GROUPS:
                     try:
                         cleanup(g)
-                        with reserve(g):
+                        with reserve(g, bind=False):
                             pass
                         record(0, g, "release", "passed")
                     except Exception as exc:

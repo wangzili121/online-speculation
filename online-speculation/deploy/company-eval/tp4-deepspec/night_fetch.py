@@ -13,9 +13,9 @@ prefix = "https://raw.githubusercontent.com/wangzili121/online-speculation/" + r
 base = Path(__file__).resolve().parent
 files = {
     "device_probe.py": "0a46d97494078b46da0cf0d3b78e00b6942873a7130e9c4ef977a670de8adbed",
-    "tp4-deepspec/night.py": "40bb0a94bb1c25f9eb9b2f7d9041dc47563bf36621c80cbc03484c9fa44dd35e",
+    "tp4-deepspec/night.py": "292dc79a7d47c29f5fe3a63e745203aaa7931566eab895a188d6419c045a135c",
     "tp4-deepspec/night.sh": "164302b1ff7688404afe6fa2d2d627551e1f88ff562bee56615e090e2e20c3a6",
-    "tp4-deepspec/test_night.py": "38b94f11f128a5f99c9a1ffb19bbef9372d9d2e3a57ae27572d9b54a81a16368",
+    "tp4-deepspec/test_night.py": "6dbe5d16413d8809af984a2b555a0a4cb1b2b82b79f0b209f35a8893482747af",
     "tp4-deepspec/night_client.py": "8b22a96cfe4796df8806031764846d91dd3bab8a66190c12279459878984909f",
     "tp4-deepspec/newtpf_behavior.py": "5467ed1f9f99bc6d2a86079cfc4e995aaa6ca71fcfe062d9ebc48e0972865294",
     "tp4-deepspec/newtpf_phase1.py": "77bc38f80cdd0282ced84d0928a9c0a146d67a69425163bba7b690d054081b9d",
