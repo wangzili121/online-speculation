@@ -3,6 +3,7 @@
 import concurrent.futures as futures
 import contextlib
 import fcntl
+import errno
 import json
 import os
 import re
@@ -121,14 +122,52 @@ def lock(path, seconds=0):
 
 @contextlib.contextmanager
 def reserve(g):
+    # Cleanup checks GPU ownership, not whether a previous TCP address is reusable.
     with contextlib.ExitStack() as stack:
-        for k in ["npu" + i for i in g] + ["port" + str(PORT[g])]:
-            stack.enter_context(lock(n.LOCK_DIR / (k + ".lock"), 10))
+        for i in g:
+            stack.enter_context(lock(n.LOCK_DIR / ("npu" + i + ".lock"), 10))
         wait_idle(g)
-        with socket.socket() as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            s.bind(("127.0.0.1", PORT[g]))
         yield
+
+
+def port_candidates(g):
+    # Avoid the Linux ephemeral range throughout lengthy JIT compilation.
+    first = 18070 if g == "0123" else 19070
+    lo, hi = 32768, 60999
+    path = Path("/proc/sys/net/ipv4/ip_local_port_range")
+    if path.is_file():
+        lo, hi = map(int, path.read_text().split())
+    for port in list(range(first, first + 64)) + list(
+        range(first - 10000, first - 9936)
+    ):
+        if not lo <= port <= hi:
+            yield port
+
+
+@contextlib.contextmanager
+def endpoint(g):
+    with contextlib.ExitStack() as stack:
+        for port in port_candidates(g):
+            try:
+                with contextlib.ExitStack() as trial:
+                    trial.enter_context(lock(n.LOCK_DIR / f"port{port}.lock"))
+                    with socket.socket() as sock:
+                        sock.bind(("127.0.0.1", port))
+                        sock.listen(1)
+                    stack.enter_context(trial.pop_all())
+            except OSError as exc:
+                if exc.errno in (errno.EADDRINUSE, errno.EACCES, errno.EAGAIN):
+                    continue
+                raise
+            previous = PORT[g]
+            PORT[g] = port
+            try:
+                print(f"HTTP {g} 127.0.0.1:{port}", flush=True)
+                yield port
+            finally:
+                PORT[g] = previous
+            return
+    raise RuntimeError("No free non-ephemeral HTTP port for " + g)
 
 
 def run_child(args, seconds, logfile):
@@ -801,6 +840,14 @@ def unit(stage, g, profile, arm, rows):
 
 
 def timed(stage, g, profile, arm):
+    if stage >= 3:
+        # An in-flight pre-patch supervisor may start Stage 3 during a catch-up.
+        with lock(BASE / ("catchup-" + g + ".lock"), 20700):
+            return run_reserved(stage, g, profile, arm)
+    return run_reserved(stage, g, profile, arm)
+
+
+def run_reserved(stage, g, profile, arm):
     rows = next(rows for p, a, rows in batches(stage, g) if (p, a) == (profile, arm))
     if all(
         path.exists()
@@ -809,7 +856,7 @@ def timed(stage, g, profile, arm):
         for path in [paired(g, x)[x["arms"].index(arm)]]
     ):
         return 0
-    with reserve(g):
+    with reserve(g), endpoint(g):
         try:
             return unit(stage, g, profile, arm, rows)
         finally:
@@ -838,7 +885,8 @@ def step(stage, g, task, args, limit):
             with reserve(g):
                 pass
         except Exception as exc:
-            status = "failed"
+            if status == "passed":
+                status = "failed"
             error += " cleanup " + brief(exc)
     record(stage, g, task, status, error=error)
     return status
@@ -1069,8 +1117,9 @@ def run_ais():
         folder / "input.json",
         dict(split=split, sha256=sha256(split), expected=1319, config=ds.name),
     )
-    with reserve(g):
+    with reserve(g), endpoint(g):
         try:
+            m.write_text(script.replace("host_port=38070", f"host_port={PORT[g]}"))
             boot(g, "long", "orthrus", folder)
             sp.run(
                 [
@@ -1145,6 +1194,120 @@ def stage_run(stage):
         record(stage, "all", "stage", status, error=error)
 
 
+def events():
+    with (R / "summary.jsonl").open() as log:
+        for line in log:
+            with contextlib.suppress(ValueError):
+                yield json.loads(line)
+
+
+def diagnose():
+    for g in GROUPS:
+        failures = [
+            e
+            for e in events()
+            if e["stage"] == 2
+            and e["group"] == g
+            and e["name"].startswith("mtp3/")
+            and e.get("error")
+        ]
+        if failures:
+            print(g, "MTP3 首错", failures[0]["error"].replace("\n", " ")[:260])
+        dirs = sorted((BASE / g).glob("mtp3-long-*"), key=lambda p: p.stat().st_mtime)
+        if not dirs:
+            continue
+        for log in [
+            dirs[0] / "server.log",
+            *dirs[0].glob("agentx-*/console.log"),
+            *dirs[0].glob("agentx-*/out/c32/client.log"),
+        ]:
+            if log.exists():
+                with log.open(errors="replace") as f:
+                    first = next(
+                        (
+                            line
+                            for line in f
+                            if re.search(
+                                r"(?i)address already in use|error while attempting to bind|[a-z]+Error:|^fatal:|^docker:|^ERROR:.*[Ee]rrno",
+                                line,
+                            )
+                        ),
+                        None,
+                    )
+                if first:
+                    print(g, log.name, first.strip()[:240])
+
+
+def fast_retry(g):
+    with lock(BASE / ("catchup-" + g + ".lock")):
+        rows = list(events())
+        if any(e["stage"] >= 3 for e in rows):
+            return
+        last = [e for e in rows if e["group"] == g and e["name"] == "long-orthrus-s2"]
+        if not last or last[-1]["status"] not in {"failed", "partial", "timeout"}:
+            return
+        # The old controller logs its final 4567 task only after releasing its resources.
+        with reserve(g):
+            pass
+        record(2, g, "catchup", "running")
+        result = lane(2, g)
+        record(2, g, "catchup", result)
+
+
+def repair():
+    require(socket.gethostname().split(".")[0] == "node7", "node7 only")
+    require(
+        (R / "night-path.txt").read_text().strip() == str(HERE), "not current campaign"
+    )
+    with lock(BASE / "port-repair.lock"):
+        require(
+            any(
+                e["stage"] == 1 and e["name"] == "stage" and e["status"] == "passed"
+                for e in events()
+            ),
+            "Stage 1 has not passed",
+        )
+        try:
+            fast_retry("4567")
+        except Exception as exc:
+            record(2, "4567", "catchup", "failed", error=brief(exc))
+        # Never terminate the supervisor or its current clients. Wait for both locks
+        # before reconciling any missing points. Do not re-run calibration or AIS.
+        with lock(R / ".night.lock", 180000), lock(R / ".campaign.lock", 120):
+            require(
+                run_child(PY + ["verify"], 900, BASE / "verify.log") == 0,
+                "identity mismatch",
+            )
+            try:
+                for stage in (2, 3, 4):
+                    key = {2: "windows", 3: "static", 4: "fixed"}[stage]
+                    complete = all(
+                        p.exists() for x in PLAN[key] for p in paired(x["group"], x)
+                    )
+                    if not complete:
+                        stage_run(stage)
+                    elif stage == 4:
+                        # Preserve all official comparator decisions, including regressions.
+                        latest = {
+                            e["name"]: e["status"]
+                            for e in events()
+                            if e["stage"] == 4 and e["name"].startswith("compare/")
+                        }
+                        if len(latest) == 15 and set(latest.values()) == {"passed"}:
+                            record(stage, "all", "stage", "passed")
+                    else:
+                        record(stage, "all", "stage", "passed")
+            finally:
+                for g in GROUPS:
+                    try:
+                        with reserve(g):
+                            pass
+                        record(0, g, "release", "passed")
+                    except Exception as exc:
+                        record(0, g, "release", "failed", error=brief(exc))
+                (R / "final-summary.txt").write_text(overview() + "\n")
+
+
 def main():
     require(socket.gethostname().split(".")[0] == "node7", "node7 only")
     BASE.mkdir(exist_ok=True)
@@ -1191,7 +1354,11 @@ def main():
 
 if __name__ == "__main__":
     action, *argv = sys.argv[1:]
-    if action == "verify":
+    if action == "repair":
+        repair()
+    elif action == "diagnose":
+        diagnose()
+    elif action == "verify":
         preflight()
     elif action == "ais":
         run_ais()

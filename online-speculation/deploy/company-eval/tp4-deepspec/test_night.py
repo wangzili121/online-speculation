@@ -169,6 +169,47 @@ class DryRun(unittest.TestCase):
             self.assertEqual(stop.call_count, 1)
             self.assertLessEqual(len(t.overview().splitlines()), 15)
 
+    def test_occupied_port_is_not_cleanup_failure(self):
+        import socket
+
+        with (
+            socket.socket() as busy,
+            socket.socket() as free,
+            patch.object(t.n, "LOCK_DIR", self.root / "locks"),
+            patch.object(t, "wait_idle"),
+        ):
+            busy.bind(("127.0.0.1", 0))
+            busy.listen(1)
+            free.bind(("127.0.0.1", 0))
+            a, b = busy.getsockname()[1], free.getsockname()[1]
+            free.close()
+            with (
+                patch.dict(t.PORT, {"4567": a}),
+                patch.object(t, "port_candidates", return_value=[a, b]),
+            ):
+                with t.reserve("4567"), t.endpoint("4567") as selected:
+                    self.assertEqual(selected, b)
+                    self.assertEqual(t.PORT["4567"], b)
+                    self.assertEqual(t.PORT["0123"], 38070)
+                with t.reserve("4567"):
+                    self.assertEqual(t.PORT["4567"], a)
+                with socket.create_connection(("127.0.0.1", a), timeout=1):
+                    pass
+    def test_hot_retry_only_when_lane_finished(self):
+        with (
+            patch.object(t, "reserve", side_effect=lambda g: contextlib.nullcontext()),
+            patch.object(t, "lane", return_value="passed") as lane,
+        ):
+            t.record(2, "4567", "long-orthrus-s2", "running")
+            t.fast_retry("4567")
+            lane.assert_not_called()
+            t.record(2, "4567", "long-orthrus-s2", "failed")
+            t.fast_retry("4567")
+            lane.assert_called_once_with(2, "4567")
+            t.record(3, "all", "stage", "running")
+            t.fast_retry("4567")
+            self.assertEqual(lane.call_count, 1)
+
     def test_dry_all_cells(self):
         with (
             patch.object(
