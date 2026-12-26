@@ -159,7 +159,13 @@ def run_arm(long, port, candidate, cases, args):
     print(name, "starting", flush=True)
     try:
         proc.start()
-        check(proc.wait_ready("/health", STARTUP), name + " startup failed")
+        if not proc.wait_ready("/health", STARTUP):
+            log = ROOT / (name + ".log")
+            lines = log.read_text(errors="replace").splitlines()
+            cause = next((line for line in reversed(lines) if line and not
+                          line.startswith(("INFO:", "WARNING:", "ERROR:    Application startup failed"))),
+                         "see service log")
+            raise RuntimeError(f"{name} startup failed: {cause[:320]}")
         before = request(proc.base_url, "/metrics")
         save(name + "-before.json", before)
         def complete(case):
@@ -215,8 +221,15 @@ def run_arm(long, port, candidate, cases, args):
                       "embedding or scheduler mismatch")
         return replies, after
     finally:
-        rc = proc.stop(120)
-        check(rc in (0, -15, -2) and not proc.forced_stop and not proc.port_open(), name + " shutdown failed")
+        original = sys.exc_info()[1]
+        try:
+            rc = proc.stop(120)
+            check(rc in (0, -15, -2) and not proc.forced_stop and not proc.port_open(),
+                  f"{name} shutdown failed: rc={rc}, forced={proc.forced_stop}")
+        except Exception as cleanup:
+            if original is None:
+                raise
+            print("Cleanup after service failure:", cleanup, flush=True)
 
 
 def compare(reference, candidate):
