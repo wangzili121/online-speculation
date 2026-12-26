@@ -21,6 +21,10 @@ STATE = WORK / "tp4-deepspec"
 ORTHRUS = "8688d8337de4c776bf4818ff343775e0ffd3b249"
 MTP3 = "27b5d34e7ba4cc5dcc472c8e8fd0e436c82d43bf"
 BLUEPRINT = "65939dbfc4f864f52302090d8b4bbae0ef393a91"
+RESIDENT_CONTAINERS = {
+    "/dsv4-flash-1p1d-dp1tp8-dp1tp8-20261124-070141",
+    "/dsv4-flash-1p1d-dp1tp8-dp1tp8-20261124-070141-proxy",
+}
 
 
 def require(ok, message):
@@ -60,8 +64,11 @@ def containers():
             clients.append(item["Id"])
         elif any(str(RESULTS) in str(x) for x in [*mounts, *item["Args"], *labels.values()]):
             other.append(name)
-        elif any(re.fullmatch(r"/dev/davinci[0-7]", x.get("PathOnHost", ""))
-                 for x in item["HostConfig"].get("Devices") or []):
+        # A device mapping alone does not imply an active NPU process.
+        # The separate eight-card npu-smi check still applies to every container.
+        elif name not in RESIDENT_CONTAINERS and any(
+                re.fullmatch(r"/dev/davinci[0-7]", x.get("PathOnHost", ""))
+                for x in item["HostConfig"].get("Devices") or []):
             other.append(name)
     require(len(clients) <= 1 and len(servers) <= 1, "旧任务容器匹配不唯一")
     return clients, servers, other
@@ -149,7 +156,7 @@ def idle():
                 hbm[card] = int(pair[1])
             card = None
     require(len(hbm) == 8, "未完整读取八卡 HBM")
-    print("八卡空闲 0–7 HBM MiB", [hbm[i] for i in range(8)], "容器/锁/44453 无")
+    print("八卡空闲 0–7 HBM MiB", [hbm[i] for i in range(8)], "评测容器/锁/44453 无")
     return hbm
 
 
