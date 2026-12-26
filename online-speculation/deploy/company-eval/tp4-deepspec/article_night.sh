@@ -12,7 +12,7 @@ sync)
     cp article_night.py newtpf_articles.py newtpf_node7.py article_night.sh "$T/pkg/eval/"
     git init -q "$T/repo"
     git -C "$T/repo" remote add fork https://github.com/wangzili121/Qwen3.8-27B.git
-    git -C "$T/repo" -c http.version=HTTP/1.1 fetch -q --depth=1 --filter=blob:none fork refs/heads/feat/orthrus-tools-spec
+    git -C "$T/repo" -c http.version=HTTP/1.1 fetch -q --depth=1 fork refs/heads/feat/orthrus-tools-spec
     [[ $(git -C "$T/repo" rev-parse FETCH_HEAD) == "$REV" ]]
     git -C "$T/repo" archive "$REV:pypto-serving-qwen3.8-27B-tp4" serving configs run.sh pypto.pin launch_config.py |
         tar -xf - -C "$T/pkg/source"
