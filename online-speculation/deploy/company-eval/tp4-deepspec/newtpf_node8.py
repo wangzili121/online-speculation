@@ -1,4 +1,5 @@
 """Transfer a self-contained article evaluation from node7 to a private node8 directory."""
+import errno
 import json
 import os
 from pathlib import Path
@@ -140,9 +141,19 @@ def prepare_model(root):
     subdir.mkdir(exist_ok=True)
     for name, spec in model_files(root).items():
         dest = subdir/name
-        if not dest.exists():
-            require((MODEL/name).is_file(), "Missing model shard " + name)
-            dest.symlink_to(MODEL/name)
+        if dest.is_symlink() or not dest.exists():
+            source = (MODEL/name).resolve(strict=True)
+            require(not dest.is_symlink() or dest.resolve() == source, "Unexpected shard link " + name)
+            with tempfile.TemporaryDirectory(dir=subdir) as tmp:
+                staged = Path(tmp)/name
+                try:
+                    os.link(source, staged)
+                except OSError as exc:
+                    if exc.errno != errno.EXDEV:
+                        raise
+                    shutil.copyfile(source, staged)
+                require(sha(staged) == spec["sha256"], "Base shard mismatch: " + name)
+                staged.replace(dest)
         require(dest.stat().st_size == spec["size"] and sha(dest) == spec["sha256"], "Base shard mismatch: " + name)
     from runpy import run_path
     metadata_hashes = run_path(str(root/"depth-study/model_view.py"))["METADATA"]
@@ -155,6 +166,21 @@ def prepare_model(root):
     metadata.write_text(revision + "\n")
     node.freeze(root/"model-verified.json", dict(revision=revision, shards=model_files(root)))
     return subdir
+
+
+def check_container_model(root, image):
+    code = """from pathlib import Path
+import sys
+from safetensors import safe_open
+for name in sys.argv[1:]:
+    with safe_open(Path('/models/qwen') / name, framework='pt', device='cpu') as f:
+        assert f.keys(), name
+print('Container opened', len(sys.argv)-1, 'model shards')"""
+    subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=none",
+                    "-e", "TORCH_DEVICE_BACKEND_AUTOLOAD=0",
+                    "-v", str(root/"model")+":/models/qwen:ro", "--entrypoint",
+                    "/opt/orthrus-runtime/bin/python", image, "-B", "-c", code,
+                    *model_files(root)], check=True)
 
 
 def transfer():
@@ -214,6 +240,7 @@ def main():
     elif mode == "verify":
         image = verify(root)
         prepare_model(root)
+        check_container_model(root, image)
         # Run the same dependency imports offline before allocating any device.
         subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=none",
                         "-v", str(root/"client")+":/client:ro", "-v", str(root/"blueprint")+":/blueprint:ro",
