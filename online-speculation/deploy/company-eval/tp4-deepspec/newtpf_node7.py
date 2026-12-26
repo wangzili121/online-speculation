@@ -169,7 +169,7 @@ def aisbench():
     print("AISBench", status, sorted(set(candidates))[:2], flush=True)
 
 
-def group(group_name, head, image, fixture_path, stage_dir, *, articles=None):
+def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, behavior=False):
     cards = plan.GROUPS[group_name]
     long = group_name == "4567" or articles is not None
     directory = stage_dir / group_name
@@ -184,7 +184,8 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None):
         locks.append(f)
     for name in ("tmp", "jit", "ascend-log"):
         (directory / name).mkdir()
-    name = "newtpf500-" + ("articles" if articles else "p1") + "-" + group_name + "-" + str(os.getpid())
+    task = "articles" if articles else "behavior" if behavior else "p1"
+    name = "newtpf500-" + task + "-" + group_name + "-" + str(os.getpid())
     # The official ServiceProcess waits for the whole process group. Docker's
     # init reaps orphaned workers before that check, including after uvicorn exits.
     options = ["docker", "run", "--rm", "--init", "--pull=never", "--runtime=runc", "--network=host",
@@ -211,6 +212,8 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None):
               (MODEL, "/models/qwen"), (HERE, "/eval"), (BLUEPRINT, "/blueprint")]
     if articles:
         mounts.extend([(articles["client"], "/client"), (articles["input"], "/input")])
+    elif behavior:
+        mounts.append((ROOT / "phase1", "/prior"))
     else:
         mounts.append((fixture_path, "/fixture.json"))
     for src, dest in mounts:
@@ -244,6 +247,8 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None):
     for key, value in env.items():
         options.extend(["-e", key + "=" + value])
     program = "newtpf_articles.py" if articles else "newtpf_phase1.py"
+    if behavior:
+        program = "newtpf_behavior.py"
     options.extend(["--entrypoint", "/bin/bash", image, "-ec",
                     'source /opt/runtime-env.sh; unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE TP4_MTP_PREFILL_PRESSURE TP4_HOST_PROFILE PYPTO_PROG_BUILD_DIR; '
                     'export PYTHONPATH="/blueprint:$PYTHONPATH"; "$PYTHON" -B /device_probe.py 0 1 2 3; exec "$PYTHON" -B "/eval/$1" "$2"',
