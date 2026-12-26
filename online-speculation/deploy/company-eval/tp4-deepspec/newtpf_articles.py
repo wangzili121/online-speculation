@@ -104,6 +104,12 @@ def client_batch(folder):
                       usage=data.get("usage"), metrics=data.get("metrics"))
         if response.is_error:
             record["error"] = str(data.get("error", data))[:160]
+        if os.getenv("ARTICLE_JOB") == "A" and response.status_code == 200:
+            choice = data["choices"][0]
+            response_body = choice["message"]
+            tools = [item["function"] for item in response_body.get("tool_calls") or []]
+            record.update(body=normal, text=response_body.get("content"), functions=tools,
+                          ids=choice["token_ids"])
         with log.open("a") as stream:
             stream.write(json.dumps(record, ensure_ascii=False) + "\n")
         return response

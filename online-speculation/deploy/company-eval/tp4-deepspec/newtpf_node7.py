@@ -170,6 +170,8 @@ def aisbench():
 
 
 def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, behavior=False):
+    night = articles and articles.get("night")
+    mtp = articles and (articles["arm"] == "mtp3" if night else group_name == "0123")
     cards = plan.GROUPS[group_name]
     long = group_name == "4567" or articles is not None
     directory = stage_dir / group_name
@@ -206,7 +208,7 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
     # Confine it to per-group copies, never the pinned source or the shared candidate.
     sources = ((SOURCE, "source"), (CANDIDATE, "candidate"))
     if articles:
-        sources = ((articles["mtp3"], "source"),) if group_name == "0123" else ((CANDIDATE, "candidate"),)
+        sources = ((articles["mtp3"], "source"),) if mtp else ((CANDIDATE, "candidate"),)
     for src, dest in sources:
         private = directory / dest
         shutil.copytree(src, private, ignore=shutil.ignore_patterns(
@@ -216,6 +218,8 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
               (MODEL, "/models/qwen"), (HERE, "/eval"), (BLUEPRINT, "/blueprint")]
     if articles:
         mounts.extend([(articles["client"], "/client"), (articles["input"], "/input")])
+        if night and articles.get("frozen"):
+            mounts.append((articles["frozen"], "/frozen.jsonl"))
     elif behavior:
         mounts.append((ROOT / "phase1", "/prior"))
     else:
@@ -241,7 +245,9 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
         env.update(CORE_PR27="1", CORE_PR28="1", LLM_API_KEY="local", LLM_MODEL="qwen38-tp4",
                    LLM_MODEL_NAME="qwen38-tp4", LLM_BASE_URL="http://127.0.0.1:%d/v1" % port,
                    LLM_TEMPERATURE="0", ARTICLE_CHUNK_SIZE="12000")
-        if group_name == "0123":
+        if night:
+            env.update(ARTICLE_JOB=articles["job"], ARTICLE_ARM=articles["arm"], SOURCE_REV=articles["revision"])
+        if mtp:
             import native_mtp
             env.update(SOURCE_REV=initial.MTP3)
             env.update({k: str(v) for k,v in native_mtp.flags(32, 4096).items()})
@@ -251,6 +257,8 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
     for key, value in env.items():
         options.extend(["-e", key + "=" + value])
     program = "newtpf_articles.py" if articles else "newtpf_phase1.py"
+    if night:
+        program = "article_night.py"
     if behavior:
         program = "newtpf_behavior.py"
     options.extend(["--entrypoint", "/bin/bash", image, "-ec",

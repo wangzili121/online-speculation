@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+D=/workspace/models/wangzili/orthrus-eval-work/article50-node8-RJyVM3
+R=$D/tools-3f8396f
+H=root@7.150.0.37
+REV=3f8396f72017218b81830fa4b0490c4bee045ff7
+case "$1" in
+sync)
+    [[ $(hostname -s) == node7 && $(ssh -o BatchMode=yes "$H" hostname -s) == node8 ]]
+    T=$(mktemp -d /tmp/summary-tools.XXXXXX)
+    mkdir -p "$T/pkg"/{source,eval}
+    cp article_night.py newtpf_articles.py newtpf_node7.py article_night.sh "$T/pkg/eval/"
+    git init -q "$T/repo"
+    git -C "$T/repo" remote add fork https://github.com/wangzili121/Qwen3.8-27B.git
+    git -C "$T/repo" -c http.version=HTTP/1.1 fetch -q --depth=1 --filter=blob:none fork refs/heads/feat/orthrus-tools-spec
+    [[ $(git -C "$T/repo" rev-parse FETCH_HEAD) == "$REV" ]]
+    git -C "$T/repo" archive "$REV:pypto-serving-qwen3.8-27B-tp4" serving configs run.sh pypto.pin launch_config.py |
+        tar -xf - -C "$T/pkg/source"
+    printf '%s\n' "$REV" > "$T/pkg/revision.txt"
+    tar -C "$T/pkg" -czf "$T/package.tgz" .
+    hash=$(sha256sum "$T/package.tgz" | cut -d' ' -f1)
+    dest=$(ssh "$H" "mktemp -d '$D/.tools.XXXXXX'")
+    scp -q "$T/package.tgz" "$H:$dest/"
+    ssh "$H" bash -s -- "$D" "$dest" "$R" "$hash" <<'REMOTE'
+set -euo pipefail
+D=$1
+cd "$2"
+echo "$4  package.tgz" | sha256sum -c -
+tar -xzf package.tgz
+cp "$D/device_probe.py" .
+cp "$D"/eval/{newtpf_phase0.py,newtpf_phase1.py,newtpf_plan.py,cpu_layout.py,native_mtp.py,ultimate-compat.py,agentx-scheduler-metrics.py} eval/
+python3 -B -c 'import sys;sys.path.insert(0,"eval");import article_night'
+test ! -e "$3"
+mv -T "$2" "$3"
+echo NODE8_TOOLS_SYNC_PASS "$3"
+REMOTE
+    ;;
+start)
+    [[ $(hostname -s) == node8 ]]
+    cd "$R/eval"
+    test "$(cat ../revision.txt)" = "$REV"
+    test -s "$D/verified.json"
+    old=$(cat "$D/latest-run.txt")
+    [[ "$old" == "$D"/run-* && -d "$old" ]]
+    for group in 0123 4567; do
+        path=$old/$group
+        printf '%s 旧摘要 %s/50\n' "$group" "$(find "$path/output" -name '*.summary.json' 2>/dev/null | wc -l)"
+        ids=$(docker ps -q --filter "label=qwen38.deepspec.run=$path" --filter "name=^/newtpf500-articles-$group-[0-9]+$")
+        if [[ -n "$ids" ]]; then docker stop -t 60 "$ids"; fi
+    done
+    for i in {1..60}; do
+        if flock -n "$D/.campaign.lock" python3 -B -c 'import newtpf_phase0 as p; p.idle()' >/dev/null 2>&1; then
+            echo '八卡空闲，旧任务锁已释放'
+            log=$(mktemp "$R/driver.XXXXXX.log")
+            printf '%s\n' "$log" > "$R/log-path.txt"
+            nohup python3 -B -u article_night.py >"$log" 2>&1 </dev/null &
+            echo PID=$! "$log"
+            exit 0
+        fi
+        sleep 2
+    done
+    echo '旧任务未释放八卡或锁，未启动' >&2
+    exit 1
+    ;;
+status)
+    cd "$R/eval"
+    python3 -B article_night.py status
+    if [[ -s "$R/log-path.txt" ]]; then tail -2 "$(cat "$R/log-path.txt")" | cut -c1-160; fi
+    ;;
+*) exit 2 ;;
+esac
