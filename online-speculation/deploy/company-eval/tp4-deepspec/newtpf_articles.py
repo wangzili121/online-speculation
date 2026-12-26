@@ -37,7 +37,7 @@ def mtp3_source():
     return root
 
 
-def freeze_inputs(root):
+def freeze_inputs(root, *, include_mtp=True):
     client = Path((WORK / "latest-article-client.txt").read_text().strip()) / "deps"
     require((client / "article_summary/cli.py").is_file(), "Missing installed article_summary client")
     files = sorted((WORK.parent / "article_summary/articles").rglob("*.json"), key=lambda f: (f.stat().st_size, f.name))
@@ -57,7 +57,7 @@ def freeze_inputs(root):
     node.freeze(root / "inputs.json", records)
     node.freeze(root / "client.json", {p.name: node.plan.sha256(p) for p in (client/"article_summary").glob("*.py")})
     print("50 articles frozen, C1, 0123 MTP3 / 4567 Orthrus", flush=True)
-    return dict(client=client, input=folder, mtp3=mtp3_source())
+    return dict(client=client, input=folder, mtp3=mtp3_source() if include_mtp else None)
 
 
 def normalize(body):
@@ -229,14 +229,20 @@ def worker(group):
                 raise RuntimeError("service shutdown incomplete")
 
 
-def run(root):
-    require(node.initial.command("hostname", "-s") == "node7", "node7 only")
+def run(root, *, bundle=None):
+    host = "node8" if bundle is not None else "node7"
+    require(node.initial.command("hostname", "-s") == host, "Expected " + host)
     os.environ.update(CORE_PR27="1", CORE_PR28="1", CORE_MTP_BACKEND="pypto")
-    with (node.ROOT/".campaign.lock").open("a") as lock:
+    lock_dir = bundle if bundle is not None else node.ROOT
+    with (lock_dir/".campaign.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         node.initial.idle()
-        inputs = freeze_inputs(root)
-        head, image = node.stage()
+        if bundle is None:
+            inputs = freeze_inputs(root)
+            head, image = node.stage()
+        else:
+            from newtpf_node8 import prepare_node8
+            inputs, head, image = prepare_node8(bundle, root)
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             tasks = [pool.submit(node.group, group, head, image, None, root, articles=inputs) for group in GROUPS]
             codes = [task.result() for task in tasks]
