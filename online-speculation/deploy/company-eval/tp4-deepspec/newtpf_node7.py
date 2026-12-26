@@ -184,6 +184,10 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
         locks.append(f)
     for name in ("tmp", "jit", "ascend-log"):
         (directory / name).mkdir()
+    if behavior and (ROOT / "phase1/4567/jit").is_dir():
+        # Never write into the original precision run. Reuse only its compiler cache.
+        subprocess.run(["cp", "-a", "--reflink=auto", str(ROOT / "phase1/4567/jit") + "/.",
+                        str(directory / "jit")], check=True, timeout=90)
     task = "articles" if articles else "behavior" if behavior else "p1"
     name = "newtpf500-" + task + "-" + group_name + "-" + str(os.getpid())
     # The official ServiceProcess waits for the whole process group. Docker's
