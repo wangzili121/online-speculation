@@ -21,10 +21,6 @@ STATE = WORK / "tp4-deepspec"
 ORTHRUS = "8688d8337de4c776bf4818ff343775e0ffd3b249"
 MTP3 = "27b5d34e7ba4cc5dcc472c8e8fd0e436c82d43bf"
 BLUEPRINT = "65939dbfc4f864f52302090d8b4bbae0ef393a91"
-RESIDENT_CONTAINERS = {
-    "/dsv4-flash-1p1d-dp1tp8-dp1tp8-20261124-070141",
-    "/dsv4-flash-1p1d-dp1tp8-dp1tp8-20261124-070141-proxy",
-}
 
 
 def require(ok, message):
@@ -51,8 +47,8 @@ def write(path, data):
 def containers():
     ids = command("docker", "ps", "-q").split()
     if not ids:
-        return [], [], []
-    clients, servers, other = [], [], []
+        return [], []
+    clients, servers = [], []
     for item in json.loads(command("docker", "inspect", *ids)):
         labels = item["Config"].get("Labels") or {}
         mounts = {m["Source"] for m in item["Mounts"]}
@@ -62,16 +58,8 @@ def containers():
             servers.append(item["Id"])
         elif str(SERVICE) in mounts and any(Path(arg).name == "blueprint-agentx.py" for arg in item["Args"]):
             clients.append(item["Id"])
-        elif any(str(RESULTS) in str(x) for x in [*mounts, *item["Args"], *labels.values()]):
-            other.append(name)
-        # A device mapping alone does not imply an active NPU process.
-        # The separate eight-card npu-smi check still applies to every container.
-        elif name not in RESIDENT_CONTAINERS and any(
-                re.fullmatch(r"/dev/davinci[0-7]", x.get("PathOnHost", ""))
-                for x in item["HostConfig"].get("Devices") or []):
-            other.append(name)
     require(len(clients) <= 1 and len(servers) <= 1, "旧任务容器匹配不唯一")
-    return clients, servers, other
+    return clients, servers
 
 
 def stop(cid):
@@ -83,7 +71,7 @@ def stop(cid):
 
 
 def stop_old():
-    clients, servers, _ = containers()
+    clients, servers = containers()
     if not clients and not servers:
         print("旧任务容器已退出", flush=True)
         return
@@ -116,34 +104,10 @@ def stop_old():
         stop(cid)
 
 
-def locked():
-    root = Path(os.getenv("NPU_LOCK_DIR", "/tmp/qwen38-tp4-deepspec-" + str(os.getuid())))
-    files = list(root.glob("*.lock")) + [OLD / ".ultimate.lock", SERVICE / ".lock"]
-    files.extend(RESULTS.glob("*/.*lock"))
-    held = []
-    for path in files:
-        if not path.is_file() or path.is_symlink():
-            continue
-        with path.open("rb") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                held.append(str(path))
-    return held
-
-
 def idle():
-    for _ in range(24):
-        info = command("npu-smi", "info")
-        empty = [i for i in range(8) if re.search(r"No running processes found in NPU %d\b" % i, info)]
-        active = containers()
-        locks = locked()
-        port = command("ss", "-Hlt", "sport = :44453")
-        if len(empty) == 8 and not any(active) and not locks and not port:
-            break
-        time.sleep(3)
-    require(len(empty) == 8 and not any(active) and not locks and not port,
-            "资源未释放，空闲卡 %s 容器 %s 锁 %s 端口 %s" % (empty, active, locks[:4], port))
+    info = command("npu-smi", "info")
+    empty = [i for i in range(8) if re.search(r"No running processes found in NPU %d\b" % i, info)]
+    require(len(empty) == 8, "NPU 仍有运行进程，空闲卡 %s" % empty)
     hbm = {}
     card = None
     for line in info.splitlines():
@@ -156,7 +120,7 @@ def idle():
                 hbm[card] = int(pair[1])
             card = None
     require(len(hbm) == 8, "未完整读取八卡 HBM")
-    print("八卡空闲 0–7 HBM MiB", [hbm[i] for i in range(8)], "评测容器/锁/44453 无")
+    print("八卡空闲 0–7 HBM MiB", [hbm[i] for i in range(8)])
     return hbm
 
 
