@@ -169,13 +169,13 @@ def aisbench():
     print("AISBench", status, sorted(set(candidates))[:2], flush=True)
 
 
-def group(group_name, head, image, fixture_path, stage_dir):
+def group(group_name, head, image, fixture_path, stage_dir, *, articles=None):
     cards = plan.GROUPS[group_name]
-    long = group_name == "4567"
+    long = group_name == "4567" or articles is not None
     directory = stage_dir / group_name
     directory.mkdir()
     cpus = initial.command(sys.executable, "-B", str(HERE / "cpu_layout.py"), group_name)
-    port, hccl = (39070, 42000) if long else (38070, 41000)
+    port, hccl = (39070, 42000) if group_name == "4567" else (38070, 41000)
     locks = []
     LOCK_DIR.mkdir(exist_ok=True)
     for label in [*("npu" + str(c) for c in cards), "port" + str(port)]:
@@ -184,7 +184,7 @@ def group(group_name, head, image, fixture_path, stage_dir):
         locks.append(f)
     for name in ("tmp", "jit", "ascend-log"):
         (directory / name).mkdir()
-    name = "newtpf500-p1-" + group_name + "-" + str(os.getpid())
+    name = "newtpf500-" + ("articles" if articles else "p1") + "-" + group_name + "-" + str(os.getpid())
     # The official ServiceProcess waits for the whole process group. Docker's
     # init reaps orphaned workers before that check, including after uvicorn exits.
     options = ["docker", "run", "--rm", "--init", "--pull=never", "--runtime=runc", "--network=host",
@@ -199,14 +199,21 @@ def group(group_name, head, image, fixture_path, stage_dir):
             options.extend(["-v", path + ":" + path + ":ro"])
     # PyPTO creates build_output in the service cwd, including on JIT cache hits.
     # Confine it to per-group copies, never the pinned source or the shared candidate.
-    for src, dest in ((SOURCE, "source"), (CANDIDATE, "candidate")):
+    sources = ((SOURCE, "source"), (CANDIDATE, "candidate"))
+    if articles:
+        sources = ((articles["mtp3"], "source"),) if group_name == "0123" else ((CANDIDATE, "candidate"),)
+    for src, dest in sources:
         private = directory / dest
         shutil.copytree(src, private, ignore=shutil.ignore_patterns(
             "build_output", "__pycache__", "*.pyc", ".git"))
         options.extend(["-v", str(private) + ":/" + dest + ":rw"])
-    for src, dest in ((HERE.parent / "device_probe.py", "/device_probe.py"), (head, "/head"),
-                      (MODEL, "/models/qwen"), (HERE, "/eval"), (BLUEPRINT, "/blueprint"),
-                      (fixture_path, "/fixture.json")):
+    mounts = [(HERE.parent / "device_probe.py", "/device_probe.py"), (head, "/head"),
+              (MODEL, "/models/qwen"), (HERE, "/eval"), (BLUEPRINT, "/blueprint")]
+    if articles:
+        mounts.extend([(articles["client"], "/client"), (articles["input"], "/input")])
+    else:
+        mounts.append((fixture_path, "/fixture.json"))
+    for src, dest in mounts:
         options.extend(["-v", str(src) + ":" + dest + ":ro"])
     options.extend(["-v", str(directory) + ":/work", "-w", "/work"])
     env = dict(PYTHON="/opt/orthrus-runtime/bin/python", PYTHONDONTWRITEBYTECODE="1",
@@ -223,12 +230,24 @@ def group(group_name, head, image, fixture_path, stage_dir):
                HCCL_HOST_SOCKET_PORT_RANGE="%d-%d" % (hccl, hccl+99),
                HCCL_NPU_SOCKET_PORT_RANGE="%d-%d" % (hccl+100, hccl+199),
                NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
+    if articles:
+        env.update(CORE_PR27="1", CORE_PR28="1", LLM_API_KEY="local", LLM_MODEL="qwen38-tp4",
+                   LLM_MODEL_NAME="qwen38-tp4", LLM_BASE_URL="http://127.0.0.1:%d/v1" % port,
+                   LLM_TEMPERATURE="0", ARTICLE_CHUNK_SIZE="12000")
+        if group_name == "0123":
+            import native_mtp
+            env.update(SOURCE_REV=initial.MTP3)
+            env.update({k: str(v) for k,v in native_mtp.flags(32, 4096).items()})
+            for k in list(env):
+                if k.startswith(("ORTHRUS_", "TP4_ORTHRUS_")):
+                    del env[k]
     for key, value in env.items():
         options.extend(["-e", key + "=" + value])
+    program = "newtpf_articles.py" if articles else "newtpf_phase1.py"
     options.extend(["--entrypoint", "/bin/bash", image, "-ec",
                     'source /opt/runtime-env.sh; unset ASCEND_RT_VISIBLE_DEVICES PYPTO_SERVICE_TRACE_FILE TP4_MTP_PREFILL_PRESSURE TP4_HOST_PROFILE PYPTO_PROG_BUILD_DIR; '
-                    'export PYTHONPATH="/blueprint:$PYTHONPATH"; "$PYTHON" -B /device_probe.py 0 1 2 3; exec /opt/orthrus-runtime/bin/python -B /eval/newtpf_phase1.py "$1"',
-                    "_", group_name])
+                    'export PYTHONPATH="/blueprint:$PYTHONPATH"; "$PYTHON" -B /device_probe.py 0 1 2 3; exec "$PYTHON" -B "/eval/$1" "$2"',
+                    "_", program, group_name])
     freeze(directory / "launch.json", dict(group=group_name, cards=cards, cpus=cpus, argv=options))
     with (directory / "driver.log").open("w") as stream:
         result = subprocess.run(options, stdout=stream, stderr=subprocess.STDOUT)
