@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.request import Request, ProxyHandler, build_opener
 
@@ -76,6 +77,11 @@ def launch(long, port, candidate):
 
 
 def preflight(args, root, name):
+    build = root / "build_output"
+    build.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=build) as scratch:
+        (Path(scratch) / "probe").write_text("ok")
+    print(name, "writable build directory", build, flush=True)
     out = subprocess.check_output([*args, "--check-config"], cwd=root, text=True)
     cfg = json.loads(out)
     check(cfg["tp"] == 4 and cfg["dp"] == cfg["ep"] == 1 and cfg["mtp_draft_count"] == 0, "TP4 / MTP0 mismatch")
@@ -162,9 +168,9 @@ def run_arm(long, port, candidate, cases, args):
         if not proc.wait_ready("/health", STARTUP):
             log = ROOT / (name + ".log")
             lines = log.read_text(errors="replace").splitlines()
-            cause = next((line for line in reversed(lines) if line and not
-                          line.startswith(("INFO:", "WARNING:", "ERROR:    Application startup failed"))),
-                         "see service log")
+            errors = [line.strip() for line in lines if line.strip().split(":")[0].endswith(
+                ("Error", "Exception", "Failure"))]
+            cause = " | ".join(errors[:2]) or "see service log"
             raise RuntimeError(f"{name} startup failed: {cause[:320]}")
         before = request(proc.base_url, "/metrics")
         save(name + "-before.json", before)

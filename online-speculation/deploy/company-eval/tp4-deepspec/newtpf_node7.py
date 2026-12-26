@@ -195,7 +195,14 @@ def group(group_name, head, image, fixture_path, stage_dir):
     for path in ("/usr/local/Ascend/driver", "/usr/local/dcmi", "/etc/ascend_install.info"):
         if Path(path).exists():
             options.extend(["-v", path + ":" + path + ":ro"])
-    for src, dest in ((HERE.parent / "device_probe.py", "/device_probe.py"), (SOURCE, "/source"), (CANDIDATE, "/candidate"), (head, "/head"),
+    # PyPTO creates build_output in the service cwd, including on JIT cache hits.
+    # Confine it to per-group copies, never the pinned source or the shared candidate.
+    for src, dest in ((SOURCE, "source"), (CANDIDATE, "candidate")):
+        private = directory / dest
+        shutil.copytree(src, private, ignore=shutil.ignore_patterns(
+            "build_output", "__pycache__", "*.pyc", ".git"))
+        options.extend(["-v", str(private) + ":/" + dest + ":rw"])
+    for src, dest in ((HERE.parent / "device_probe.py", "/device_probe.py"), (head, "/head"),
                       (MODEL, "/models/qwen"), (HERE, "/eval"), (BLUEPRINT, "/blueprint"),
                       (fixture_path, "/fixture.json")):
         options.extend(["-v", str(src) + ":" + dest + ":ro"])
