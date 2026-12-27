@@ -226,6 +226,18 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual([job for g, job in jobs if g == group], ["C" + str(c) for c in levels])
         replay = Path((self.root / "latest-replay-v2.txt").read_text().strip())
         self.assertEqual(article.read(replay / "anchor.json")["requests"], 220)
+        self.assertRegex(replay.name, r"^replay-v2-\d{8}-\d{6}$")
+
+    def test_same_second_replay_preserves_old_results(self):
+        with patch.object(article, "ROOT", self.root), patch.object(
+            article.time, "strftime", return_value="20261227-203040"
+        ):
+            first = article.replay_directory()
+            (first / "summary.json").write_text("prior")
+            second = article.replay_directory()
+            self.assertEqual(first.name, "replay-v2-20261227-203040")
+            self.assertEqual(second.name, "replay-v2-20261227-203040-02")
+            self.assertEqual((first / "summary.json").read_text(), "prior")
 
     def test_ports_and_http_retry(self):
         self.assertEqual(article.PORT, {"0123": 18070, "4567": 19070})

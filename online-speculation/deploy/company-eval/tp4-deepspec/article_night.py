@@ -416,6 +416,18 @@ def stage(run):
     return data["image"]
 
 
+def replay_directory():
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    target = ROOT / ("replay-v2-" + stamp)
+    # The campaign lock serializes creation, including retries in the same second.
+    suffix = 1
+    while target.exists():
+        suffix += 1
+        target = ROOT / f"replay-v2-{stamp}-{suffix:02d}"
+    target.mkdir(mode=0o700)
+    return target
+
+
 def main(replay_only=False):
     require(node.initial.command("hostname","-s")=="node8","node8 only")
     os.environ.update(CORE_PR27="1",CORE_PR28="1",CORE_MTP_BACKEND="pypto")
@@ -423,10 +435,11 @@ def main(replay_only=False):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         check_ports()
         node.initial.idle()
-        run = Path(tempfile.mkdtemp(prefix="replay-v2-" if replay_only else "night-", dir=ROOT))
+        run = replay_directory() if replay_only else Path(tempfile.mkdtemp(prefix="night-", dir=ROOT))
         pointer = "latest-replay-v2.txt" if replay_only else "latest.txt"
         (ROOT / pointer).write_text(str(run) + "\n")
         if replay_only:
+            print("Replay", run.name, flush=True)
             freeze_anchor(Path((ROOT / "latest.txt").read_text().strip()), run)
         image = stage(run)
         try:
