@@ -608,6 +608,104 @@ class DryRun(unittest.TestCase):
             self.assertEqual([call.args[0] for call in run.call_args_list], [1, 2, 3, 4])
             self.assertFalse((old / "phase1").exists())
 
+    def test_fresh_phase1_runtime_precheck(self):
+        # Import the container worker without a local Blueprint installation.
+        modules = {
+            "scripts.evidence": Mock(),
+            "validation.serving.service_process": Mock(),
+        }
+        with patch.dict(sys.modules, modules):
+            sys.modules.pop("newtpf_phase1", None)
+            import newtpf_phase1 as phase
+
+        old = self.root / "original"
+        weights = self.root / "weights"
+        weights.mkdir()
+        cases = [dict(id=i, ids=[i] * 64, text="synthetic") for i in range(2)]
+
+        def validate(args, **kwargs):
+            static = "--static-only" in args
+            status = "passed" if static else "partial"
+            checks = [dict(id="static", status="passed")]
+            if not static:
+                checks.append(dict(id="behavior.mixed-prefill-decode", status=outcome))
+            t.save(Path(args[args.index("--output") + 1]), dict(status=status, checks=checks))
+            return Mock(returncode=0 if static else 2)
+
+        def group(name, head, image, fixture, directory):
+            target = directory / name
+            target.mkdir()
+            if name == "0123":
+                t.save(target / "greedy.json", dict(tokens=256, mismatches=[], text_errors=[]))
+            else:
+                with (
+                    patch.object(phase, "ROOT", target),
+                    patch.object(sys, "argv", ["phase", name]),
+                ):
+                    phase.main()
+            return 0
+
+        with (
+            patch.multiple(t, STEP=None, SUPPLEMENT=False),
+            patch.multiple(t.n, ROOT=old, CANDIDATE=old),
+            patch.multiple(t.n.initial, RUN=old, RESULTS=self.root, HEAD=weights),
+            patch.dict(os.environ),
+            patch.object(t.socket, "gethostname", return_value="node7"),
+            patch.object(t, "check_ports"),
+            patch.object(t.n.initial, "idle"),
+            patch.object(t.n.initial, "head_identity", return_value={"training_step": 200}),
+            patch.object(t.n, "stage", return_value=(weights, "image")),
+            patch.object(t.n, "fixture", return_value=self.root / "fixture"),
+            patch.object(t.n, "group", side_effect=group),
+            patch.object(t, "preflight", side_effect=lambda: self.assertTrue(t.greedy_passed())),
+            patch.object(t, "stage_run", return_value="passed") as run,
+            patch.object(t, "cleanup"),
+            patch.object(t, "reserve", return_value=contextlib.nullcontext()),
+            patch.multiple(
+                phase,
+                preflight=Mock(
+                    return_value=dict.fromkeys(
+                        (
+                            "tp",
+                            "dp",
+                            "ep",
+                            "max_model_len",
+                            "max_num_batched_tokens",
+                            "kv_page_tokens",
+                            "kv_pool_tokens",
+                            "kv_admission_budget_tokens",
+                            "max_num_seqs",
+                            "prefix_cache",
+                            "prefix_cache_entries",
+                        ),
+                        1,
+                    )
+                ),
+                contract=Mock(),
+                inputs=Mock(return_value=cases),
+                run_arm=Mock(return_value=(cases, {})),
+                evidence=Mock(side_effect=lambda metrics: phase.save("behavior.json", {})),
+            ),
+            patch.object(phase.subprocess, "run", side_effect=validate),
+        ):
+            outcome = "inconclusive"
+            t.main(["--head-dir", str(weights), "--results-dir", str(self.root / "partial")])
+            self.assertEqual([call.args[0] for call in run.call_args_list], [1, 2, 3, 4])
+            with patch.object(phase, "ROOT", t.PH / "4567"):
+                with self.assertRaises(ValueError):
+                    phase.official(False)
+                with patch.object(phase.subprocess, "run", return_value=Mock(returncode=2)):
+                    with self.assertRaises(ValueError):
+                        phase.official(True)
+                (phase.ROOT / "behavior.json").unlink()
+                with self.assertRaisesRegex(ValueError, "Incomplete"):
+                    phase.official(False, runtime_precheck=True)
+            run.reset_mock()
+            outcome = "failed"
+            with self.assertRaisesRegex(ValueError, "runtime precheck"):
+                t.main(["--head-dir", str(weights), "--results-dir", str(self.root / "failed")])
+            run.assert_not_called()
+
     def test_full_resume_and_nonblocking_stage1(self):
         old = self.root / "original"
         root = self.root / "eval-step200-clean-20261227"

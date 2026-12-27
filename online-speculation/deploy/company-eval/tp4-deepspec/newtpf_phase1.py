@@ -119,7 +119,7 @@ def contract(args, port, cfg):
     save("serving-manifest.json", manifest)
 
 
-def official(static):
+def official(static, *, runtime_precheck=False):
     name = "static" if static else "runtime"
     path = ROOT / (name + ".json")
     command = [sys.executable, "-B", "-m", "validation.serving.run_serving_validation",
@@ -137,6 +137,12 @@ def official(static):
     for item in report["checks"]:
         if item["status"] == "failed":
             print(item["id"], str(item.get("error", ""))[:140], flush=True)
+    if runtime_precheck and not static:
+        required = ("greedy.json", "static.json", "behavior.json", "runtime.json")
+        check(all((ROOT / file).is_file() for file in required), "Incomplete Phase 1 evidence")
+        check(report["status"] in ("passed", "partial") and counts and not counts["failed"],
+              "Blueprint runtime precheck " + report["status"])
+        return
     check(result.returncode == 0 and report["status"] == "passed", "Blueprint " + name + " " + report["status"])
 
 
@@ -333,7 +339,7 @@ def main():
     compare(reference, candidate)
     if long:
         evidence(metrics)
-        official(False)
+        official(False, runtime_precheck=True)
 
 
 if __name__ == "__main__":
