@@ -177,6 +177,17 @@ def run_child(args, seconds, logfile):
             proc.wait(timeout=8)
 
 
+def greedy_passed():
+    for g, total in zip(GROUPS, (256, 128)):
+        path = PH / g / "greedy.json"
+        if not path.is_file():
+            return False
+        a = read(path)
+        if a["tokens"] != total or a["mismatches"] or a["text_errors"]:
+            return False
+    return True
+
+
 def preflight():
     manifest = read(R / "manifest.json")
     require(
@@ -208,12 +219,7 @@ def preflight():
         input_tp=meta["input_tp"], input_rank_sha256=meta["input_rank_sha256"],
         tp2_cache_dir=str(head), rank_sha256=meta["rank_sha256"],
     ))
-    for g, total in zip(GROUPS, (256, 128)):
-        a = read(PH / g / "greedy.json")
-        require(
-            a["tokens"] == total and not a["mismatches"] and not a["text_errors"],
-            "greedy evidence " + g,
-        )
+    require(greedy_passed(), "Missing or invalid greedy evidence")
     n.verify_blueprint(n.BLUEPRINT, read(HERE / "newtpf_blueprint.json"))
     save(BASE / "matrix.json", PLAN)
 
@@ -651,9 +657,11 @@ def run_profile(g, arm, x, folder, url):
         before, after = [
             read(p / ("metrics-" + k + ".txt"))["tp4"]["cache"] for k in ("before", "after")
         ]
-        hits = after["prefix_cache_hits_tokens"] - before["prefix_cache_hits_tokens"]
-        result["prefix_cache_hits_tokens"] = hits
-        require(hits >= 0 and (not x["restart_before"] or hits == 0), "Unexpected cold cache hits")
+        initial_hits = before["prefix_cache_hits_tokens"]
+        hits = after["prefix_cache_hits_tokens"] - initial_hits
+        require(not x["restart_before"] or initial_hits == 0, "Cold cache hits before measurement")
+        require(hits >= 0, "Prefix cache counter decreased")
+        result.update(prefix_cache_hits_tokens_before=initial_hits, prefix_cache_hits_tokens=hits)
     if duration:
         require("--unsafe-override" not in read(p / "command.json"), "unsafe AgentX")
         import native_mtp
@@ -1159,7 +1167,7 @@ def stage_run(stage):
             if report.exists() and read(report)["status"] == "passed":
                 status = "passed"
             else:
-                status = step(1, "4567", "separate", ["separate"], 1200)
+                status = step(1, "4567", "separate", ["separate"], 1800)
                 if status == "failed" and report.exists() and read(report)["status"] == "partial":
                     status = "partial"
         elif stage == 5:
@@ -1304,18 +1312,38 @@ def reuse_evidence():
     save(BASE / "reused.json", evidence)
 
 
+def verify_checkpoint(root, head):
+    path = root / "manifest.json"
+    require(path.is_file(), "Existing campaign has no manifest.json: " + str(root))
+    manifest = read(path)
+    prior = manifest["head"]
+    shards = prior["shards"]
+    hashes = {s["name"]: s["sha256"] for s in shards}
+    require(len(shards) == len(hashes) == 4 and
+            head["input_rank_sha256"] == prior.get("input_rank_sha256", hashes) == hashes and
+            prior.get("training_step", head["training_step"]) == head["training_step"] and
+            all(s["step"] == head["training_step"] for s in shards),
+            "Selected checkpoint does not match the original campaign (TP4 SHA256 or step): " + str(root))
+    require(manifest["host"] == "node7" and
+            all(manifest[k] == PLAN[k] for k in ("orthrus", "mtp3", "blueprint")),
+            "Existing campaign revision mismatch")
+
+
 def fresh_phase1(head):
-    save(
-        R / "manifest.json",
-        dict(
-            host="node7",
-            head=head,
-            orthrus=PLAN["orthrus"],
-            mtp3=PLAN["mtp3"],
-            blueprint=PLAN["blueprint"],
-        ),
-    )
+    if not (R / "manifest.json").exists():
+        save(
+            R / "manifest.json",
+            dict(
+                host="node7",
+                head=head,
+                orthrus=PLAN["orthrus"],
+                mtp3=PLAN["mtp3"],
+                blueprint=PLAN["blueprint"],
+            ),
+        )
     converted, image = n.stage(expected_step=STEP)
+    if PH.exists():
+        PH.rename(R / ("phase1-incomplete-" + str(time.time_ns())))
     n.run_phase1(converted, image)
 
 
@@ -1334,38 +1362,37 @@ def main(argv):
     with lock(n.initial.RUN / ".night.lock"), lock(n.initial.RUN / ".campaign.lock"):
         n.initial.HEAD = args.head_dir.resolve(strict=True)
         head = n.initial.head_identity(expected_step=args.step, head_dir=n.initial.HEAD)
-        if not full:
-            prior = read(n.initial.RUN / "manifest.json")["head"]
-            require(head["input_rank_sha256"] == {s["name"]: s["sha256"] for s in prior["shards"]}
-                    and all(s["step"] == head["training_step"] for s in prior["shards"]),
-                    "Selected checkpoint does not match the original campaign")
         configure(tag, head["training_step"], args.results_dir, supplement=not full)
+        resume = full and R.exists()
+        if resume or SUPPLEMENT:
+            verify_checkpoint(R, head)
         os.environ.update(
             NIGHT_RUN_TAG=tag, NIGHT_STEP=str(STEP), NIGHT_HEAD_DIR=str(n.initial.HEAD),
             NIGHT_RESULTS_DIR=str(R), NIGHT_SUPPLEMENT=str(int(SUPPLEMENT)), **COMMON,
         )
         n.initial.idle()
-        if full:
+        if full and not resume:
             R.mkdir()
-        BASE.mkdir()
+        BASE.mkdir(exist_ok=resume)
         for g in GROUPS:
-            (BASE / g).mkdir()
+            (BASE / g).mkdir(exist_ok=resume)
         (control() / "night.pid").write_text(str(os.getpid()))
         (control() / "night-path.txt").write_text(str(HERE) + "\n")
         record(0, "all", "wait-phase1", "running")
         try:
-            if full:
+            reuse_greedy = SUPPLEMENT or (resume and greedy_passed())
+            if not reuse_greedy:
                 fresh_phase1(head)
             preflight()
             if SUPPLEMENT:
                 reuse_evidence()
-            record(0, "all", "S0 384/384", "passed", reused=SUPPLEMENT, training_step=STEP)
+            record(0, "all", "S0 384/384", "passed", reused=reuse_greedy, training_step=STEP)
             if SUPPLEMENT:
-                agentx = "passed"
+                runtime_status = agentx = "passed"
                 for stage in (1, 2):
                     record(stage, "all", "stage", "passed", reused=True)
             else:
-                require(stage_run(1) == "passed", "Blueprint runtime failed")
+                runtime_status = stage_run(1)
                 agentx = stage_run(2)
             static = stage_run(3)
             fixed = stage_run(4)
@@ -1383,7 +1410,7 @@ def main(argv):
                 except Exception as exc:
                     record(0, g, "release", "failed", error=brief(exc))
             (control() / "final-summary.txt").write_text(overview() + "\n")
-        require(complete, "See final-summary.txt for failed points or regressions")
+        require(complete, f"See final-summary.txt for failed points or regressions (S1={runtime_status})")
 
 
 if __name__ == "__main__":

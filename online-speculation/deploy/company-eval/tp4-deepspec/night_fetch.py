@@ -15,10 +15,10 @@ prefix = "https://raw.githubusercontent.com/wangzili121/online-speculation/" + r
 base = Path(__file__).resolve().parent
 files = {
     "device_probe.py": "0a46d97494078b46da0cf0d3b78e00b6942873a7130e9c4ef977a670de8adbed",
-    "tp4-deepspec/night.py": "5d2af7e69cda7a5859f427871ed5e769db60deb76c30ec069501f59431641cc3",
+    "tp4-deepspec/night.py": "0466d558b5ad47bdb79337345478be7739999f7162abe774cd8aac226eba1d49",
     "tp4-deepspec/night.sh": "131e5c13b14378fae539422ea5abf5a6e8a70d1bde97670f4dd93edad3259718",
-    "tp4-deepspec/test_night.py": "db2bafc9877a21576c583f3613e4b85cd757566cc91de77996a48649fc7aaf9c",
-    "tp4-deepspec/night_client.py": "8b2a148aee75af8a9fc8472b5a1361f9331723966fdb50b128f3ecc0e7aaff1b",
+    "tp4-deepspec/test_night.py": "cd958e6196b89c55a902fcd155ef36d73a40c69f6ff025a703ad3186044ce75d",
+    "tp4-deepspec/night_client.py": "822842dd5275ba747eb4c8125478c2ddc0f8c44c09fddc721e60a2d5cc00d12a",
     "tp4-deepspec/newtpf_behavior.py": "8bd965b39db6bdd8f88d0dd5e82ed30942a9bb6ed4c3941bb6dd54143c8dbe5e",
     "tp4-deepspec/newtpf_phase1.py": "b7f374444a2c0f5017b6b3d315606e640462bdb3ae52190c79795ab16b5fbfea",
     "tp4-deepspec/newtpf_node7.py": "4012910570b9e1b0da92d8e84f4843fb6c92d75d911b6a52f584693ffd53c572",
@@ -27,7 +27,7 @@ files = {
     "tp4-deepspec/newtpf_articles.py": "6c142f9c8e2f9a790b1b69e5248a9ea271042fe36d79b0874fdb9f2e35f52916",
     "tp4-deepspec/newtpf_blueprint.json": "857cb3c1077727f12c669065a7ee457fa7f7baad9aab258e13dc1ff3aeb7ec49",
     "tp4-deepspec/native_mtp.py": "6888803a3536d9264d62f83a6660276c7a218ac98af8faf6821ce2487ee2dcb0",
-    "tp4-deepspec/blueprint.py": "5509bad5d9246e8503d6a1425bc40c684723ce725e101243896dc233a7ebe68a",
+    "tp4-deepspec/blueprint.py": "d3526035c6b1c0928d9731764561df915f9989b0a3917258eaf7d03760ab803f",
     "tp4-deepspec/blueprint-agentx.py": "66ca6878ecb7ff606c1a96f727a6fb9343c2fa5c3cb9609fa307eb4d91fadd04",
     "tp4-deepspec/agentx_capture.py": "127b20def0a4e977326cbfcc9d8f3904f03fa9a1809ae7b5cdb9a3535205b129",
     "tp4-deepspec/kv_audit.py": "2ff61ac029abd25aface7e017dba26f7927cb680dae45d767c1cc42689989d6d",

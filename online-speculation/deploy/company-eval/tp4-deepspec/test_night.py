@@ -317,6 +317,57 @@ class DryRun(unittest.TestCase):
             self.assertNotEqual(a["warmup_namespace"], b["warmup_namespace"])
             self.assertEqual(b["server_pid"], 100)
 
+    def test_cold_cache_baseline_and_in_point_hits(self):
+        import blueprint
+
+        x = next(row for row in t.PLAN["fixed"] if row["restart_before"])
+        client = self.root / "client"
+        (client / "bin").mkdir(parents=True)
+        (client / ".ready").touch()
+        (client / "bin/aiperf").touch()
+        (self.root / "client-pr28").write_text(str(client))
+
+        def aiperf(args, **kwargs):
+            profile = Path(args[args.index("--artifact-dir") + 1]) / "profile_export_aiperf.json"
+            t.save(
+                profile,
+                dict(
+                    request_count=dict(avg=x["case"]["requests"]),
+                    total_usage_completion_tokens=dict(avg=x["case"]["requests"]),
+                    total_usage_prompt_tokens=dict(avg=1024),
+                    total_usage_prompt_cache_read_tokens=dict(avg=128),
+                    output_token_throughput=dict(avg=1),
+                    error_summary=[],
+                ),
+            )
+            return Mock(returncode=0)
+
+        def run_client(args, **kwargs):
+            with patch.object(blueprint.subprocess, "run", side_effect=aiperf):
+                night_client.fixed(folder, "aiperf", "url")
+            return Mock(returncode=0)
+
+        with (
+            patch.object(t, "AIP", self.root),
+            patch.object(t, "template", return_value={"cpus": "0"}),
+            patch.object(t.sp, "run", side_effect=run_client),
+            patch.object(blueprint, "snapshot") as snapshot,
+        ):
+            for before, after in ((0, 128), (128, 128), (0, -1)):
+                folder = self.root / f"cold-{before}-{after}"
+                folder.mkdir()
+                counters = iter([before, after])
+                snapshot.side_effect = lambda url, path: t.save(
+                    path, dict(tp4=dict(cache=dict(prefix_cache_hits_tokens=next(counters))))
+                )
+                if before or after < 0:
+                    with self.assertRaises(RuntimeError):
+                        t.run_profile("4567", "mtp3", x, folder, "url")
+                else:
+                    result = t.run_profile("4567", "mtp3", x, folder, "url")
+                    self.assertEqual(result["prefix_cache_hits_tokens_before"], 0)
+                    self.assertEqual(result["prefix_cache_hits_tokens"], 128)
+
     def test_static_namespace_per_measurement(self):
         g = "0123"
         x = next(z for z in t.PLAN["static"] if z["group"] == g)
@@ -556,6 +607,68 @@ class DryRun(unittest.TestCase):
             self.assertTrue((root / "phase1").is_dir())
             self.assertEqual([call.args[0] for call in run.call_args_list], [1, 2, 3, 4])
             self.assertFalse((old / "phase1").exists())
+
+    def test_full_resume_and_nonblocking_stage1(self):
+        old = self.root / "original"
+        root = self.root / "eval-step200-clean-20261227"
+        weights = self.root / "weights"
+        rows, _ = self.checkpoint(root, weights, 200)
+        head = dict(
+            path=str(weights),
+            shards=rows,
+            training_step=200,
+            image_id="image",
+            input_rank_sha256={r["name"]: r["sha256"] for r in rows},
+        )
+        manifest = root / "manifest.json"
+        t.save(
+            manifest,
+            dict(
+                host="node7",
+                head=head,
+                **{key: t.PLAN[key] for key in ("orthrus", "mtp3", "blueprint")},
+            ),
+        )
+        manifest_bytes = manifest.read_bytes()
+        argv = ["--stages", "0,1,2,3,4", "--head-dir", str(weights), "--results-dir", str(root)]
+        with (
+            patch.multiple(t, STEP=None, SUPPLEMENT=False),
+            patch.multiple(t.n, ROOT=old, CANDIDATE=old),
+            patch.multiple(t.n.initial, RUN=old, RESULTS=self.root, HEAD=weights),
+            patch.dict(os.environ),
+            patch.object(t.socket, "gethostname", return_value="node7"),
+            patch.object(t, "check_ports"),
+            patch.object(t.n.initial, "idle"),
+            patch.object(t.n.initial, "head_identity", return_value=head),
+            patch.object(t.n, "verify_blueprint"),
+            patch.object(t, "cmd", return_value="image"),
+            patch.object(t, "fresh_phase1") as phase1,
+            patch.object(t, "step") as step,
+            patch.object(t, "lane", return_value="passed") as lane,
+            patch.object(t, "reuse_lengths"),
+            patch.object(t, "cleanup"),
+            patch.object(t, "reserve", return_value=contextlib.nullcontext()),
+        ):
+            for status in ("partial", "failed", "timeout", "passed"):
+                step.return_value = status
+                lane.reset_mock()
+                t.main(argv)
+                phase1.assert_not_called()
+                step.assert_called_with(1, "4567", "separate", ["separate"], 1800)
+                self.assertEqual([call.args[0] for call in lane.call_args_list], [2, 2, 3, 3, 4, 4])
+                self.assertIn("S1 " + status, (root / "final-summary.txt").read_text())
+                self.assertEqual(manifest.read_bytes(), manifest_bytes)
+            profile, arm, cells = next(t.batches(2, "0123"))
+            slot = t.paired("0123", cells[0])[0]
+            t.save(slot, dict(revision=t.PLAN["mtp3"], tok_s=1))
+            with patch.object(t, "boot") as boot:
+                self.assertEqual(t.timed(2, "0123", profile, arm), 0)
+                boot.assert_not_called()
+            before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            head["input_rank_sha256"][rows[0]["name"]] = "0" * 64
+            with self.assertRaisesRegex(RuntimeError, "SHA256"):
+                t.main(argv)
+            self.assertEqual({p: p.read_bytes() for p in before}, before)
 
     def test_isolated_entry_points(self):
         with (

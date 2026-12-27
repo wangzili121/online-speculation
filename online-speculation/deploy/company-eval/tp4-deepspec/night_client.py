@@ -128,6 +128,7 @@ def fixed(folder, exe, url):
             request_timeout_seconds=3600,
         ),
         [read(folder / "case.json")],
+        cold_start_only=True,
     )
 
 

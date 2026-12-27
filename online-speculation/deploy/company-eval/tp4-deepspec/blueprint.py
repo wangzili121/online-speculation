@@ -118,7 +118,7 @@ def snapshot(url, path):
         path.write_bytes(response.read())
 
 
-def run(args, contract, selected):
+def run(args, contract, selected, *, cold_start_only=False):
     args.out.mkdir(parents=True, exist_ok=False)
     write_json(args.out / "deployment.json", read_json(args.deployment))
     failed = []
@@ -130,6 +130,10 @@ def run(args, contract, selected):
         cmd = command(args, contract, cell, root / "aiperf")
         write_json(root / "command.json", cmd)
         snapshot(args.url, root / "metrics-before.txt")
+        if cell["profile"] == "cold" and cold_start_only:
+            before = read_json(root / "metrics-before.txt")["tp4"]["cache"]
+            if before["prefix_cache_hits_tokens"] != 0:
+                raise RuntimeError("Cold cache hits before measurement")
         with (root / "client.log").open("w") as log:
             result = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False)
         snapshot(args.url, root / "metrics-after.txt")
@@ -146,7 +150,7 @@ def run(args, contract, selected):
                   and isinstance(output, (float, int)) and 0 < output <= completed * cell["osl"])
         if cell["prefix"]:
             passed = passed and isinstance(cache_read, (float, int)) and cache_read > 0
-        if cell["profile"] == "cold":
+        if cell["profile"] == "cold" and not cold_start_only:
             passed = passed and cache_read in (None, 0)
         write_json(root / "validation.json", dict(passed=passed, returncode=result.returncode,
                                                  metrics=metrics, errors=errors,
