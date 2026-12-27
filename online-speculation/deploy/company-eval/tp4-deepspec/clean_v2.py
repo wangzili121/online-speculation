@@ -6,6 +6,8 @@ import re
 from newtpf_phase0 import require, read
 from newtpf_plan import sha256
 
+SCHEDULE_OVERRIDES = ("TP4_ORTHRUS_RESERVE_PREFILL", "TP4_ORTHRUS_DECODE_QUOTA_MIN",
+                      "TP4_ORTHRUS_SCHEDULE_MODE")
 PIN = "98752784548b777b2377a9084411c3716eb341d6"
 
 
@@ -17,6 +19,12 @@ def revision(value):
 
 def enabled():
     return os.getenv("CLEAN_V2") == "1"
+
+
+def use_defaults(env):
+    for key in SCHEDULE_OVERRIDES:
+        env.pop(key, None)
+    env.update(CLEAN_V2="1", TP4_ORTHRUS_PREWARM="1")
 
 
 def prepare(source, head):
@@ -44,11 +52,18 @@ def check_config(cfg):
     expected = dict(block_size=16, verify_max_candidates=15, dynamic_block=True,
                     dynamic_widths=[4, 8, 16], entropy_wave_packing=True,
                     compact_heap=long, sharded_embedding=long, host_prefix_mirror=False,
-                    schedule_mode="mtp_parity", decode_quota_min=0.4,
                     draft_window_tokens=8192 if long else 0,
                     draft_window_policy="mean" if long else "tail")
     require("dual_view" not in orth and all(orth.get(k) == v for k, v in expected.items()),
             "Unexpected clean-v2 Orthrus config")
+    quota = orth["decode_quota_min"]
+    require(type(quota) in (int, float) and 0 <= quota <= 1
+            and orth["schedule_mode"] in ("strict_fifo", "mtp_parity"), "Invalid scheduler settings")
+    kv = 1835008 if long else 131072
+    require(cfg["max_model_len"] in (4096, 262144) and cfg["max_num_seqs"] == 32
+            and cfg["max_num_batched_tokens"] == (4096 if long else 2048)
+            and cfg["kv_page_tokens"] == 128 and cfg["kv_pool_tokens"] == cfg["kv_admission_budget_tokens"] == kv,
+            "Unexpected KV/slot profile")
     require(cfg["prefix_cache"] == long and cfg["prefix_cache_entries"] == (64 if long else None)
             and cfg["prefix_cache_policy"] == "lru", "Unexpected prefix profile")
 

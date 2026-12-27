@@ -270,6 +270,7 @@ class ReplayTests(unittest.TestCase):
         source.mkdir()
         with (
             patch.object(article, "BUNDLE", self.root),
+            patch.object(article, "CLEAN", True),
             patch.multiple(node, LOCK_DIR=self.root / "locks", CANDIDATE=source),
             patch.object(
                 node.initial, "command", side_effect=lambda *a: "0-47" if a[0] != "docker" else ""
@@ -301,6 +302,10 @@ class ReplayTests(unittest.TestCase):
                             argv.index(str(cache) + ":/work/jit:rw"),
                         )
                         self.assertIn("PYPTO_CACHE_DIR=/work/jit", argv)
+                        self.assertFalse(any(arg.startswith(("TP4_ORTHRUS_RESERVE_PREFILL=",
+                                                             "TP4_ORTHRUS_SCHEDULE_MODE=",
+                                                             "TP4_ORTHRUS_DECODE_QUOTA_MIN=")) for arg in argv))
+                        self.assertEqual("CLEAN_V2=1" in argv, arm == "orthrus")
                         self.assertTrue(cache.is_dir())
             self.assertEqual(len(list((self.run_dir / "jit").iterdir())), 4)
 

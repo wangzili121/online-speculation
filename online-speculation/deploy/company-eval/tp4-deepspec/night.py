@@ -61,6 +61,8 @@ def select_relay():
     require(not SUPPLEMENT and read(R / "manifest.json")["orthrus"] == revision,
             "Invalid clean-v2 campaign")
     PLAN["orthrus"] = revision
+    for key in clean_v2.SCHEDULE_OVERRIDES:
+        PLAN["orth_flags"].pop(key, None)
     for window in PLAN["windows"]:
         window["arms"] = ["mtp3", "orthrus"]
     selected = read(R / "retest.json")
@@ -286,8 +288,10 @@ def env_for(profile, arm):
                 "strict_fifo" if arm.endswith("strict_fifo") else "mtp_parity"
             ),
         )
-        if os.getenv("NIGHT_CLEAN_REV"):
-            env.update(CLEAN_V2="1", TP4_ORTHRUS_PREWARM="1")
+        if os.getenv("NIGHT_CLEAN_REV") or os.getenv("CLEAN_V2") == "1":
+            import clean_v2
+
+            clean_v2.use_defaults(env)
         if profile == "short":
             env.update(TP4_ORTHRUS_COMPACT_HEAP=0, TP4_ORTHRUS_SHARDED_EMBEDDING=0)
     return env

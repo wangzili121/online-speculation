@@ -279,8 +279,12 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
                 if k.startswith(("ORTHRUS_", "TP4_ORTHRUS_")):
                     del env[k]
     clean_rev = (articles.get("clean_rev") if articles else os.getenv("NIGHT_CLEAN_REV"))
-    if clean_rev and not mtp:
-        env.update(CLEAN_V2="1", TP4_ORTHRUS_PREWARM="1", SOURCE_REV=clean_rev)
+    if not mtp and (clean_rev or os.getenv("CLEAN_V2") == "1"):
+        import clean_v2
+
+        clean_v2.use_defaults(env)
+        if clean_rev:
+            env["SOURCE_REV"] = clean_rev
     for key, value in env.items():
         options.extend(["-e", key + "=" + value])
     program = "newtpf_articles.py" if articles else "newtpf_phase1.py"

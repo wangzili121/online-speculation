@@ -281,6 +281,12 @@ def wait_idle(group):
     raise RuntimeError(group+" not idle")
 
 
+def head_dir():
+    if CLEAN and ROOT.name.endswith("-step200"):
+        return ROOT / "head"
+    return BUNDLE / "head"
+
+
 def run_arm(run,group,job,arm,image):
     parent = run/job/arm
     parent.mkdir(parents=True)
@@ -296,7 +302,7 @@ def run_arm(run,group,job,arm,image):
     try:
         wait_idle(group)
         with ThreadPoolExecutor(max_workers=1) as pool:
-            task = pool.submit(node.group,group,BUNDLE/"head",image,None,parent,articles=options)
+            task = pool.submit(node.group,group,head_dir(),image,None,parent,articles=options)
             while not task.done():
                 try:
                     for card,val in sample(group)[1].items():
@@ -414,7 +420,7 @@ def stage(run):
     shutil.copytree(ROOT/"source",node.CANDIDATE)
     compatibility = {}
     if CLEAN:
-        compatibility = clean_v2.prepare(node.CANDIDATE, BUNDLE/"head")
+        compatibility = clean_v2.prepare(node.CANDIDATE, head_dir())
     else:
         importlib.import_module("ultimate-compat").apply(node.CANDIDATE)
         subprocess.run([sys.executable,"-B",str(node.HERE/"agentx-scheduler-metrics.py"),str(node.CANDIDATE)],
@@ -429,7 +435,14 @@ def stage(run):
         if name.startswith(("head/","input/","mtp3/","client/")):
             require(node.plan.sha256(BUNDLE/name)==digest,"Invalid "+name)
     require(len(read(BUNDLE/"inputs.json"))==50,"Article count")
-    save(run/"identity.json",dict(orthrus=REV,mtp3=data["mtp3"],image=data["image"],step=500,
+    head = head_dir()
+    if head == BUNDLE / "head":
+        meta = read(head / "conversion.json")
+    else:
+        meta = node.verify_head(head, read(head / "tp4.json"), 200)
+    save(run/"identity.json",dict(orthrus=REV,mtp3=data["mtp3"],image=data["image"],
+        step=meta["training_step"], head=str(head), rank_sha256=meta["rank_sha256"],
+        input_rank_sha256=meta["input_rank_sha256"],
         compatibility=compatibility, sources={p.name:node.plan.sha256(p) for p in node.HERE.glob("*.py")}))
     return data["image"]
 
@@ -446,8 +459,8 @@ def replay_directory():
     return target
 
 
-def main(replay_only=False, orthrus_rev=None):
-    global REV, CLEAN
+def main(replay_only=False, orthrus_rev=None, steps=None):
+    global REV, CLEAN, ROOT
     if orthrus_rev is not None:
         require(replay_only, "clean-v2 only supports replay")
         REV = clean_v2.revision(orthrus_rev)
@@ -457,46 +470,69 @@ def main(replay_only=False, orthrus_rev=None):
     os.environ.update(CORE_PR27="1",CORE_PR28="1",CORE_MTP_BACKEND="pypto")
     with (BUNDLE/".campaign.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX if CLEAN else fcntl.LOCK_EX|fcntl.LOCK_NB)
-        check_ports()
-        node.initial.idle()
-        run = replay_directory() if replay_only else Path(tempfile.mkdtemp(prefix="night-", dir=ROOT))
-        pointer = "latest-replay-v2.txt" if replay_only else "latest.txt"
-        (ROOT / pointer).write_text(str(run) + "\n")
-        if replay_only:
-            print("Replay", run.name, flush=True)
+        if steps is None:
+            return run_locked(replay_only)[1]
+        require(CLEAN and steps in ((500,), (500, 200)), "Expected Step 500 or 500,200")
+        first = None
+        failed = 0
+        for step in steps:
+            ROOT = BUNDLE / f"tools-clean-v2-{REV}-step{step}"
+            require((ROOT / "revision.txt").read_text().strip() == REV, "Candidate revision mismatch")
+            print("Step", step, ROOT, flush=True)
+            run, status = run_locked(True, first)
+            failed |= status
+            if first is None:
+                first = run
+        return failed
+
+
+def run_locked(replay_only, frozen_from=None):
+    check_ports()
+    node.initial.idle()
+    run = replay_directory() if replay_only else Path(tempfile.mkdtemp(prefix="night-", dir=ROOT))
+    pointer = "latest-replay-v2.txt" if replay_only else "latest.txt"
+    (ROOT / pointer).write_text(str(run) + "\n")
+    if replay_only:
+        print("Replay", run.name, flush=True)
+        if frozen_from is None:
             anchor_root = BUNDLE / "tools-3f8396f" if CLEAN else ROOT
             anchor = Path((anchor_root / "latest.txt").read_text().strip())
             if CLEAN:
                 require(anchor.resolve().parent == anchor_root.resolve(), "Unexpected Stage A path")
             freeze_anchor(anchor, run)
-        image = stage(run)
+        else:
+            receipt = read(frozen_from / "anchor.json")
+            for name in ("anchor.json", "frozen-article-requests.jsonl"):
+                shutil.copyfile(frozen_from / name, run / name)
+            require(node.plan.sha256(run / "frozen-article-requests.jsonl") == receipt["frozen_sha256"],
+                    "Frozen Stage A requests changed")
+    image = stage(run)
+    try:
         try:
-            try:
-                if not replay_only:
-                    paired(run,"0123","A",image)
-            except Exception as exc:
-                traceback.print_exc()
-                save(run/"A/pair.json",dict(job="A",group="0123",status="FAIL",arms={},reason=str(exc)))
-            if not (run/"frozen-article-requests.jsonl").exists():
-                print("No valid MTP3 anchor, replay skipped",flush=True)
-                return 1
-            def schedule(group):
-                for c in GROUPS[group]:
-                    job = "C"+str(c)
-                    try:
-                        paired(run,group,job,image)
-                    except Exception as exc:
-                        traceback.print_exc()
-                        save(run/job/"pair.json",dict(job=job,group=group,status="FAIL",arms={},reason=str(exc)))
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                for task in as_completed([pool.submit(schedule,g) for g in GROUPS]):
-                    task.result()
-        finally:
-            report(run)
-        node.initial.idle()
-        print("Summary",run/"summary.md",flush=True)
-        return int(any(x["status"] not in ("PASS", "passed", "review") for x in read(run/"summary.json")))
-
+            if not replay_only:
+                paired(run,"0123","A",image)
+        except Exception as exc:
+            traceback.print_exc()
+            save(run/"A/pair.json",dict(job="A",group="0123",status="FAIL",arms={},reason=str(exc)))
+        if not (run/"frozen-article-requests.jsonl").exists():
+            print("No valid MTP3 anchor, replay skipped",flush=True)
+            return run, 1
+        def schedule(group):
+            for c in GROUPS[group]:
+                job = "C"+str(c)
+                try:
+                    paired(run,group,job,image)
+                except Exception as exc:
+                    traceback.print_exc()
+                    save(run/job/"pair.json",dict(job=job,group=group,status="FAIL",arms={},reason=str(exc)))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for task in as_completed([pool.submit(schedule,g) for g in GROUPS]):
+                task.result()
+    finally:
+        report(run)
+    node.initial.idle()
+    print("Summary",run/"summary.md",flush=True)
+    return run, int(any(x["status"] not in ("PASS", "passed", "review") for x in read(run/"summary.json")))
 
 def status():
     pointer = ROOT / "latest-replay-v2.txt"
@@ -531,6 +567,8 @@ if __name__=="__main__":
         status()
     elif len(sys.argv)==2 and sys.argv[1] in GROUPS:
         worker(sys.argv[1])
+    elif len(sys.argv) == 6 and sys.argv[1:3] == ["replay", "--orthrus-rev"] and sys.argv[4] == "--steps":
+        sys.exit(main(True, sys.argv[3], tuple(map(int, sys.argv[5].split(",")))))
     elif len(sys.argv) == 4 and sys.argv[1:3] == ["replay", "--orthrus-rev"]:
         sys.exit(main(replay_only=True, orthrus_rev=sys.argv[3]))
     elif sys.argv[1:] == ["replay"]:

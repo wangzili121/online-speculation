@@ -1,5 +1,6 @@
 """Queue a clean-v2 campaign on node7 or deliver a verified replay to node8."""
 import argparse
+import copy
 from contextlib import ExitStack, contextmanager
 import fcntl
 import json
@@ -21,6 +22,10 @@ from newtpf_plan import sha256
 
 initial = node.initial
 PRIOR = initial.RESULTS / "eval-step200-clean-20261227"
+ANCHORS = {
+    "static": ("throughput_32k-low_entropy/c32", "throughput_32k-high_entropy/c32", "longswe-128k/c8"),
+    "fixed": ("cold-prefill-131072-c32",),
+}
 SOURCE = "pypto-serving-qwen3.8-27B-tp4"
 REPO = "https://github.com/wangzili121/Qwen3.8-27B.git"
 NODE8 = "root@7.150.0.37"
@@ -113,7 +118,7 @@ def fixed_ttft(path, case):
     return statistics.mean(values[:c]), statistics.mean(values[c:])
 
 
-def scan(prior, plan):
+def scan(prior, plan, mandatory=None):
     """Flag suspect first batches, never infer a spike from a missing record."""
     report = dict(prior=str(prior), min_excess_ms=1000, min_ratio=3, static=[], fixed=[], points=[])
     for key in ("static", "fixed"):
@@ -143,21 +148,46 @@ def scan(prior, plan):
                     item.update(unavailable=type(exc).__name__)
             if flagged:
                 report[key].append(name)
+    if mandatory:
+        report["mandatory"] = mandatory
+        for key, names in mandatory.items():
+            available = {p["name"] for p in plan[key]}
+            require(set(names) <= available, "Mandatory case missing from matrix")
+            report[key] = [p["name"] for p in plan[key] if p["name"] in names or p["name"] in report[key]]
     return report
+
+
+def checkpoint(prior, raw, step):
+    """Bind the export to the historical receipt, or rebuild a missing Step 500 export."""
+    receipt = prior / "service-identity.json"
+    if (prior / "manifest.json").is_file() or step == 200:
+        night.verify_checkpoint(prior, raw)
+    if receipt.is_file() or step == 200:
+        info = read(receipt)
+        require(info["image"] == raw["image_id"] and info["source"] == night.PLAN["orthrus"],
+                "Prior runtime or source mismatch")
+        head = Path(info["head"])
+        if head.is_dir() or step == 200:
+            meta = node.verify_head(head, raw, step)
+            require(read(prior / "head-conversion.json") == meta, "Prior TP2 receipt mismatch")
+            return head, meta
+    require(step == 500, "Missing Step 200 conversion")
+    env = dict(os.environ, BENCH_STATE=str(node.STATE), PYPTO_IMAGE=raw["image_id"],
+               MODEL_ROOT=str(node.MODEL), BENCH_PYTHON="python3")
+    head = Path(subprocess.check_output(["bash", "prepare-head.sh", "--head-dir", raw["path"],
+                                        "--step", "500"], env=env, cwd=node.HERE, text=True).strip())
+    return head, node.verify_head(head, raw, step)
 
 
 def prepare(args, prior, root):
     head_dir = args.head_dir.resolve(strict=True)
     raw = initial.head_identity(expected_step=args.step, head_dir=head_dir)
-    night.verify_checkpoint(prior, raw)
-    info = read(prior / "service-identity.json")
-    head = Path(info["head"])
-    meta = node.verify_head(head, raw, args.step)
-    require(info["image"] == raw["image_id"] and info["source"] == night.PLAN["orthrus"]
-            and read(prior / "head-conversion.json") == meta, "Prior runtime or TP2 receipt mismatch")
-    subprocess.run(["bash", "setup.sh", "--check-runtime", info["image"]], cwd=node.HERE, check=True)
+    image = raw["image_id"]
+    subprocess.run(["bash", "setup.sh", "--check-runtime", image], cwd=node.HERE, check=True)
+    head, meta = checkpoint(prior, raw, args.step)
     node.verify_blueprint(node.BLUEPRINT, read(node.HERE / "newtpf_blueprint.json"))
-    report = scan(prior, night.PLAN)
+    report = (scan(prior, night.PLAN, ANCHORS) if args.step == 200
+              else dict(prior=str(prior), static=[], fixed=[], points=[]))
     print("Retest pairs", len(report["static"]), len(report["fixed"]),
           "unavailable arms", sum("unavailable" in p for p in report["points"]), flush=True)
     root.mkdir(mode=0o700)
@@ -182,9 +212,9 @@ def prepare(args, prior, root):
     night.save(root / "workload-plan.json", night.PLAN)
     night.save(root / "head-conversion.json", meta)
     night.save(root / "service-identity.json", dict(source=args.orthrus_rev, head=str(head),
-               image=info["image"], training_step=args.step, input_rank_sha256=meta["input_rank_sha256"],
+               image=image, training_step=args.step, input_rank_sha256=meta["input_rank_sha256"],
                compatibility=compatibility, files=files))
-    return head, info["image"]
+    return head, image
 
 
 def run_stages(head, image):
@@ -210,17 +240,40 @@ def run_stages(head, image):
 
 
 def node7(args):
-    require(args.step == 200, "Step 200 required for this handoff")
     clean_v2.revision(args.orthrus_rev)
-    root = args.results_dir or initial.RESULTS / "eval-step200-v2-20261228"
-    require(root.is_absolute() and root.parent.resolve() == initial.RESULTS.resolve()
-            and not root.exists() and not root.is_symlink() and root.name.startswith("eval-step200-v2-"),
-            "Use a fresh eval-step200-v2-* results directory")
+    steps = getattr(args, "steps", None) or (args.step,)
+    require(steps in ((200,), (500,), (200, 500)), "Expected 200, 500 or 200,500")
+    require(len(steps) == 1 or not (args.head_dir or args.results_dir),
+            "Dual runs use the two standard head and results directories")
+    jobs = []
+    for step in steps:
+        prefix = f"eval-step{step}-v2-"
+        root = args.results_dir or initial.RESULTS / (prefix + "20261228")
+        require(root.is_absolute() and root.parent.resolve() == initial.RESULTS.resolve()
+                and not root.exists() and not root.is_symlink() and root.name.startswith(prefix),
+                "Use a fresh " + prefix + "* results directory")
+        head_dir = args.head_dir or initial.WORK.parent / f"best_tpf_draft_step_{step}"
+        job = argparse.Namespace(step=step, head_dir=head_dir, orthrus_rev=args.orthrus_rev)
+        jobs.append((job, PRIOR if step == 200 else initial.RUN, root))
+    failed = []
+    matrix = night.PLAN
     with handoff(PRIOR):
-        night.check_ports()
-        head, image = prepare(args, PRIOR, root)
-        with night.lock(root / ".campaign.lock"):
-            run_stages(head, image)
+        for job, prior, root in jobs:
+            night.check_ports()
+            initial.idle()
+            # Each weight starts from the full matrix, not the preceding filtered plan.
+            night.PLAN = copy.deepcopy(matrix)
+            print("Step", job.step, root, flush=True)
+            try:
+                head, image = prepare(job, prior, root)
+                with night.lock(root / ".campaign.lock"):
+                    run_stages(head, image)
+            except Exception as exc:
+                failed.append(job.step)
+                print("Step", job.step, "failed", night.brief(exc), flush=True)
+                if len(jobs) == 1:
+                    raise
+    require(not failed, "Incomplete steps: " + str(failed))
 
 
 def package(rev, tmp):
@@ -239,33 +292,59 @@ def package(rev, tmp):
     return archive
 
 
-def node8(rev):
-    """Upload only source and scripts; verify before publishing a new tools directory."""
+def transfer_head(tmp):
+    """Read the existing TP2 export and its receipt without starting a service on node7."""
+    raw = read(PRIOR / "manifest.json")["head"]
+    head, meta = checkpoint(PRIOR, raw, 200)
+    receipt = tmp / "tp4.json"
+    night.save(receipt, raw)
+    files = [receipt, head / "conversion.json", head / "manifest.json"]
+    files.extend(head / name for name in sorted(meta["rank_sha256"]))
+    require(all(p.is_file() and not p.is_symlink() for p in files), "Invalid TP2 transfer files")
+    return files
+
+
+def node8(rev, steps=(500,)):
+    """Publish separate tools directories and start one lock-owning replay supervisor."""
+    require(steps in ((500,), (500, 200)), "Expected 500 or 500,200")
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", NODE8]
     target = BUNDLE / ("tools-clean-v2-" + rev)
     with tempfile.TemporaryDirectory(dir=initial.WORK) as tmp:
         archive = package(rev, Path(tmp))
+        files = transfer_head(Path(tmp)) if 200 in steps else []
         stage = initial.command(*ssh, 'test "$(hostname -s)" = node8 && mktemp -d ' +
                                 str(BUNDLE / ".clean-v2.XXXXXX"))
         require(Path(stage).parent == BUNDLE and Path(stage).name.startswith(".clean-v2.")
                 and Path(stage).name.removeprefix(".clean-v2.").isalnum(),
                 "Unexpected node8 staging directory")
         subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                        str(archive), NODE8 + ":" + stage + "/"], check=True)
+                        str(archive), *map(str, files), NODE8 + ":" + stage + "/"], check=True)
+        checksums = "".join(f"{sha256(p)}  {p.name}\n" for p in [archive, *files])
         script = """set -euo pipefail
 cd "$1"
-echo "$2  package.tgz" | sha256sum -c -
-tar -xzf package.tgz
-test "$(cat revision.txt)" = "$3"
-python3 -B -c 'import sys; sys.path.insert(0,"eval"); import article_night'
-test ! -e "$4"
-mv -Tn "$1" "$4"
-test ! -e "$1"
-cd "$4"
-nohup python3 -B -u eval/article_night.py replay --orthrus-rev "$3" </dev/null >replay.log 2>&1 &
-echo "node8 PID=$! $4/replay.log"
+sha256sum -c - <<'CHECKSUMS'
+""" + checksums + """CHECKSUMS
+test ! -e "$4-step500"
+mkdir step500
+tar -xzf package.tgz -C step500
+test "$(cat step500/revision.txt)" = "$3"
+python3 -B -c 'import sys; sys.path.insert(0,"step500/eval"); import article_night'
+if [[ "$2" = 500,200 ]]; then
+    test ! -e "$4-step200"
+    cp -a step500 step200
+    mkdir step200/head
+    mv tp4.json manifest.json conversion.json rank0.safetensors rank1.safetensors step200/head/
+    python3 -B -c 'import sys; sys.path.insert(0,"step200/eval"); import newtpf_node7 as n; h=n.Path("step200/head"); n.verify_head(h,n.read(h/"tp4.json"),200)'
+fi
+for step in ${2//,/ }; do
+    mv -Tn "step$step" "$4-step$step"
+    test ! -e "step$step"
+done
+cd "$4-step500"
+nohup python3 -B -u eval/article_night.py replay --orthrus-rev "$3" --steps "$2" </dev/null >replay.log 2>&1 &
+echo "node8 PID=$! $4-step500/replay.log"
 """
-        subprocess.run(ssh + ["bash", "-s", "--", stage, sha256(archive), rev, str(target)],
+        subprocess.run(ssh + ["bash", "-s", "--", stage, ",".join(map(str, steps)), rev, str(target)],
                        input=script, text=True, check=True)
 
 
@@ -274,16 +353,20 @@ def main():
     parser.add_argument("--orthrus-rev", required=True, type=clean_v2.revision)
     parser.add_argument("--node8", action="store_true")
     parser.add_argument("--head-dir", type=Path)
-    parser.add_argument("--step", type=int)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--step", type=int, choices=(200, 500))
+    group.add_argument("--steps", choices=("200", "500", "200,500", "500,200"))
     parser.add_argument("--results-dir", type=Path)
     args = parser.parse_args()
     require(initial.command("hostname", "-s") == "node7", "Start on node7 only")
     os.environ["GIT_TERMINAL_PROMPT"] = "0"
+    if args.steps:
+        args.steps = tuple(map(int, args.steps.split(",")))
     if args.node8:
-        require(not any((args.step, args.head_dir, args.results_dir)), "node8 uses the frozen Step 500 bundle")
-        node8(args.orthrus_rev)
+        require(not any((args.step, args.head_dir, args.results_dir)), "node8 uses the sealed checkpoints")
+        node8(args.orthrus_rev, args.steps or (500,))
     else:
-        require(args.head_dir and args.step == 200, "Expected --head-dir and --step 200")
+        require(args.steps or args.step, "Expected --steps 200,500 or a single --step")
         node7(args)
 
 

@@ -15,13 +15,13 @@ prefix = "https://raw.githubusercontent.com/wangzili121/online-speculation/" + r
 base = Path(__file__).resolve().parent
 files = {
     "device_probe.py": "0a46d97494078b46da0cf0d3b78e00b6942873a7130e9c4ef977a670de8adbed",
-    "tp4-deepspec/night.py": "a39855957cc9312c0ead0e33f0f378579babf2965e616448830c2d46e0cbcecc",
+    "tp4-deepspec/night.py": "2bbed7ff8c6b8969575b9d0117ab02cca01d3063f16049ce14d91e0f145ffce6",
     "tp4-deepspec/night.sh": "131e5c13b14378fae539422ea5abf5a6e8a70d1bde97670f4dd93edad3259718",
     "tp4-deepspec/test_night.py": "286c6715e00aa1f68b593b5bec34a40d3caa84922da71d1631b47b850bb07064",
     "tp4-deepspec/night_client.py": "7bed2618a6e8e51d5dc3f52b96eb358660ec8eaa01325d4005d44398a3fbdedf",
     "tp4-deepspec/newtpf_behavior.py": "8bd965b39db6bdd8f88d0dd5e82ed30942a9bb6ed4c3941bb6dd54143c8dbe5e",
     "tp4-deepspec/newtpf_phase1.py": "ff4d3d21b3713b59f2f07c8575fe7728bcf77ee4ba1397bef209d0c2c0ec4493",
-    "tp4-deepspec/newtpf_node7.py": "32331bcb1cda63a95e744d824d5ac8c557176e98154ef0483a0481e5eaa65ebd",
+    "tp4-deepspec/newtpf_node7.py": "e858ba1bebfea6152a492c5a3eb72ba826818945e35e7cad5d400cbee656fd72",
     "tp4-deepspec/newtpf_plan.py": "60c57abe0e44f968d1cc2746ab63c8b23f0a0c083f03f0b0067774b809e90c29",
     "tp4-deepspec/newtpf_phase0.py": "d1a8480a8befa94096feee934756d17dccf8a2b81ec4e561c2fd0d1d5e31d9d3",
     "tp4-deepspec/newtpf_articles.py": "6c142f9c8e2f9a790b1b69e5248a9ea271042fe36d79b0874fdb9f2e35f52916",
@@ -40,8 +40,8 @@ files = {
     "tp4-deepspec/ultimate-fixtures.py": "d94b22321a3f406f5ff3d25d5249a0c6f477574fa3bbf2f7b6a6f07f16e83db1",
     "tp4-deepspec/cpu_layout.py": "71df93482cd6ef9b203f2582a7450262eec23d98abc274ebab33fbf8fa5358b8",
     "tp4-deepspec/eval_runtime.py": "1e4e51a3cc03fabd056391a44564ca84b7ef6ead7a2567d3f60b05f5242e8879",
-    "tp4-deepspec/test_article_night.py": "7be767079eedd3a79b8242a8663b199f98cfd7a253990e72c631ae62ed037b1d",
-    "tp4-deepspec/article_night.py": "5865d00db42e8f15717ae3d30eeb5d761ec9c9846808172af5717dab9fa1c855",
+    "tp4-deepspec/test_article_night.py": "357a5a11d11314410b34e4110f8493db25fdee35b338ef361c89d74c598b5c7f",
+    "tp4-deepspec/article_night.py": "62ead25218d2b26167304c6fcff414e686f4a3788d5942c33e2df6b80156c709",
     "tp4-deepspec/article_night.sh": "39d750cddebcc2c26c24703828290484bb57867bc75edf5a219a50827e5a630c",
     "tp4-deepspec/ultimate-compat.py": "12f639ff9d0177b809b27db2f05409c96fad21c9f010783c8600dcaca48ae72f",
     "tp4-deepspec/agentx-scheduler-metrics.py": "3eb6b7f8c5eaa4889d17c254968243cf4ca2adb2e798c53060848c3f5c465660",
@@ -52,9 +52,9 @@ files = {
     "convert_head.py": "856c9b17abc843cb5d817b9ec99b182b1300d79ffef7594f494bffb560c6470d",
     "modelscope-shards.json": "bb0a065a9796470ab80a508db3d4b5346b1a3072ad4f8d854f9fc9f966033f31",
     "depth-study/model_view.py": "c222bd7d7c9314711ea0ce7c4115932a86b1558f9713cf9cf762c698e2131cf8",
-    "tp4-deepspec/clean_v2.py": "21c3bd803f9c00cfa4c69ba7519ebfbac8a12ab7ae58807726ea10222fa3b798",
-    "tp4-deepspec/relay.py": "6bd4727af229bbf0cc72c6c4396f591f46be9147bb996e52aa983f87f6698b46",
-    "tp4-deepspec/test_relay.py": "9d455eea7b024482251066c7907589853ce766d1cba45c7ede965021caefaf4c",
+    "tp4-deepspec/clean_v2.py": "644fc63b2a7650b4abc1ae3b40700df4f5be8a026ab906a2ca89b408c8205d9d",
+    "tp4-deepspec/relay.py": "927a2811d951c76f69f2416616444bb4946d28dcbc6dd482b0630ea211911f14",
+    "tp4-deepspec/test_relay.py": "f3c5e7714423510ecf1117f86fdaca9e674c7f94d6730ddef99bf303ee75b757",
 }
 
 
