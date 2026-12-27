@@ -25,12 +25,6 @@ SOURCE = SOURCE_REPO / "pypto-serving-qwen3.8-27B-tp4"
 CANDIDATE = ROOT / "orth-serving"
 LOCK_DIR = Path(os.environ.get("NPU_LOCK_DIR", "/tmp/qwen38-tp4-deepspec-" + str(os.getuid())))
 read, require = initial.read, initial.require
-SHARDS = (
-    "1a4caa98c61d59e36127be927a4e4f2d331c6ce62a10ebcbfa1f72e085127a1a",
-    "16a4d370a7a12ae5ec8944984716eae33be2463bc3596eee5daf59ec56790260",
-    "085f69bf28dc2f41a48bc057473468ccb3d9ce27116ab83fcd675c375d37e1c3",
-    "0d13414fc6d41d3e6409e22272e9078b115fcbc6b2f68e9cc593bd8c5ba3f0b4",
-)
 
 
 def freeze(path, data):
@@ -80,16 +74,37 @@ def verify_blueprint(root, expected):
         require(plan.sha256(root / name) == digest, "Blueprint mismatch " + name)
 
 
-def stage(expected_step=500):
+def verify_head(head, raw, expected_step=None):
+    """Bind the TP2 export to the four TP4 inputs, including legacy receipts."""
+    shards = raw["shards"]
+    require(len(shards) == 4 and sorted(s["rank"] for s in shards) == list(range(4)),
+            "Expected TP4 ranks 0–3")
+    step = shards[0]["step"]
+    require(type(step) is int and step >= 0 and all(s["step"] == step and s["block"] == 32
+            and s["tp"] == 4 for s in shards), "Inconsistent TP4 checkpoint")
+    inputs = {s["name"]: s["sha256"] for s in shards}
+    require(len(inputs) == 4 and raw.get("input_rank_sha256", inputs) == inputs
+            and raw.get("training_step", step) == step
+            and (expected_step is None or expected_step == step), "TP4 identity mismatch")
+    meta = read(head / "conversion.json")
+    require(meta["training_step"] == step and meta["input_tp"] == 4
+            and meta["input_rank_sha256"] == inputs, "Converted head mismatch")
+    require(read(head / "manifest.json")["tp_size"] == 2
+            and set(meta["rank_sha256"]) == {"rank0.safetensors", "rank1.safetensors"},
+            "Expected both TP2 ranks")
+    for name, digest in meta["rank_sha256"].items():
+        require(plan.sha256(head / name) == digest, "Converted shard mismatch " + name)
+    return meta
+
+
+def stage(expected_step=None):
     receipt = read(ROOT / "manifest.json")
     require(receipt["host"] == "node7" and receipt["orthrus"] == initial.ORTHRUS and
             receipt["mtp3"] == initial.MTP3 and receipt["blueprint"] == initial.BLUEPRINT,
             "Phase 0 pins differ")
-    shards = receipt["head"]["shards"]
-    require(len(shards) == 4 and all(row["step"] == expected_step and row["block"] == 32 for row in shards),
-            "Step identity mismatch")
-    if expected_step == 500:
-        require(tuple(row["sha256"] for row in shards) == SHARDS, "Step 500 identity mismatch")
+    raw = receipt["head"]
+    step = raw["shards"][0]["step"]
+    require(expected_step is None or expected_step == step, "Step identity mismatch")
     if not SOURCE_REPO.exists():
         with tempfile.TemporaryDirectory(dir=STATE) as temp:
             repo = Path(temp) / "clone"
@@ -111,12 +126,9 @@ def stage(expected_step=500):
                MODEL_ROOT=str(MODEL), CORE_PR28="1", CORE_ULTIMATE="1", AGENTX_FIFO_COMPARE="1",
                CORE_ULTIMATE_REV=initial.ORTHRUS, BENCH_PYTHON="python3")
     subprocess.run(["bash", "setup.sh", "--check-runtime", image], env=env, cwd=HERE, check=True)
-    head = Path(subprocess.check_output(["bash", "prepare-head.sh"], env=env, cwd=HERE, text=True).strip())
-    meta = read(head / "conversion.json")
-    require(meta["training_step"] == expected_step and meta["input_rank_sha256"] ==
-            {row["name"]: row["sha256"] for row in shards}, "converted head mismatch")
-    for name, digest in meta["rank_sha256"].items():
-        require(plan.sha256(head / name) == digest, "converted shard mismatch " + name)
+    args = ["bash", "prepare-head.sh", "--head-dir", str(initial.HEAD), "--step", str(step)]
+    head = Path(subprocess.check_output(args, env=env, cwd=HERE, text=True).strip())
+    meta = verify_head(head, raw, expected_step)
     freeze(ROOT / "head-conversion.json", meta)
     if not CANDIDATE.exists():
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
@@ -127,10 +139,11 @@ def stage(expected_step=500):
                                env=dict(env, AGENTX_SEALED="1"), check=True)
             service.rename(CANDIDATE)
     freeze(ROOT / "service-identity.json", dict(source=initial.ORTHRUS,
-           head=str(head), image=image, compatibility={name: plan.sha256(HERE / name)
+           head=str(head), image=image, training_step=step, input_rank_sha256=meta["input_rank_sha256"],
+           compatibility={name: plan.sha256(HERE / name)
            for name in ("ultimate-compat.py", "agentx-scheduler-metrics.py")},
            files={str(f.relative_to(CANDIDATE)): plan.sha256(f) for f in sorted(CANDIDATE.rglob("*")) if f.is_file()}))
-    print("Step", expected_step, "ready", head, flush=True)
+    print("Step", step, "ready", head, flush=True)
     return head, image
 
 
@@ -197,7 +210,7 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
         subprocess.run(["cp", "-a", "--reflink=auto", str(ROOT / "phase1/4567/jit") + "/.",
                         str(directory / "jit")], check=True, timeout=90)
     task = "articles" if articles else "behavior" if behavior else "p1"
-    step = 500 if articles else read(head / "conversion.json")["training_step"]
+    step = read(head / "conversion.json")["training_step"]
     name = f"newtpf{step}-{task}-{group_name}-{os.getpid()}"
     # The official ServiceProcess waits for the whole process group. Docker's
     # init reaps orphaned workers before that check, including after uvicorn exits.
@@ -345,7 +358,8 @@ def main():
             require(not (directory / "pass.json").exists(), "Phase 1 already passed")
             directory.rename(ROOT / ("phase1-incomplete-" + str(os.stat(directory).st_mtime_ns)))
         run_phase1(head, image)
-        freeze(directory / "pass.json", dict(phase=1, status="PASS", step=500))
+        freeze(directory / "pass.json", dict(phase=1, status="PASS",
+                 step=read(head / "conversion.json")["training_step"]))
         print("Phase 1 PASS", flush=True)
 
 

@@ -292,7 +292,7 @@ def check_goal_plus(checkpoint, model=None):
     contract, _ = load_goal_plus(payloads, model=model)
     first = payloads[0]
     return dict(status="passed", step=first["step"], tp=first["tp_world_size"],
-                ranks={path.name: payload["tp_rank"] for path, payload in zip(paths, payloads, strict=True)},
+                ranks={path.name: payload["tp_rank"] for path, payload in zip(paths, payloads)},
                 tensors_per_rank=len(first["state"]), block_size=contract["block_size"],
                 mask_token_id=contract["mask_token_id"], base_weights_match_pinned_bf16=True,
                 training_execution_dtype=first["source"].get("execution_dtype"))

@@ -23,7 +23,7 @@ class DryRun(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         p = patch.multiple(t, R=self.root, BASE=self.root / "night", PH=self.root / "phase1")
         p.start()
         self.addCleanup(p.stop)
@@ -65,6 +65,7 @@ class DryRun(unittest.TestCase):
         folder.mkdir()
         (folder / "run.sh").touch()
         t.save(self.root / "head/conversion.json", dict(training_step=500))
+        t.save(t.R / "service-identity.json", dict(head=str(self.root / "head")))
         with (
             patch.multiple(
                 t.n, SOURCE=folder, CANDIDATE=folder, LOCK_DIR=self.root / "locks"
@@ -525,16 +526,18 @@ class DryRun(unittest.TestCase):
     def test_full_run_calls_fresh_phase1(self):
         old = self.root / "original"
         old.mkdir()
-        root = self.root / "eval-step200-fresh"
+        root = self.root / "eval-step200-clean-20261227"
+        weights = self.root / "best_tpf_draft_step_200"
+        weights.mkdir()
         with (
             patch.multiple(t, STEP=500, SUPPLEMENT=False),
             patch.multiple(t.n, ROOT=old, CANDIDATE=old),
-            patch.multiple(t.n.initial, RUN=old, RESULTS=self.root),
+            patch.multiple(t.n.initial, RUN=old, RESULTS=self.root, HEAD=weights),
             patch.dict(os.environ),
             patch.object(t.socket, "gethostname", return_value="node7"),
             patch.object(t, "check_ports"),
             patch.object(t.n.initial, "idle"),
-            patch.object(t.n.initial, "head_identity", return_value={}) as head,
+            patch.object(t.n.initial, "head_identity", return_value={"training_step": 200}) as head,
             patch.object(t.n, "stage", return_value=(self.root / "head", "image")) as stage,
             patch.object(t.n, "fixture", return_value=self.root / "fixture"),
             patch.object(t.n, "group", return_value=0) as group,
@@ -543,8 +546,11 @@ class DryRun(unittest.TestCase):
             patch.object(t, "cleanup"),
             patch.object(t, "reserve", return_value=contextlib.nullcontext()),
         ):
-            t.main(["--stages", "0,1,2,3,4", "--step", "200", "--run-tag", "fresh"])
-            head.assert_called_once_with(expected_step=200)
+            t.main(["--head-dir", str(weights), "--results-dir", str(root)])
+            head.assert_called_once_with(expected_step=None, head_dir=weights)
+            self.assertEqual(t.read(root / "manifest.json")["head"]["training_step"], 200)
+            self.assertEqual(os.environ["NIGHT_RESULTS_DIR"], str(root))
+            self.assertEqual(os.environ["NIGHT_HEAD_DIR"], str(weights))
             stage.assert_called_once_with(expected_step=200)
             self.assertEqual(group.call_count, 2)
             self.assertTrue((root / "phase1").is_dir())
@@ -557,15 +563,197 @@ class DryRun(unittest.TestCase):
             patch.multiple(t.n, ROOT=t.R, CANDIDATE=t.R),
             patch.multiple(t.n.initial, RUN=t.R, RESULTS=t.R.parent),
         ):
-            t.configure("v2-clean")
+            t.configure("v2-clean", 500, supplement=True)
             self.assertEqual(t.BASE, self.root / "night-v2")
             self.assertEqual(t.control(), t.BASE)
             with self.assertRaises(RuntimeError):
-                t.configure("../night")
+                t.configure("../night", 500, supplement=True)
+            with self.assertRaises(RuntimeError):
+                t.configure("fresh", 200, t.n.initial.RUN)
+            with self.assertRaises(RuntimeError):
+                t.configure("fresh", 200, t.n.initial.RUN / "night")
             t.configure("fresh", 200)
             self.assertEqual(t.R, self.root.parent / "eval-step200-fresh")
             self.assertEqual(t.n.CANDIDATE, t.R / "orth-serving")
             self.assertEqual(t.PH, t.R / "phase1")
+
+    def checkpoint(self, root, weights, step):
+        cache = self.root / "heads" / "cache"
+        t.save(cache / "manifest.json", dict(tp_size=2))
+        rows = []
+        for i in range(4):
+            path = weights / f"deployment_rank{i}.pt"
+            t.save(path, dict(rank=i))
+            rows.append(
+                dict(
+                    name=path.name,
+                    sha256=t.sha256(path),
+                    rank=i,
+                    tp=4,
+                    step=step,
+                    format="goal-plus-orthrus-draft-deployment-v1",
+                    role="deployment",
+                    block=32,
+                    frozen=True,
+                    config_sha256="cfg",
+                    source_sha256="source",
+                )
+            )
+        ranks = {}
+        for i in range(2):
+            path = cache / f"rank{i}.safetensors"
+            t.save(path, dict(rank=i))
+            ranks[path.name] = t.sha256(path)
+        meta = dict(
+            input_tp=4,
+            training_step=step,
+            input_rank_sha256={r["name"]: r["sha256"] for r in rows},
+            rank_sha256=ranks,
+        )
+        t.save(cache / "conversion.json", meta)
+        t.save(root / "head-conversion.json", meta)
+        t.save(
+            root / "service-identity.json",
+            dict(source=t.PLAN["orthrus"], head=str(cache), image="image", files={}),
+        )
+        for group, count in zip(t.GROUPS, (256, 128)):
+            t.save(
+                root / "phase1" / group / "greedy.json",
+                dict(tokens=count, mismatches=[], text_errors=[]),
+            )
+        return rows, cache
+
+    def test_checkpoint_and_export_identity(self):
+        weights = self.root / "weights"
+        rows, cache = self.checkpoint(t.R, weights, 200)
+        state = self.root / "state"
+        t.save(state / "pypto-image", "image")
+        with (
+            patch.object(t.n.initial, "STATE", state),
+            patch.object(t.n.initial, "command", side_effect=["image", json.dumps(rows)]) as docker,
+        ):
+            raw = t.n.initial.head_identity(head_dir=weights)
+        self.assertIn(str(weights) + ":/checkpoint:ro", docker.call_args.args)
+        self.assertEqual(raw["training_step"], 200)
+        self.assertEqual(raw["input_rank_sha256"], {r["name"]: r["sha256"] for r in rows})
+        t.save(
+            t.R / "manifest.json",
+            dict(
+                host="node7",
+                head=raw,
+                **{key: t.PLAN[key] for key in ("orthrus", "mtp3", "blueprint")},
+            ),
+        )
+        with (
+            patch.object(t.n.initial, "HEAD", weights),
+            patch.object(t, "STEP", 200),
+            patch.object(t, "cmd", return_value="image"),
+            patch.object(t.n, "verify_blueprint"),
+        ):
+            t.preflight()
+            summary = t.read(t.R / "head-identity.json")
+            self.assertEqual(summary["tp2_cache_dir"], str(cache))
+            self.assertEqual(summary["training_step"], 200)
+            self.assertEqual(summary["input_rank_sha256"], raw["input_rank_sha256"])
+            with self.assertRaises(RuntimeError):
+                t.n.verify_head(cache, raw, expected_step=500)
+            (cache / "rank1.safetensors").write_text("wrong")
+            with self.assertRaises(RuntimeError):
+                t.preflight()
+            t.save(cache / "rank1.safetensors", dict(rank=1))
+            (weights / "deployment_rank1.pt").write_text("wrong")
+            with self.assertRaises(RuntimeError):
+                t.preflight()
+
+    def test_relocated_step500_supplement(self):
+        old = self.root / "eval-newtpf-20261226"
+        old.mkdir()
+        weights = self.root / "best_tpf_draft_step_500"
+        weights.mkdir()
+        shards, _ = self.checkpoint(old, weights, 500)
+        receipt = dict(path=str(self.root / "best_tpf_draft"), shards=shards, image_id="image")
+        t.save(
+            old / "manifest.json",
+            dict(
+                host="node7",
+                head=receipt,
+                **{key: t.PLAN[key] for key in ("orthrus", "mtp3", "blueprint")},
+            ),
+        )
+        identity = dict(
+            training_step=500, input_rank_sha256={r["name"]: r["sha256"] for r in shards}
+        )
+        before = {p: p.read_bytes() for p in old.rglob("*.json")}
+        with (
+            patch.multiple(t, STEP=None, SUPPLEMENT=False),
+            patch.multiple(t.n, ROOT=old, CANDIDATE=old),
+            patch.multiple(t.n.initial, RUN=old, RESULTS=self.root, HEAD=weights),
+            patch.dict(os.environ),
+            patch.object(t.socket, "gethostname", return_value="node7"),
+            patch.object(t, "check_ports"),
+            patch.object(t.n.initial, "idle"),
+            patch.object(t.n.initial, "head_identity", return_value=identity),
+            patch.object(t.n, "verify_blueprint"),
+            patch.object(t, "cmd", return_value="image"),
+            patch.object(t, "reuse_evidence"),
+            patch.object(t, "stage_run", return_value="passed") as run,
+            patch.object(t, "cleanup"),
+            patch.object(t, "reserve", return_value=contextlib.nullcontext()),
+        ):
+            t.main(["--stages", "3,4", "--head-dir", str(weights), "--results-dir", str(old)])
+            self.assertEqual([call.args[0] for call in run.call_args_list], [3, 4])
+            recorded = t.read(old / "night-v2/head-identity.json")
+            self.assertEqual(recorded["head_dir"], str(weights))
+            self.assertEqual(recorded["manifest_head_dir"], receipt["path"])
+            self.assertEqual(recorded["training_step"], 500)
+            self.assertEqual({p: p.read_bytes() for p in before}, before)
+            identity["input_rank_sha256"] = {}
+            with self.assertRaisesRegex(RuntimeError, "original campaign"):
+                t.main(["--stages", "3,4", "--run-tag", "mismatch"])
+            self.assertFalse((old / "night-mismatch").exists())
+
+    def test_mixed_steps_rejected(self):
+        rows = [dict(rank=i, step=200 if i else 500, tp=4) for i in range(4)]
+        with (
+            patch.object(t.n.initial, "STATE", self.root),
+            patch.object(t.n.initial, "command", side_effect=["image", json.dumps(rows)]),
+        ):
+            (self.root / "pypto-image").write_text("image")
+            with self.assertRaisesRegex(RuntimeError, "step"):
+                t.n.initial.head_identity(head_dir=self.root)
+
+    def test_local_lengths_preferred_and_remote_only_for_gaps(self):
+        old = self.root / "eval-newtpf-20261226"
+        for suite, datasets in t.n.plan.SUITES.items():
+            path = self.root / (suite + ".json")
+            t.save(
+                path, dict(max_tokens=3, rows={ds: [dict(id=ds, tokens=[1])] for ds in datasets})
+            )
+            for ds in datasets:
+                t.save(
+                    old / "night/lengths" / (ds + ".json"),
+                    dict(origin="frozen", digest=t.sha256(path), rows=[[ds, 1, 3]]),
+                )
+        with (
+            patch.object(t.n.initial, "RUN", old),
+            patch.object(t, "refs") as remote,
+            patch.object(t, "fixture", side_effect=lambda suite: self.root / (suite + ".json")),
+        ):
+            t.reuse_lengths()
+            remote.assert_not_called()
+            ds = "gsm8k"
+            path = old / "night/lengths" / (ds + ".json")
+            remote.return_value = {ds: t.read(path)}
+            path.unlink()
+            t.reuse_lengths()
+            self.assertEqual(set(remote.call_args.args[0]), {ds})
+            self.assertEqual(t.read(t.BASE / "lengths/gsm8k.json"), remote.return_value[ds])
+            path.write_text("broken")
+            t.reuse_lengths()
+            self.assertEqual(set(remote.call_args.args[0]), {ds})
+            remote.return_value = {}
+            with self.assertRaisesRegex(RuntimeError, "gsm8k"):
+                t.reuse_lengths()
 
     def test_dry_all_cells(self):
         with (

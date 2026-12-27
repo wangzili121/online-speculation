@@ -94,7 +94,7 @@ def sha256(path):
     return h.hexdigest()
 
 
-def check_inputs(root, blueprint_root):
+def check_inputs(root, blueprint_root, head_dir=HEAD):
     receipt = read(root / "manifest.json")
     require(all(receipt[k] == v for k, v in (("orthrus", ORTHRUS), ("mtp3", MTP3), ("blueprint", BLUEPRINT))),
             "campaign pin mismatch")
@@ -103,17 +103,19 @@ def check_inputs(root, blueprint_root):
     subprocess.run(["git", "-C", str(blueprint_root), "diff", "--quiet", "HEAD", "--", "validation",
                     "scripts/evidence.py"], check=True)
     for shard in receipt["head"]["shards"]:
-        require(sha256(HEAD / shard["name"]) == shard["sha256"], "weight changed: " + shard["name"])
+        require(sha256(head_dir / shard["name"]) == shard["sha256"], "weight changed: " + shard["name"])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--freeze", type=Path, metavar="BLUEPRINT_ROOT")
+    parser.add_argument("--head-dir", type=Path, default=HEAD)
+    parser.add_argument("--results-dir", type=Path, default=RUN)
     args = parser.parse_args()
     matrix = plan()
     if args.freeze:
-        check_inputs(RUN, args.freeze)
-        dest = RUN / "workload-plan.json"
+        check_inputs(args.results_dir, args.freeze, args.head_dir)
+        dest = args.results_dir / "workload-plan.json"
         if dest.exists():
             require(read(dest) == json.loads(json.dumps(matrix)), "frozen workload changed")
         else:

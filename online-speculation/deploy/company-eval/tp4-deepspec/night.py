@@ -26,20 +26,25 @@ from newtpf_plan import plan, sha256
 R, HERE = n.ROOT, n.HERE
 BASE = R / "night"
 SUPPLEMENT = False
-STEP = 500
+STEP = None
 
 
-def configure(tag, step=None):
+def configure(tag, step, results_dir=None, *, supplement=False):
     global R, PH, BASE, SUPPLEMENT, STEP
     require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}", tag), "Invalid run tag")
-    SUPPLEMENT = step is None
-    STEP = 500 if SUPPLEMENT else step
+    require(type(step) is int and step >= 0, "Invalid training step")
+    SUPPLEMENT, STEP = supplement, step
     if SUPPLEMENT:
         R = n.initial.RUN
+        require(results_dir is None or results_dir.resolve() == R.resolve(),
+                "Supplement requires the original campaign")
         BASE = R / ("night-v2" if tag == "v2-clean" else "night-" + tag)
     else:
-        require(STEP > 0, "Invalid step")
-        R = n.initial.RESULTS / ("eval-step%d-" % STEP + tag)
+        R = results_dir or n.initial.RESULTS / ("eval-step%d-" % STEP + tag)
+        require(R.is_absolute() and R.parent.resolve() == n.initial.RESULTS.resolve()
+                and R.name not in ("", ".", "..") and not R.is_symlink()
+                and R.resolve() != n.initial.RUN.resolve(), "Expected a new results directory")
+        R = R.resolve()
         BASE = R / "night"
     n.ROOT = R
     n.CANDIDATE = R / "orth-serving"
@@ -179,17 +184,9 @@ def preflight():
         and all(manifest[k] == PLAN[k] for k in ("orthrus", "mtp3", "blueprint")),
         "revision mismatch",
     )
-    shards = manifest["head"]["shards"]
-    require(len(shards) == 4, "TP4 shard count")
-    if STEP == 500:
-        require(tuple(x["sha256"] for x in shards) == n.SHARDS, "Step500 SHA manifest")
-    for x in shards:
-        require(
-            x["step"] == STEP
-            and x["block"] == 32
-            and sha256(n.initial.HEAD / x["name"]) == x["sha256"],
-            "bad weight",
-        )
+    raw = manifest["head"]
+    for x in raw["shards"]:
+        require(sha256(n.initial.HEAD / x["name"]) == x["sha256"], "bad weight")
     info = read(R / "service-identity.json")
     require(
         info["image"] == manifest["head"]["image_id"]
@@ -198,16 +195,19 @@ def preflight():
         "image mismatch",
     )
     head = Path(info["head"])
-    meta = read(head / "conversion.json")
-    require(
-        info["source"] == PLAN["orthrus"]
-        and meta["training_step"] == STEP
-        and meta["input_rank_sha256"] == {x["name"]: x["sha256"] for x in shards},
-        "converted head",
-    )
-    for folder, files in ((head, meta["rank_sha256"]), (n.CANDIDATE, info["files"])):
-        for file, digest in files.items():
-            require(sha256(folder / file) == digest, "identity changed " + file)
+    meta = n.verify_head(head, raw, STEP)
+    require(info["source"] == PLAN["orthrus"] and
+            info.get("training_step", STEP) == STEP and
+            info.get("input_rank_sha256", meta["input_rank_sha256"]) == meta["input_rank_sha256"] and
+            read(R / "head-conversion.json") == meta, "Converted head receipt mismatch")
+    for file, digest in info["files"].items():
+        require(sha256(n.CANDIDATE / file) == digest, "identity changed " + file)
+    save(control() / "head-identity.json", dict(
+        training_step=meta["training_step"], head_dir=str(n.initial.HEAD),
+        manifest_head_dir=raw["path"],
+        input_tp=meta["input_tp"], input_rank_sha256=meta["input_rank_sha256"],
+        tp2_cache_dir=str(head), rank_sha256=meta["rank_sha256"],
+    ))
     for g, total in zip(GROUPS, (256, 128)):
         a = read(PH / g / "greedy.json")
         require(
@@ -243,6 +243,8 @@ def template(g):
         a["cards"] == PLAN["groups"][g] and "--init" in a["argv"],
         "invalid phase1 docker template",
     )
+    head = read(R / "service-identity.json")["head"]
+    require(head + ":/head:ro" in a["argv"], "Phase 1 template points to another head")
     return a
 
 
@@ -365,12 +367,13 @@ def boot(g, profile, arm, folder):
     return proc, args[args.index("--name") + 1], url
 
 
-def refs():
+def refs(missing):
     # Transfer only the immutable length vectors, never benchmark numbers.
-    remote = """import glob,json
+    remote = """import glob,json,sys
+missing=set(json.loads(sys.argv[1]))
 for p in glob.glob('/workspace/models/wangzili/orthrus-eval-work/results/tp4-static-8688d83.dvuOmA/*/*/*/*/mtp3-natural/*/reference.json'):
  d=json.load(open(p)); h=d['provenance']
- if h['arm']=='mtp3' and h['launch'].startswith('27b5d34') and h['output_policy']=='natural':
+ if h['dataset'] in missing and h['arm']=='mtp3' and h['launch'].startswith('27b5d34') and h['output_policy']=='natural':
   print(json.dumps([h['dataset'],h['fixture_sha256'],[[r['id'],r['prompt_tokens'],r['completion_tokens']] for r in d['requests']]]))"""
     result = sp.run(
         [
@@ -379,7 +382,7 @@ for p in glob.glob('/workspace/models/wangzili/orthrus-eval-work/results/tp4-sta
             "-oConnectTimeout=6",
             "-oStrictHostKeyChecking=yes",
             "root@7.150.0.37",
-            "python3 -B -",
+            "python3 -B - '" + json.dumps(sorted(missing)) + "'",
         ],
         input=remote,
         text=True,
@@ -387,14 +390,57 @@ for p in glob.glob('/workspace/models/wangzili/orthrus-eval-work/results/tp4-sta
         timeout=40,
         check=True,
     )
-    require(result.stdout.strip(), "No archived lengths found")
+    vectors = {}
     for line in result.stdout.splitlines():
         dataset, digest, rows = json.loads(line)
-        require(dataset in {x["dataset"] for x in PLAN["static"]}, "unknown dataset")
-        save(
-            BASE / "references" / (dataset + ".json"),
-            dict(digest=digest, rows=rows, origin="frozen"),
-        )
+        require(dataset in missing, "Unexpected dataset")
+        item = dict(digest=digest, rows=rows, origin="frozen")
+        require(dataset not in vectors or vectors[dataset] == item, "Conflicting lengths " + dataset)
+        vectors[dataset] = item
+    return vectors
+
+
+def valid_lengths(item, data, digest, ds):
+    if not isinstance(item, dict) or not isinstance(item.get("rows"), list):
+        return False
+    if not all(isinstance(r, list) and len(r) == 3 for r in item["rows"]):
+        return False
+    return (item.get("origin") == "frozen" and item.get("digest") == digest
+            and [[r["id"], len(r["tokens"])] for r in data["rows"][ds]]
+            == [r[:2] for r in item["rows"]]
+            and all(type(r[2]) is int and 0 < r[2] <= data["max_tokens"]
+                    for r in item["rows"]))
+
+
+def reuse_lengths():
+    """Prefer local vectors and request only missing datasets from the node8 archive."""
+    source = (R if SUPPLEMENT else n.initial.RUN) / "night" / "lengths"
+    evidence, missing = {}, {}
+    for suite, datasets in n.plan.SUITES.items():
+        path = fixture(suite)
+        data, digest = read(path), sha256(path)
+        for ds in datasets:
+            local = source / (ds + ".json")
+            if local.is_file():
+                try:
+                    item = read(local)
+                except ValueError:
+                    item = None
+                if valid_lengths(item, data, digest, ds):
+                    save(BASE / "lengths" / local.name, item)
+                    evidence[str(local)] = sha256(local)
+                    continue
+            missing[ds] = data, digest
+    if missing:
+        remote = refs(missing)
+        for ds, (data, digest) in missing.items():
+            require(ds in remote and valid_lengths(remote[ds], data, digest, ds),
+                    "Missing or invalid frozen lengths " + ds)
+            dest = BASE / "lengths" / (ds + ".json")
+            save(dest, remote[ds])
+            evidence["node8/" + ds] = sha256(dest)
+    save(BASE / "length-sources.json", evidence)
+    return evidence
 
 
 def fixture(suite):
@@ -460,39 +506,8 @@ def run_static(g, arm, x, server, folder, name, url, fixtures):
             )
         return read(dest / "output.json")
 
-    with lock(ref.with_suffix(".lock"), 2800):
-        if SUPPLEMENT:
-            require(ref.is_file(), "Missing frozen lengths " + ds)
-        if not ref.exists():
-            original = BASE / "references" / ref.name
-            if original.exists():
-                item = read(original)
-            else:
-                require(arm == "mtp3", "MTP3 reference missing")
-                c = x["concurrency"]
-                record(3, g, "length/" + ds, "running")
-                try:
-                    natural = measure(folder / "natural", rows, c)["requests"]
-                    item = dict(
-                        digest=digest,
-                        origin="node7-refrozen",
-                        rows=[
-                            [r["id"], r["prompt_tokens"], r["completion_tokens"]] for r in natural
-                        ],
-                    )
-                    record(3, g, "length/" + ds, "passed")
-                except Exception as e:
-                    record(3, g, "length/" + ds, "failed", error=brief(e))
-                    raise
-            require(
-                item["digest"] == digest
-                and [[r["id"], len(r["tokens"])] for r in rows] == [r[:2] for r in item["rows"]]
-                and all(type(r[2]) is int and 0 < r[2] <= data["max_tokens"] for r in item["rows"]),
-                "invalid length reference",
-            )
-            save(ref, item)
     vector = read(ref)
-    require(vector["digest"] == digest, "fixture changed")
+    require(valid_lengths(vector, data, digest, ds), "Invalid frozen lengths " + ds)
     inputs = [dict(r, fixed_output_tokens=v[2]) for r, v in zip(rows, vector["rows"])]
     result = measure(folder, inputs, x["concurrency"])
     return dict(
@@ -805,6 +820,7 @@ def unit(stage, g, profile, arm, rows):
                     arm=arm,
                     folder=str(folder),
                     revision=PLAN["mtp3" if arm == "mtp3" else "orthrus"],
+                    training_step=STEP,
                 ),
             )
             record(stage, g, key, "passed", tok_s=data["tok_s"], path=folder)
@@ -1150,10 +1166,7 @@ def stage_run(stage):
             status = ais()
         else:
             if stage == 3 and not SUPPLEMENT:
-                try:
-                    refs()
-                except Exception as exc:
-                    record(3, "all", "length-import", "skipped", error=brief(exc))
+                reuse_lengths()
             with futures.ThreadPoolExecutor(2) as pool:
                 workers = [pool.submit(lane, stage, g) for g in GROUPS]
                 states = [w.result() for w in workers]
@@ -1278,25 +1291,7 @@ def reuse_evidence():
             evidence[str(path)] = sha256(path)
             evidence[str(cell / "validation.json")] = sha256(cell / "validation.json")
             evidence[str(cell / "command.json")] = sha256(cell / "command.json")
-    for suite, datasets in n.plan.SUITES.items():
-        source = fixture(suite)
-        data, digest = read(source), sha256(source)
-        for ds in datasets:
-            path = original / "lengths" / (ds + ".json")
-            item = read(path)
-            require(
-                item["digest"] == digest
-                and item["origin"] == "frozen"
-                and [[r["id"], len(r["tokens"])] for r in data["rows"][ds]]
-                == [r[:2] for r in item["rows"]]
-                and all(
-                    len(r) == 3 and type(r[2]) is int and 0 < r[2] <= data["max_tokens"]
-                    for r in item["rows"]
-                ),
-                "Bad frozen lengths " + ds,
-            )
-            evidence[str(path)] = sha256(path)
-            save(BASE / "lengths" / path.name, item)
+    evidence.update(reuse_lengths())
     for path in (
         R / "manifest.json",
         R / "service-identity.json",
@@ -1309,8 +1304,7 @@ def reuse_evidence():
     save(BASE / "reused.json", evidence)
 
 
-def fresh_phase1():
-    head = n.initial.head_identity(expected_step=STEP)
+def fresh_phase1(head):
     save(
         R / "manifest.json",
         dict(
@@ -1321,31 +1315,35 @@ def fresh_phase1():
             blueprint=PLAN["blueprint"],
         ),
     )
-    n.run_phase1(*n.stage(expected_step=STEP))
+    converted, image = n.stage(expected_step=STEP)
+    n.run_phase1(converted, image)
 
 
 def main(argv):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stages", choices=("3,4", "0,1,2,3,4"), required=True)
-    parser.add_argument("--run-tag", required=True)
-    parser.add_argument("--step", type=int)
-    parser.add_argument("--head-dir", type=Path)
+    parser.add_argument("--stages", choices=("3,4", "0,1,2,3,4"), default="0,1,2,3,4")
+    parser.add_argument("--run-tag")
+    parser.add_argument("--step", type=int, help="Optional assertion against the TP4 checkpoint step")
+    parser.add_argument("--head-dir", type=Path, help="TP4 deployment shards (default: %(default)s)", default=n.initial.HEAD)
+    parser.add_argument("--results-dir", type=Path, help="New campaign directory, or original campaign for 3,4")
     args = parser.parse_args(argv)
     full = args.stages == "0,1,2,3,4"
-    require(full == (args.step is not None), "Full run requires --step")
-    if args.head_dir:
-        require(full, "--head-dir requires a full run")
-        n.initial.HEAD = args.head_dir.resolve(strict=True)
+    tag = args.run_tag or ("clean" if full else "v2-clean")
     require(socket.gethostname().split(".")[0] == "node7", "node7 only")
-    configure(args.run_tag, args.step)
-    os.environ.update(
-        NIGHT_RUN_TAG=args.run_tag,
-        NIGHT_STEP=str(args.step or ""),
-        NIGHT_HEAD_DIR=str(n.initial.HEAD),
-        **COMMON,
-    )
     check_ports()
     with lock(n.initial.RUN / ".night.lock"), lock(n.initial.RUN / ".campaign.lock"):
+        n.initial.HEAD = args.head_dir.resolve(strict=True)
+        head = n.initial.head_identity(expected_step=args.step, head_dir=n.initial.HEAD)
+        if not full:
+            prior = read(n.initial.RUN / "manifest.json")["head"]
+            require(head["input_rank_sha256"] == {s["name"]: s["sha256"] for s in prior["shards"]}
+                    and all(s["step"] == head["training_step"] for s in prior["shards"]),
+                    "Selected checkpoint does not match the original campaign")
+        configure(tag, head["training_step"], args.results_dir, supplement=not full)
+        os.environ.update(
+            NIGHT_RUN_TAG=tag, NIGHT_STEP=str(STEP), NIGHT_HEAD_DIR=str(n.initial.HEAD),
+            NIGHT_RESULTS_DIR=str(R), NIGHT_SUPPLEMENT=str(int(SUPPLEMENT)), **COMMON,
+        )
         n.initial.idle()
         if full:
             R.mkdir()
@@ -1357,11 +1355,11 @@ def main(argv):
         record(0, "all", "wait-phase1", "running")
         try:
             if full:
-                fresh_phase1()
+                fresh_phase1(head)
             preflight()
             if SUPPLEMENT:
                 reuse_evidence()
-            record(0, "all", "S0 384/384", "passed", reused=SUPPLEMENT)
+            record(0, "all", "S0 384/384", "passed", reused=SUPPLEMENT, training_step=STEP)
             if SUPPLEMENT:
                 agentx = "passed"
                 for stage in (1, 2):
@@ -1390,10 +1388,14 @@ def main(argv):
 
 if __name__ == "__main__":
     action, *argv = sys.argv[1:]
+    if action.startswith("--"):
+        action, argv = "run", sys.argv[1:]
     if action != "run" and os.getenv("NIGHT_RUN_TAG"):
         configure(
             os.environ["NIGHT_RUN_TAG"],
-            int(os.environ["NIGHT_STEP"]) if os.getenv("NIGHT_STEP") else None,
+            int(os.environ["NIGHT_STEP"]),
+            Path(os.environ["NIGHT_RESULTS_DIR"]),
+            supplement=os.environ["NIGHT_SUPPLEMENT"] == "1",
         )
         n.initial.HEAD = Path(os.environ["NIGHT_HEAD_DIR"])
     if action in ("verify", "separate", "ais", "unit"):

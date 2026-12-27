@@ -5,7 +5,16 @@ source "$here/pins.sh"
 
 : "${MODEL_ROOT:?Set MODEL_ROOT to the shared BF16 Qwen3.8-27B directory}"
 : "${PYPTO_IMAGE:?Run setup.sh first or provide a compatible PyPTO runtime image}"
-head_source=${HEAD_PT:-/workspace/models/wangzili/best_tpf_draft}
+head_source=${HEAD_PT:-/workspace/models/wangzili/best_tpf_draft_step_500}
+expected_step=
+while (( $# )); do
+    case "$1" in
+        --head-dir) head_source=${2:?Missing checkpoint directory} ;;
+        --step) expected_step=${2:?Missing step} ;;
+        *) echo "Unknown option: $1" >&2; exit 2 ;;
+    esac
+    shift 2
+done
 head_source=$(cd "$head_source" && pwd -P)
 model=$(cd "$MODEL_ROOT" && pwd -P)
 test -s "$HEAD_CONVERTER_DIR/serving/orthrus/checkpoint.py" || {
@@ -43,7 +52,7 @@ cache_root="$BENCH_STATE/heads"
 mkdir -p "$cache_root"
 target="$cache_root/$cache_key"
 check_converted() {
-    "$python" - "$1" "$input_hashes" <<'PY'
+    "$python" - "$1" "$input_hashes" "$expected_step" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -52,7 +61,9 @@ head = Path(sys.argv[1])
 meta = json.loads((head / "conversion.json").read_bytes())
 manifest = json.loads((head / "manifest.json").read_bytes())
 if (meta.get("input_tp") != 4 or meta.get("input_rank_sha256") != json.loads(sys.argv[2])
-        or type(meta.get("training_step")) is not int or manifest.get("tp_size") != 2
+        or type(meta.get("training_step")) is not int
+        or (sys.argv[3] and meta["training_step"] != int(sys.argv[3]))
+        or manifest.get("tp_size") != 2
         or not all((head / f"rank{i}.safetensors").is_file() for i in range(2))):
     raise SystemExit("Converted head does not match the four current checkpoint files")
 print(f"Orthrus training step {meta['training_step']}, source TP{meta['input_tp']}", file=sys.stderr)

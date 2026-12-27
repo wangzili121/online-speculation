@@ -58,10 +58,14 @@ def tree_hashes(root):
     return {str(f.relative_to(root)): sha(f) for f in sorted(root.rglob("*")) if f.is_file()}
 
 
-def check_head(meta):
+def check_head(meta, raw=None):
     require(meta["training_step"] == 500 and meta["input_tp"] == 4, "Expected Step 500 TP4")
-    require(meta["input_rank_sha256"] == {"deployment_rank%d.pt" % i: s for i, s in enumerate(node.SHARDS)},
-            "Step 500 shard mismatch")
+    inputs = meta["input_rank_sha256"]
+    require(set(inputs) == {"deployment_rank%d.pt" % i for i in range(4)}
+            and all(re.fullmatch("[a-f0-9]{64}", digest) for digest in inputs.values()), "TP4 shards missing")
+    if raw is not None:
+        require(inputs == {row["name"]: row["sha256"] for row in raw["shards"]},
+                "Step 500 shard mismatch")
     require(set(meta["rank_sha256"]) == {"rank0.safetensors", "rank1.safetensors"}, "TP2 head missing")
 
 
@@ -74,7 +78,7 @@ def stage_payload(root):
     require(identity["image"] == receipt["head"]["image_id"], "Image mismatch")
     head = Path(identity["head"])
     meta = read(head / "conversion.json")
-    check_head(meta)
+    check_head(meta, receipt["head"])
     require(meta == read(node.ROOT/"head-conversion.json"), "Head receipt mismatch")
     require(tree_hashes(node.CANDIDATE) == identity["files"], "Orthrus copy differs from sealed package")
     node.verify_blueprint(node.BLUEPRINT, read(node.HERE/"newtpf_blueprint.json"))
@@ -117,6 +121,7 @@ def verify(root):
             (node.initial.MTP3, node.initial.ORTHRUS, node.initial.BLUEPRINT), "Revision mismatch")
     for name, digest in data["files"].items():
         require(sha(root/name) == digest, "Transfer mismatch: " + name)
+    require("head/conversion.json" in data["files"], "Missing sealed head receipt")
     check_head(read(root/"head/conversion.json"))
     require(len(read(root/"inputs.json")) == 50, "Article count mismatch")
     require(image_id(data["image"]) == data["image"], "Image unavailable")

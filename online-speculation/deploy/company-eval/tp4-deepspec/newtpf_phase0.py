@@ -16,7 +16,7 @@ RUN = RESULTS / "eval-newtpf-20261226"
 OLD = RESULTS / "tp4-agentx-8688d83-fixed32.spXTHX"
 SERVICE = OLD / "formal-c32/orthrus-run"
 CELL = SERVICE / "orthrus/c32"
-HEAD = WORK.parent / "best_tpf_draft"
+HEAD = WORK.parent / "best_tpf_draft_step_500"
 STATE = WORK / "tp4-deepspec"
 ORTHRUS = "8688d8337de4c776bf4818ff343775e0ffd3b249"
 MTP3 = "27b5d34e7ba4cc5dcc472c8e8fd0e436c82d43bf"
@@ -124,7 +124,9 @@ def idle():
     return hbm
 
 
-def head_identity(expected_step=None):
+def head_identity(expected_step=None, head_dir=None):
+    head_dir = Path(head_dir or HEAD).resolve(strict=True)
+    require(head_dir.is_dir(), "Expected TP4 checkpoint directory")
     image = (STATE / "pypto-image").read_text().strip()
     image_id = command("docker", "image", "inspect", "--format", "{{.Id}}", image)
     code = """
@@ -152,7 +154,7 @@ print(json.dumps(rows))
 """
     rows = json.loads(command("docker", "run", "--rm", "--pull=never", "--network=none", "--read-only",
         "--user", "%s:%s" % (os.getuid(), os.getgid()), "-e", "HOME=/tmp", "-e", "TORCH_DEVICE_BACKEND_AUTOLOAD=0",
-        "-v", str(HEAD) + ":/checkpoint:ro", "--entrypoint", "/opt/orthrus-runtime/bin/python",
+        "-v", str(head_dir) + ":/checkpoint:ro", "--entrypoint", "/opt/orthrus-runtime/bin/python",
         image_id, "-B", "-c", code))
     rows.sort(key=lambda row: row["rank"])
     require([row["rank"] for row in rows] == list(range(4)), "需要 TP4 四个独立分片")
@@ -163,16 +165,13 @@ print(json.dumps(rows))
             rows[0]["format"] == "goal-plus-orthrus-draft-deployment-v1" and
             all(row["frozen"] is True for row in rows), "权重格式不符合 TP4 部署合同")
     step = rows[0]["step"]
-    require(type(step) is int and (step != 200 if expected_step is None else step == expected_step),
+    require(type(step) is int and step >= 0 and (expected_step is None or step == expected_step),
             "Unexpected checkpoint step")
-    old = read(OLD / "head-conversion.json") if (OLD / "head-conversion.json").is_file() else {}
-    reference = old.get("input_rank_sha256", {})
-    if expected_step != 200 and old.get("training_step") == 200 and reference:
-        require(not ({row["sha256"] for row in rows} & set(reference.values())), "仍有旧 step 200 分片")
-    for row in rows:
-        print("rank", row["rank"], row["name"], row["sha256"])
-    print("step", rows[0]["step"], "TP4 block", rows[0]["block"], "旧步数", old.get("training_step", "无记录"))
-    return dict(path=str(HEAD), shards=rows, image_id=image_id, previous_step=old.get("training_step"))
+    hashes = {row["name"]: row["sha256"] for row in rows}
+    require(len(hashes) == 4 and len(set(hashes.values())) == 4, "Duplicate TP4 shards")
+    print("Step", step, "TP4 block", rows[0]["block"], "shards", len(rows))
+    return dict(path=str(head_dir), training_step=step, input_rank_sha256=hashes,
+                shards=rows, image_id=image_id)
 
 
 def main():
@@ -187,6 +186,12 @@ def main():
         stop_old()
         hbm = idle()
         head = head_identity()
+        # The legacy one-time archive entry must still reject the previous head.
+        old = read(OLD / "head-conversion.json") if (OLD / "head-conversion.json").is_file() else {}
+        previous = old.get("input_rank_sha256", {})
+        require(head["training_step"] != 200 and not
+                (set(head["input_rank_sha256"].values()) & set(previous.values())), "旧权重")
+        head["previous_step"] = old.get("training_step")
         campaign = dict(host="node7", orthrus=ORTHRUS, mtp3=MTP3, blueprint=BLUEPRINT,
                         physical_groups=["0123", "4567"], head=head, idle_hbm_mib=hbm,
                         historical_performance_reuse=False, archive=str(BACKUP))

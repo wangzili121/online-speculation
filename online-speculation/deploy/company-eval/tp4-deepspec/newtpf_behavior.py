@@ -57,7 +57,7 @@ def host():
         check(status == 0, "See phase1/separate/4567/driver.log")
         report = load(directory / "4567/runtime.json")
         check(report["status"] == "passed", "Separate contract has not passed")
-        node.freeze(phase / "pass.json", dict(phase=1, step=500, status="PASS",
+        node.freeze(phase / "pass.json", dict(phase=1, step=load(head / "conversion.json")["training_step"], status="PASS",
                     execution_mode="separate", original_report="4567/runtime.json",
                     final_report="separate/4567/runtime.json"))
         print("Phase 1 PASS (separate)", flush=True)
@@ -149,7 +149,7 @@ def container():
             check(sha256(source) == artifact["sha256"], "Prior evidence changed")
             artifact["path"] = str(source)
     files = ("batch-events.jsonl", "batch-inputs.json", "batch-replies.json", "batch-metrics.json", "batch-summary.json")
-    records[BATCHING] = dict(status="passed", case_id="step500-join-leave",
+    records[BATCHING] = dict(status="passed", case_id="tp4-join-leave",
         artifacts=[dict(path=f, sha256=sha256(p.ROOT / f)) for f in files])
     ident["spec_sha256"] = sha256(p.ROOT / "task-input.json")
     p.save("behavior.json", evidence)
