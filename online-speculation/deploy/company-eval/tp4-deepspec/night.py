@@ -70,6 +70,10 @@ def select_relay():
         wanted = set(selected[key])
         PLAN[key] = [x for x in PLAN[key] if x["name"] in wanted]
         require(len(PLAN[key]) == len(wanted), "Unknown retest point")
+    for point in PLAN["static"]:
+        group = selected.get("retest_groups", {}).get(point["name"])
+        if group:
+            point.update(group=group, cards=PLAN["groups"][group])
 
 
 def control():

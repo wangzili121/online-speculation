@@ -23,7 +23,8 @@ from newtpf_plan import sha256
 initial = node.initial
 PRIOR = initial.RESULTS / "eval-step200-clean-20261227"
 ANCHORS = {
-    "static": ("throughput_32k-low_entropy/c32", "throughput_32k-high_entropy/c32", "longswe-128k/c8"),
+    "static": ("throughput_32k-low_entropy/c32", "throughput_32k-high_entropy/c32", "longswe-128k/c8",
+               "throughput_32k-high_entropy/c4", "throughput_100k-high_entropy/c16"),
     "fixed": ("cold-prefill-131072-c32",),
 }
 SOURCE = "pypto-serving-qwen3.8-27B-tp4"
@@ -188,6 +189,9 @@ def prepare(args, prior, root):
     node.verify_blueprint(node.BLUEPRINT, read(node.HERE / "newtpf_blueprint.json"))
     report = (scan(prior, night.PLAN, ANCHORS) if args.step == 200
               else dict(prior=str(prior), static=[], fixed=[], points=[]))
+    if args.step == 200:
+        # Historical lookup uses the original matrix. Only the new pair moves to 4567.
+        report["retest_groups"] = {"throughput_100k-high_entropy/c16": "4567"}
     print("Retest pairs", len(report["static"]), len(report["fixed"]),
           "unavailable arms", sum("unavailable" in p for p in report["points"]), flush=True)
     root.mkdir(mode=0o700)

@@ -184,6 +184,14 @@ class Relay(unittest.TestCase):
             output = subprocess.check_output([sys.executable, "-B", "-c", command, str(self.root)],
                                              cwd=night.HERE, text=True)
             self.assertIn("S0 384/384", output)
+            self.assertIn("static 配对 0/5", output)
+            command = ("import sys, newtpf_phase0 as p; p.RESULTS = p.Path(sys.argv[1]); "
+                       "import night; night.configure('v2', 200, p.Path(sys.argv[2])); "
+                       "print([x['name'] for x in night.PLAN['static'] if x['group'] == '4567'])")
+            child = subprocess.check_output([sys.executable, "-B", "-c", command, str(self.root), str(self.result)],
+                                            cwd=night.HERE, text=True)
+            self.assertIn("throughput_100k-high_entropy/c16", child)
+            self.assertNotIn("throughput_32k-high_entropy/c4", child)
             self.assertNotIn("strict_fifo", output)
             self.assertIn("1800s tok/s", output)
             self.assertIn("3600s tok/s", output)
@@ -221,7 +229,15 @@ class Relay(unittest.TestCase):
             folder = self.root / f"eval-step{step}-v2-20261228"
             self.assertEqual(night.read(folder / "service-identity.json")["training_step"], step)
             matrix = night.read(folder / "night/matrix.json")
-            self.assertEqual((len(matrix["static"]), len(matrix["fixed"])), (3, 1) if step == 200 else (0, 0))
+            self.assertEqual((len(matrix["static"]), len(matrix["fixed"])), (5, 1) if step == 200 else (0, 0))
+            if step == 200:
+                points = {p["name"]: p for p in matrix["static"]}
+                for name, group in (("throughput_32k-high_entropy/c4", "0123"),
+                                    ("throughput_100k-high_entropy/c16", "4567")):
+                    self.assertEqual(points[name]["group"], group)
+                    self.assertEqual(points[name]["cards"], matrix["groups"][group])
+                    self.assertEqual(points[name]["arms"], ["mtp3", "orthrus"])
+                self.assertEqual(matrix["fixed"][0]["name"], "cold-prefill-131072-c32")
             self.assertEqual([w["arms"] for w in matrix["windows"]], [["mtp3", "orthrus"]] * 2)
         night.PLAN["orthrus"] = relay.initial.ORTHRUS
         with patch.object(subprocess, "check_output", return_value=str(cache500)) as convert:
