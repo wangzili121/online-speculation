@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 
+from eval_runtime import PORT, check_ports, wait_bind
 import newtpf_phase0 as initial
 import newtpf_plan as plan
 
@@ -79,14 +80,16 @@ def verify_blueprint(root, expected):
         require(plan.sha256(root / name) == digest, "Blueprint mismatch " + name)
 
 
-def stage():
+def stage(expected_step=500):
     receipt = read(ROOT / "manifest.json")
     require(receipt["host"] == "node7" and receipt["orthrus"] == initial.ORTHRUS and
             receipt["mtp3"] == initial.MTP3 and receipt["blueprint"] == initial.BLUEPRINT,
             "Phase 0 pins differ")
     shards = receipt["head"]["shards"]
-    require(tuple(row["sha256"] for row in shards) == SHARDS and
-            all(row["step"] == 500 and row["block"] == 32 for row in shards), "Step 500 identity mismatch")
+    require(len(shards) == 4 and all(row["step"] == expected_step and row["block"] == 32 for row in shards),
+            "Step identity mismatch")
+    if expected_step == 500:
+        require(tuple(row["sha256"] for row in shards) == SHARDS, "Step 500 identity mismatch")
     if not SOURCE_REPO.exists():
         with tempfile.TemporaryDirectory(dir=STATE) as temp:
             repo = Path(temp) / "clone"
@@ -110,7 +113,7 @@ def stage():
     subprocess.run(["bash", "setup.sh", "--check-runtime", image], env=env, cwd=HERE, check=True)
     head = Path(subprocess.check_output(["bash", "prepare-head.sh"], env=env, cwd=HERE, text=True).strip())
     meta = read(head / "conversion.json")
-    require(meta["training_step"] == 500 and meta["input_rank_sha256"] ==
+    require(meta["training_step"] == expected_step and meta["input_rank_sha256"] ==
             {row["name"]: row["sha256"] for row in shards}, "converted head mismatch")
     for name, digest in meta["rank_sha256"].items():
         require(plan.sha256(head / name) == digest, "converted shard mismatch " + name)
@@ -127,11 +130,11 @@ def stage():
            head=str(head), image=image, compatibility={name: plan.sha256(HERE / name)
            for name in ("ultimate-compat.py", "agentx-scheduler-metrics.py")},
            files={str(f.relative_to(CANDIDATE)): plan.sha256(f) for f in sorted(CANDIDATE.rglob("*")) if f.is_file()}))
-    print("Step 500 ready", head, flush=True)
+    print("Step", expected_step, "ready", head, flush=True)
     return head, image
 
 
-def fixture(suite):
+def fixture(suite, receipt_root=None):
     from importlib import import_module
     validate = import_module("ultimate-fixtures").validate
     file = WORK / "ultimate-fixtures" / (suite + ".json")
@@ -146,7 +149,7 @@ def fixture(suite):
     model_files = validate(suite, file)
     for name, digest in model_files.items():
         require(plan.sha256(MODEL / name) == digest, "fixture model mismatch " + name)
-    freeze(ROOT / (suite + "-fixture-receipt.json"), dict(sha256=plan.sha256(file), path=str(file)))
+    freeze((receipt_root or ROOT) / (suite + "-fixture-receipt.json"), dict(sha256=plan.sha256(file), path=str(file)))
     return file
 
 
@@ -177,13 +180,16 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
     directory = stage_dir / group_name
     directory.mkdir()
     cpus = initial.command(sys.executable, "-B", str(HERE / "cpu_layout.py"), group_name)
-    port, hccl = (39070, 42000) if group_name == "4567" else (38070, 41000)
+    port = PORT[group_name]
+    hccl = 42000 if group_name == "4567" else 41000
+    check_ports()
     locks = []
     LOCK_DIR.mkdir(exist_ok=True)
     for label in [*("npu" + str(c) for c in cards), "port" + str(port)]:
         f = (LOCK_DIR / (label + ".lock")).open("a")
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         locks.append(f)
+    wait_bind(port)
     for name in ("tmp", "jit", "ascend-log"):
         (directory / name).mkdir()
     if behavior and (ROOT / "phase1/4567/jit").is_dir():
@@ -191,7 +197,8 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
         subprocess.run(["cp", "-a", "--reflink=auto", str(ROOT / "phase1/4567/jit") + "/.",
                         str(directory / "jit")], check=True, timeout=90)
     task = "articles" if articles else "behavior" if behavior else "p1"
-    name = "newtpf500-" + task + "-" + group_name + "-" + str(os.getpid())
+    step = 500 if articles else read(head / "conversion.json")["training_step"]
+    name = f"newtpf{step}-{task}-{group_name}-{os.getpid()}"
     # The official ServiceProcess waits for the whole process group. Docker's
     # init reaps orphaned workers before that check, including after uvicorn exits.
     options = ["docker", "run", "--rm", "--init", "--pull=never", "--runtime=runc", "--network=host",
@@ -315,6 +322,17 @@ def progress():
         print("AISBench", read(ais)["reason"])
 
 
+def run_phase1(head, image):
+    directory = ROOT / "phase1"
+    fixtures = {"0123": fixture("deepspec"), "4567": fixture("longswe")}
+    directory.mkdir()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        tasks = [pool.submit(group, g, head, image, fixtures[g], directory) for g in plan.GROUPS]
+        results = [job.result() for job in tasks]
+    initial.idle()
+    require(results == [0, 0], "Phase 1 failed or incomplete. See group logs.")
+
+
 def main():
     require(initial.command("hostname", "-s") == "node7", "node7 only")
     with (ROOT / ".campaign.lock").open("a") as lock:
@@ -322,17 +340,11 @@ def main():
         initial.idle()
         head, image = stage()
         aisbench()
-        fixtures = {"0123": fixture("deepspec"), "4567": fixture("longswe")}
         directory = ROOT / "phase1"
         if directory.exists():
             require(not (directory / "pass.json").exists(), "Phase 1 already passed")
             directory.rename(ROOT / ("phase1-incomplete-" + str(os.stat(directory).st_mtime_ns)))
-        directory.mkdir()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            tasks = [pool.submit(group, g, head, image, fixtures[g], directory) for g in plan.GROUPS]
-            results = [job.result() for job in tasks]
-        initial.idle()
-        require(results == [0, 0], "Phase 1 failed or incomplete. See group logs.")
+        run_phase1(head, image)
         freeze(directory / "pass.json", dict(phase=1, status="PASS", step=500))
         print("Phase 1 PASS", flush=True)
 

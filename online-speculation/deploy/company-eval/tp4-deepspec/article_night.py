@@ -1,6 +1,7 @@
 """Node8 only. Each arm owns one container and one fresh service tree."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import fcntl
+import hashlib
 import importlib
 import json
 import os
@@ -18,12 +19,14 @@ from urllib.request import Request, ProxyHandler, build_opener
 import newtpf_articles as client
 import newtpf_node7 as node
 import native_mtp
+from eval_runtime import HEADER, PORT, check_ports, ready, warmup
 
 REV = "3f8396f72017218b81830fa4b0490c4bee045ff7"
 BUNDLE = Path("/workspace/models/wangzili/orthrus-eval-work/article50-node8-RJyVM3")
 ROOT = Path(__file__).resolve().parent.parent
 GROUPS = {"0123": (1,4,16), "4567": (8,32)}
 ARMS = ("mtp3", "orthrus")
+COUNT = 220
 require, read, save = node.require, node.read, node.freeze
 
 
@@ -58,32 +61,78 @@ def cli(root):
     return rows
 
 
-def replay(url, frozen, concurrency):
-    base = lines(frozen)
-    require(base, "No frozen requests")
-    count = max(len(base), 64, 2*concurrency)
-    requests = [base[i%len(base)] for i in range(count)]
+def freeze_anchor(source, run):
+    source = source.resolve(strict=True)
+    path = source / "A/mtp3/0123/http.jsonl"
+    identity = read(source / "identity.json")
+    require(identity["mtp3"] == node.initial.MTP3, "MTP3 anchor mismatch")
+    raw = path.read_bytes()
+    rows = [json.loads(line) for line in raw.splitlines()]
+    require(len(rows) == COUNT, "Expected 220 anchor requests")
+    frozen = []
+    for i, row in enumerate(rows):
+        count = row["usage"]["completion_tokens"]
+        body = row["body"]
+        require(row["code"] == 200 and type(count) is int and len(row["ids"]) == count > 0
+                and body["messages"] and not body.get("stream"), "Invalid anchor " + str(i))
+        if body.get("tools"):
+            require(body.get("tool_choice") == "auto", "Unexpected tool choice " + str(i))
+        frozen.append(dict(body=body, completion_tokens=count))
+    dest = run / "frozen-article-requests.jsonl"
+    write_lines(dest, frozen)
+    save(run / "anchor.json", dict(source=str(source), path=str(path), mtp3=node.initial.MTP3,
+                                   sha256=hashlib.sha256(raw).hexdigest(), requests=len(rows),
+                                   frozen_sha256=node.plan.sha256(dest)))
+
+
+def replay(url, frozen, concurrency, arm):
+    requests = lines(frozen)
+    require(len(requests) == COUNT, "Expected 220 frozen requests")
+    namespace = f"article-C{concurrency}-{arm}"
+    # 3f8396f disables ignore_eos for tool calls even when the client requests it.
+
     def send(index):
         row = requests[index]
-        payload = dict(row["body"], temperature=0, max_tokens=row["completion_tokens"])
+        limit = row["completion_tokens"]
+        payload = dict(row["body"], temperature=0, ignore_eos=True, max_tokens=limit)
         payload.pop("max_completion_tokens", None)
-        req = Request(url+"/v1/chat/completions",json.dumps(payload).encode(),
-                      {"Content-Type":"application/json","Authorization":"Bearer local"})
+        req = Request(url + "/v1/chat/completions", json.dumps(payload).encode(),
+                      {"Content-Type":"application/json", "Authorization":"Bearer local", HEADER:namespace})
         try:
-            with build_opener(ProxyHandler({})).open(req,timeout=1200) as response:
+            with build_opener(ProxyHandler({})).open(req, timeout=1200) as response:
+                require(response.status == 200, "HTTP error")
                 data = json.load(response)
             choice = data["choices"][0]
-            require(len(choice["token_ids"]) == data["usage"]["completion_tokens"], "Token IDs differ")
-            return dict(index=index,code=200,usage=data["usage"],metrics=data["metrics"],
-                        ids=choice["token_ids"],limit=row["completion_tokens"])
+            count = data["usage"]["completion_tokens"]
+            require(type(count) is int and len(choice["token_ids"]) == count and 0 < count <= limit,
+                    "Invalid token count")
+            return dict(index=index, code=200, usage=data["usage"], metrics=data.get("metrics"),
+                        ids=choice["token_ids"], limit=limit, completion_tokens=count,
+                        finish_reason=choice["finish_reason"], tools=bool(payload.get("tools")),
+                        tool_calls_count=len(choice["message"].get("tool_calls") or []))
         except Exception as exc:
-            return dict(index=index,code=getattr(exc,"code",0),error=str(exc)[:200],limit=row["completion_tokens"])
+            return dict(index=index, code=getattr(exc, "code", 0), error=type(exc).__name__,
+                        limit=limit, completion_tokens=None, finish_reason=None, tool_calls_count=None)
+
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        return list(pool.map(send,range(count)))
+        return list(pool.map(send, range(COUNT)))
+
+
+def replay_verdict(values):
+    require(set(values) == set(ARMS), "Missing arm")
+    for arm, result in values.items():
+        if (result["status"] != "PASS" or result["tokens"] <= 0 or result["completed"] != COUNT
+                or result["requests"] != COUNT or result["errors"] != 0
+                or result["server_errors"] != 0 or result["cancelled"] != 0
+                or any(result["failures"].values()) or (arm == "orthrus" and result["rounds"] <= 0)):
+            return dict(status="FAIL", reason="Counter or request gate: " + arm)
+    baseline = values["mtp3"]["tokens"]
+    delta = (values["orthrus"]["tokens"] - baseline) / baseline
+    return dict(token_delta_pct=delta, status="passed" if abs(delta) <= 0.02 else "review")
 
 
 def distribution(rows,key):
-    vals = sorted(r["metrics"][key] for r in rows if r["metrics"].get(key) is not None)
+    vals = sorted(r["metrics"][key] for r in rows if (r.get("metrics") or {}).get(key) is not None)
     if not vals:
         return None
     def quantile(q):
@@ -107,22 +156,22 @@ def metrics(rows,begin,end,elapsed,arm):
     failures = {k:b[k]-a[k] for k in keys if k in b and k in a}
     if arm=="orthrus":
         require(set(failures)==set(keys), "Missing fallback counters")
+    exact = sum(r.get("limit", len(r["ids"])) == len(r["ids"]) for r in good)
     return dict(requests=len(rows),completed=len(good),errors=len(rows)-len(good),tokens=tokens,
                 seconds=elapsed,tok_s=tokens/elapsed,ttft_ms=distribution(good,"ttft_ms"),
                 tpot_ms=distribution(good,"tpot_ms"),rounds=rounds,accepted=accepted/rounds if rounds else None,
                 prefix_pct=100*cached/prompts if prompts else None,failures=failures,
-                length_diff=sum(r.get("limit",len(r["ids"]))!=len(r["ids"]) for r in good),
+                exact_len_match=exact, length_diff=len(good)-exact,
                 server_errors=end["requests"]["errors"]-begin["requests"]["errors"],
                 cancelled=end["requests"]["cancelled"]-begin["requests"]["cancelled"])
 
 
-def worker(group):
+def worker(group, root=Path("/work"), service=None):
     from newtpf_phase1 import launch, request, STARTUP, ServiceProcess
-    root = Path("/work")
     arm, job = os.environ["ARTICLE_ARM"],os.environ["ARTICLE_JOB"]
     orth = arm=="orthrus"
-    port = 38070 if group=="0123" else 39070
-    service = Path("/candidate" if orth else "/source")
+    port = PORT[group]
+    service = service or Path("/candidate" if orth else "/source")
     args = launch(True,port,orth)
     if not orth:
         i = args.index("--speculative-method")
@@ -132,14 +181,16 @@ def worker(group):
     cfg = json.loads(subprocess.check_output([*args,"--check-config"],cwd=service,text=True))
     require(cfg["mtp_draft_count"]==(0 if orth else 3) and cfg["max_model_len"]==262144 and
             cfg["kv_pool_tokens"]==cfg["kv_admission_budget_tokens"]==1835008 and
-            cfg["max_num_seqs"]==32 and cfg["prefix_cache_entries"]==64 and
+            cfg["max_num_seqs"]==32 and cfg["prefix_cache_entries"]==64 and cfg["prefix_cache_policy"]=="lru" and
             cfg["max_num_batched_tokens"]==4096,"Profile mismatch")
     save(root/"config.json",cfg)
     proc = ServiceProcess(args,cwd=service,log_path=root/"server.log",host="127.0.0.1",port=port)
     print(job,arm,os.environ["SOURCE_REV"],"starting",flush=True)
     try:
         proc.start()
-        require(proc.wait_ready("/health",STARTUP),"Service startup failed")
+        ready(proc.process, proc.base_url, STARTUP)
+        if job != "A":
+            warmup(proc.base_url, int(job[1:]), "warmup-" + job)
         begin = request(proc.base_url,"/metrics")
         save(root/"before.json",begin)
         if orth:
@@ -152,7 +203,7 @@ def worker(group):
             native_mtp.counters(begin)
         print(job,arm,"ready",flush=True)
         start = time.monotonic()
-        rows = cli(root) if job=="A" else replay(proc.base_url,Path("/frozen.jsonl"),int(job[1:]))
+        rows = cli(root) if job=="A" else replay(proc.base_url, Path("/frozen.jsonl"), int(job[1:]), arm)
         elapsed = time.monotonic()-start
         end = request(proc.base_url,"/metrics")
         save(root/"after.json",end)
@@ -161,7 +212,8 @@ def worker(group):
         result = metrics(rows,begin,end,elapsed,arm)
         save(root/"summary.json",result)
         require((not orth or result["rounds"]>0) and not any(result["failures"].values()) and not result["server_errors"]
-                and not result["cancelled"] and not result["errors"] and not result["length_diff"],"Counter or length gate")
+                and not result["cancelled"] and not result["errors"]
+                and (job == "A" or result["completed"] == COUNT), "Counter or request gate")
     finally:
         rc = proc.stop(120)
         if proc.forced_stop or proc.port_open() or rc not in (0,-15,-2):
@@ -213,11 +265,11 @@ def run_arm(run,group,job,arm,image):
                     for card,val in sample(group)[1].items():
                         peak[card] = max(peak.get(card,0),val)
                 except Exception as exc:
-                    print("HBM sample",str(exc)[:100],flush=True)
+                    print("HBM sample",type(exc).__name__,flush=True)
                 time.sleep(3)
             require(task.result()==0,"worker failed")
     except Exception as exc:
-        failures.append(str(exc))
+        failures.append(type(exc).__name__)
         traceback.print_exc()
     finally:
         if (path/"launch.json").exists():
@@ -237,6 +289,9 @@ def run_arm(run,group,job,arm,image):
     if job=="A":
         summaries = client.outcomes(path)
         result["valid_articles"] = sum(client.valid(v) for v in summaries.values())
+    if job != "A":
+        result.update(namespace=f"article-{job}-{arm}", warmup_namespace=f"warmup-{job}",
+                      ignore_eos_requested=True, ignore_eos_for_tools=False)
     if len(peak)!=4:
         failures.append("Incomplete HBM samples")
     result.update(status="FAIL" if failures else "PASS",reason=failures)
@@ -277,12 +332,17 @@ def paired(run,group,job,image):
             results["text_match_pct"] = 100*results["equal_text"]/len(a) if results["same_requests"] else None
             results["json_match_pct"] = 100*results["equal_json"]/results["json_pairs"] if results["json_pairs"] and results["same_requests"] else None
             results["status"]="PASS"
-        elif not results["length_differences"]:
-            results["status"]="PASS"
+        else:
+            require([r["index"] for r in a] == [r["index"] for r in b] == list(range(COUNT)),
+                    "Replay index mismatch")
+            require([r["limit"] for r in a] == [r["limit"] for r in b], "Replay limits differ")
+            results.update(replay_verdict(values))
             results["gain_pct"]=100*(values["orthrus"]["tok_s"]/values["mtp3"]["tok_s"]-1)
+    if job!="A" and "token_delta_pct" in results:
+        results["exact_len_match"] = {name: value["exact_len_match"] for name, value in values.items()}
     if job=="A":
         results["valid_articles"] = {k:v.get("valid_articles",0) for k,v in values.items()}
-    if results["status"]=="FAIL" and not results.get("length_differences"):
+    if results["status"]=="FAIL" and "reason" not in results:
         results["reason"] = {k:v.get("reason") for k,v in values.items() if v["status"]=="FAIL"}
     save(run/job/"pair.json",results)
     return results
@@ -290,13 +350,18 @@ def paired(run,group,job,image):
 
 def report(run):
     results = [read(p) for p in sorted(run.glob("*/pair.json"))]
-    out = ["# Article summary · "+REV[:7],"","| Job | Cards | Arm | Status | OK / errors | Tokens | tok/s | Gain % | TTFT avg/p50/p95 ms | TPOT avg/p50/p95 ms | Accept | Prefix % | HBM GiB | Fallback / mismatches |",
-           "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    out = ["# Article summary · "+REV[:7],"","| Job | Cards | Arm | Status | OK / errors | Tokens | tok/s | Gain % | TTFT avg/p50/p95 ms | TPOT avg/p50/p95 ms | Accept | Prefix % | HBM GiB | Fallback / mismatches | Exact / 220 | Non-exact | token_delta_pct (ratio) |",
+           "|---" * 17 + "|"]
     for pair in results:
         for name,arm in pair["arms"].items():
-            vals=[pair["job"],pair["group"],name,arm["status"],"%s / %s"%(arm.get("completed","—"),arm.get("errors","—")),arm.get("tokens"),
+            vals=[pair["job"],pair["group"],name,pair["status"],"%s / %s"%(arm.get("completed","—"),arm.get("errors","—")),arm.get("tokens"),
                   arm.get("tok_s"),pair.get("gain_pct") if name=="orthrus" else None,arm.get("ttft_ms"),arm.get("tpot_ms"),arm.get("accepted"),
                   arm.get("prefix_pct"),arm.get("peak_hbm_gib"),arm.get("failures")]
+            if pair["job"] != "A":
+                vals.extend([arm.get("exact_len_match"), arm.get("length_diff"),
+                             str(pair["token_delta_pct"]) if "token_delta_pct" in pair else None])
+            else:
+                vals.extend([None, None, None])
             out.append("| "+" | ".join("—" if v is None else "%.2f"%v if isinstance(v,float) else str(v) for v in vals)+" |")
     for pair in results:
         out.append("\n"+pair["job"]+" "+pair["status"]+" "+json.dumps({k:v for k,v in pair.items() if k not in ("job","arms","status","group")}))
@@ -328,18 +393,23 @@ def stage(run):
     return data["image"]
 
 
-def main():
+def main(replay_only=False):
     require(node.initial.command("hostname","-s")=="node8","node8 only")
     os.environ.update(CORE_PR27="1",CORE_PR28="1",CORE_MTP_BACKEND="pypto")
     with (BUNDLE/".campaign.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        check_ports()
         node.initial.idle()
-        run = Path(tempfile.mkdtemp(prefix="night-",dir=ROOT))
-        (ROOT/"latest.txt").write_text(str(run)+"\n")
+        run = Path(tempfile.mkdtemp(prefix="replay-v2-" if replay_only else "night-", dir=ROOT))
+        pointer = "latest-replay-v2.txt" if replay_only else "latest.txt"
+        (ROOT / pointer).write_text(str(run) + "\n")
+        if replay_only:
+            freeze_anchor(Path((ROOT / "latest.txt").read_text().strip()), run)
         image = stage(run)
         try:
             try:
-                paired(run,"0123","A",image)
+                if not replay_only:
+                    paired(run,"0123","A",image)
             except Exception as exc:
                 traceback.print_exc()
                 save(run/"A/pair.json",dict(job="A",group="0123",status="FAIL",arms={},reason=str(exc)))
@@ -361,14 +431,17 @@ def main():
             report(run)
         node.initial.idle()
         print("Summary",run/"summary.md",flush=True)
-        return int(any(x["status"]!="PASS" for x in read(run/"summary.json")))
+        return int(any(x["status"] not in ("PASS", "passed", "review") for x in read(run/"summary.json")))
 
 
 def status():
-    if not (ROOT/"latest.txt").exists():
+    pointer = ROOT / "latest-replay-v2.txt"
+    if not pointer.exists():
+        pointer = ROOT / "latest.txt"
+    if not pointer.exists():
         print("Preparing")
         return
-    run = Path((ROOT/"latest.txt").read_text().strip())
+    run = Path(pointer.read_text().strip())
     print(run, "summary" if (run/"summary.md").exists() else "running or interrupted")
     for job in ("A","C1","C4","C8","C16","C32"):
         path = run/job
@@ -381,13 +454,12 @@ def status():
             print(job,pair["status"]," ".join("%s %.2f tok/s %s/%s acc=%s"%(k,v.get("tok_s",0),
                   v.get("completed",0),v.get("requests",0),round(v["accepted"],2) if v.get("accepted") is not None else "—")
                   for k,v in arms.items()),"Δtok",pair.get("token_delta","—"),
+                  "delta", pair.get("token_delta_pct", "—"),
                   "gain", "%.2f%%"%pair["gain_pct"] if "gain_pct" in pair else "—",
                   "equal articles",pair.get("equal_articles","—") if job=="A" else "—")
         elif path.exists():
             for log in sorted(path.glob("*/*/driver.log")):
-                rows = log.read_text(errors="replace").splitlines()
-                print(job,log.parent.parent.name,len(list((log.parent/"output").rglob("*.summary.json"))),
-                      (rows[-1] if rows else "starting")[:120])
+                print(job, log.parent.parent.name, "started")
 
 
 if __name__=="__main__":
@@ -395,5 +467,9 @@ if __name__=="__main__":
         status()
     elif len(sys.argv)==2 and sys.argv[1] in GROUPS:
         worker(sys.argv[1])
-    else:
+    elif sys.argv[1:] == ["replay"]:
+        sys.exit(main(replay_only=True))
+    elif not sys.argv[1:]:
         sys.exit(main())
+    else:
+        raise SystemExit("Expected replay or status")

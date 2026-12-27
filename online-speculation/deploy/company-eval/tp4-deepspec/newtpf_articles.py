@@ -13,6 +13,7 @@ import tempfile
 import time
 
 import newtpf_node7 as node
+from eval_runtime import PORT, ready
 
 GROUPS = {"0123": "mtp3", "4567": "orthrus"}
 WORK = node.WORK
@@ -166,7 +167,7 @@ def worker(group):
     import native_mtp
     arm = GROUPS[group]
     orth = arm == "orthrus"
-    port = 39070 if orth else 38070
+    port = PORT[group]
     root = Path("/work")
     service = Path("/candidate" if orth else "/source")
     args = launch(True, port, orth)
@@ -185,8 +186,7 @@ def worker(group):
     print(arm, os.environ["SOURCE_REV"], "starting", flush=True)
     try:
         proc.start()
-        require(proc.wait_ready("/health", STARTUP), "Failed to start, see server.log")
-        before = request(proc.base_url, "/metrics")
+        before = ready(proc.process, proc.base_url, STARTUP)
         if orth:
             spec = before["tp4"]["speculative"]
             require(spec["dynamic_width"]["widths"] == [4,8,16] and spec["entropy_wave_packing"]

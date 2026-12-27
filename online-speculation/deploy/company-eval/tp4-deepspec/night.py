@@ -2,9 +2,8 @@
 
 import concurrent.futures as futures
 import contextlib
+import argparse
 import fcntl
-import errno
-import http.client
 import json
 import os
 import re
@@ -16,8 +15,9 @@ import sys
 import tempfile
 import time
 import traceback
+import uuid
 from pathlib import Path
-from urllib.request import build_opener, ProxyHandler
+from eval_runtime import PORT, check_ports, get, ready, wait_bind, warmup
 
 import newtpf_node7 as n
 from newtpf_phase0 import require, read
@@ -25,6 +25,31 @@ from newtpf_plan import plan, sha256
 
 R, HERE = n.ROOT, n.HERE
 BASE = R / "night"
+SUPPLEMENT = False
+STEP = 500
+
+
+def configure(tag, step=None):
+    global R, PH, BASE, SUPPLEMENT, STEP
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}", tag), "Invalid run tag")
+    SUPPLEMENT = step is None
+    STEP = 500 if SUPPLEMENT else step
+    if SUPPLEMENT:
+        R = n.initial.RUN
+        BASE = R / ("night-v2" if tag == "v2-clean" else "night-" + tag)
+    else:
+        require(STEP > 0, "Invalid step")
+        R = n.initial.RESULTS / ("eval-step%d-" % STEP + tag)
+        BASE = R / "night"
+    n.ROOT = R
+    n.CANDIDATE = R / "orth-serving"
+    PH = R / "phase1"
+
+
+def control():
+    return BASE if SUPPLEMENT else R
+
+
 PH = R / "phase1"
 PLAN = plan()
 GROUPS = ("0123", "4567")
@@ -39,7 +64,6 @@ COMMON = dict(
     no_proxy="127.0.0.1,localhost",
 )
 LABEL = "newtpf.overnight="
-PORT = {"0123": 18070, "4567": 19070}
 
 
 def save(path, obj):
@@ -50,10 +74,8 @@ def save(path, obj):
 
 
 def record(stage, group, name, status, **fields):
-    row = dict(
-        stage=stage, group=group, name=name, status=status, ts=time.time(), **fields
-    )
-    with (R / "summary.jsonl").open("a") as f:
+    row = dict(stage=stage, group=group, name=name, status=status, ts=time.time(), **fields)
+    with (control() / "summary.jsonl").open("a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
         f.flush()
@@ -121,16 +143,6 @@ def lock(path, seconds=0):
         yield
 
 
-def check_ports():
-    path = Path("/proc/sys/net/ipv4/ip_local_port_range")
-    if path.is_file():
-        low = int(path.read_text().split()[0])
-        require(
-            max(PORT.values()) < low,
-            f"HTTP ports {PORT} must be below ip_local_port_range {low}",
-        )
-
-
 @contextlib.contextmanager
 def reserve(g, *, bind=True):
     with contextlib.ExitStack() as stack:
@@ -141,18 +153,7 @@ def reserve(g, *, bind=True):
             check_ports()
             port = PORT[g]
             stack.enter_context(lock(n.LOCK_DIR / f"port{port}.lock", 10))
-            until = time.monotonic() + 75
-            while True:
-                try:
-                    with socket.socket() as sock:
-                        sock.bind(("127.0.0.1", port))
-                        sock.listen(1)
-                    break
-                except OSError as exc:
-                    left = until - time.monotonic()
-                    if exc.errno != errno.EADDRINUSE or left <= 0:
-                        raise
-                    time.sleep(min(3, left))
+            wait_bind(port)
             print(f"HTTP {g} 127.0.0.1:{port}", flush=True)
         yield
 
@@ -179,10 +180,12 @@ def preflight():
         "revision mismatch",
     )
     shards = manifest["head"]["shards"]
-    require(tuple(x["sha256"] for x in shards) == n.SHARDS, "Step500 SHA manifest")
+    require(len(shards) == 4, "TP4 shard count")
+    if STEP == 500:
+        require(tuple(x["sha256"] for x in shards) == n.SHARDS, "Step500 SHA manifest")
     for x in shards:
         require(
-            x["step"] == 500
+            x["step"] == STEP
             and x["block"] == 32
             and sha256(n.initial.HEAD / x["name"]) == x["sha256"],
             "bad weight",
@@ -198,7 +201,7 @@ def preflight():
     meta = read(head / "conversion.json")
     require(
         info["source"] == PLAN["orthrus"]
-        and meta["training_step"] == 500
+        and meta["training_step"] == STEP
         and meta["input_rank_sha256"] == {x["name"]: x["sha256"] for x in shards},
         "converted head",
     )
@@ -211,6 +214,7 @@ def preflight():
             a["tokens"] == total and not a["mismatches"] and not a["text_errors"],
             "greedy evidence " + g,
         )
+    n.verify_blueprint(n.BLUEPRINT, read(HERE / "newtpf_blueprint.json"))
     save(BASE / "matrix.json", PLAN)
 
 
@@ -219,6 +223,7 @@ def separate():
     prior = PH / "4567/runtime.json"
     if prior.exists() and read(prior)["status"] == "passed":
         return
+    require(not SUPPLEMENT, "Read-only Phase 1")
     # The container verifies the saved evidence hashes directly, even after a timeout.
     info = read(R / "service-identity.json")
     dest = PH / "separate"
@@ -226,8 +231,7 @@ def separate():
         dest.rename(PH / ("separate-prior-" + str(time.time_ns())))
     dest.mkdir()
     require(
-        n.group("4567", Path(info["head"]), info["image"], None, dest, behavior=True)
-        == 0,
+        n.group("4567", Path(info["head"]), info["image"], None, dest, behavior=True) == 0,
         "separate runtime failed",
     )
     require(read(dest / "4567/runtime.json")["status"] == "passed", "partial")
@@ -264,7 +268,7 @@ def options(g, profile, arm, folder, image, argv):
     a = argv[: argv.index("--entrypoint")]
     out = a[: a.index("--name")] + [
         "--name",
-        "nt500-" + g + "-" + folder.name,
+        f"nt{STEP}-{g}-{folder.name}",
         "--label",
         LABEL + str(BASE / g),
     ]
@@ -311,11 +315,6 @@ def options(g, profile, arm, folder, image, argv):
     ]
 
 
-def get(url):
-    with build_opener(ProxyHandler({})).open(url, timeout=6) as f:
-        return json.load(f)
-
-
 def boot(g, profile, arm, folder):
     import newtpf_articles
     import native_mtp
@@ -343,17 +342,7 @@ def boot(g, profile, arm, folder):
     url = "http://127.0.0.1:" + str(PORT[g])
     with (folder / "server.log").open("w") as log:
         proc = sp.Popen(args, stdout=log, stderr=sp.STDOUT)
-    until = time.monotonic() + 2400
-    while True:
-        require(proc.poll() is None, "startup failed " + str(folder / "server.log"))
-        require(time.monotonic() < until, "startup timeout")
-        try:
-            if get(url + "/health").get("status") == "ready":
-                m = get(url + "/metrics")
-                break
-        except (OSError, ValueError, http.client.HTTPException):
-            pass
-        time.sleep(5)
+    m = ready(proc, url, 2400, get)
     save(folder / "ready.json", m)
     if arm == "mtp3":
         native_mtp.counters(m)
@@ -365,18 +354,14 @@ def boot(g, profile, arm, folder):
         )
         if profile == "long":
             require(
-                s["effective_prefix_entries"] == 64
-                and not s["host_prefix_mirror_active"],
+                s["effective_prefix_entries"] == 64 and not s["host_prefix_mirror_active"],
                 "prefix state",
             )
             require(
-                m["scheduler"]["max_admission_overtakes"]
-                == (0 if arm.endswith("fifo") else 2),
+                m["scheduler"]["max_admission_overtakes"] == (0 if arm.endswith("fifo") else 2),
                 "scheduler",
             )
-            require(
-                abs(float(m["scheduler"]["decode_quota_min"]) - 0.4) < 1e-6, "quota"
-            )
+            require(abs(float(m["scheduler"]["decode_quota_min"]) - 0.4) < 1e-6, "quota")
     return proc, args[args.index("--name") + 1], url
 
 
@@ -414,14 +399,12 @@ for p in glob.glob('/workspace/models/wangzili/orthrus-eval-work/results/tp4-sta
 
 def fixture(suite):
     if suite != "speed":
-        return n.fixture(suite)
+        return n.fixture(suite, BASE)
     path = n.WORK / "ultimate-fixtures/speed.json"
     if not path.exists():
         path = (
             n.initial.BACKUP
-            / Path(
-                (n.initial.BACKUP / "latest-pr28-new-head.txt").read_text().strip()
-            ).name
+            / Path((n.initial.BACKUP / "latest-pr28-new-head.txt").read_text().strip()).name
             / "speed/high-32k-c4-8/speed-full-w16/c4-8/fixture.json"
         )
     from importlib import import_module
@@ -442,10 +425,13 @@ def run_static(g, arm, x, server, folder, name, url, fixtures):
     ref = BASE / "lengths" / (ds + ".json")
 
     def measure(dest, inputs, c):
+        namespace = f"static-{ds}-c{c}-{arm}-{uuid.uuid4().hex[:12]}"
+        require(len(namespace) <= 64, "Namespace too long")
         dest.mkdir(exist_ok=True)
         save(
             dest / "case.json",
             dict(
+                namespace=namespace,
                 rows=inputs,
                 arm=arm,
                 url=url,
@@ -475,13 +461,15 @@ def run_static(g, arm, x, server, folder, name, url, fixtures):
         return read(dest / "output.json")
 
     with lock(ref.with_suffix(".lock"), 2800):
+        if SUPPLEMENT:
+            require(ref.is_file(), "Missing frozen lengths " + ds)
         if not ref.exists():
             original = BASE / "references" / ref.name
             if original.exists():
                 item = read(original)
             else:
                 require(arm == "mtp3", "MTP3 reference missing")
-                c = max(z["concurrency"] for z in PLAN["static"] if z["dataset"] == ds)
+                c = x["concurrency"]
                 record(3, g, "length/" + ds, "running")
                 try:
                     natural = measure(folder / "natural", rows, c)["requests"]
@@ -489,8 +477,7 @@ def run_static(g, arm, x, server, folder, name, url, fixtures):
                         digest=digest,
                         origin="node7-refrozen",
                         rows=[
-                            [r["id"], r["prompt_tokens"], r["completion_tokens"]]
-                            for r in natural
+                            [r["id"], r["prompt_tokens"], r["completion_tokens"]] for r in natural
                         ],
                     )
                     record(3, g, "length/" + ds, "passed")
@@ -499,12 +486,8 @@ def run_static(g, arm, x, server, folder, name, url, fixtures):
                     raise
             require(
                 item["digest"] == digest
-                and [[r["id"], len(r["tokens"])] for r in rows]
-                == [r[:2] for r in item["rows"]]
-                and all(
-                    type(r[2]) is int and 0 < r[2] <= data["max_tokens"]
-                    for r in item["rows"]
-                ),
+                and [[r["id"], len(r["tokens"])] for r in rows] == [r[:2] for r in item["rows"]]
+                and all(type(r[2]) is int and 0 < r[2] <= data["max_tokens"] for r in item["rows"]),
                 "invalid length reference",
             )
             save(ref, item)
@@ -649,6 +632,13 @@ def run_profile(g, arm, x, folder, url):
         peak=v.get("peak_hbm_gib"),
         directory=str(p),
     )
+    if not duration:
+        before, after = [
+            read(p / ("metrics-" + k + ".txt"))["tp4"]["cache"] for k in ("before", "after")
+        ]
+        hits = after["prefix_cache_hits_tokens"] - before["prefix_cache_hits_tokens"]
+        result["prefix_cache_hits_tokens"] = hits
+        require(hits >= 0 and (not x["restart_before"] or hits == 0), "Unexpected cold cache hits")
     if duration:
         require("--unsafe-override" not in read(p / "command.json"), "unsafe AgentX")
         import native_mtp
@@ -734,24 +724,26 @@ def compare(g, x):
         "-ec",
         'source /opt/runtime-env.sh; export PYTHONPATH="/blueprint:$PYTHONPATH"; exec /opt/orthrus-runtime/bin/python -B /eval/night_client.py compare /report',
     ]
+    output = directory / "comparison.json"
+    output.unlink(missing_ok=True)
     with (directory / "stderr.log").open("w") as log:
-        sp.run(args, timeout=90, stderr=log)
-    return read(directory / "comparison.json")["passed"]
+        result = sp.run(args, timeout=90, stdout=sp.PIPE, stderr=log)
+    if not output.is_file():
+        reason = (directory / "stderr.log").read_text(errors="replace").strip()
+        raise RuntimeError(f"Comparator rc={result.returncode}: {reason[-240:] or 'no report'}")
+    report = read(output)
+    require("error" not in report, report.get("error"))
+    require(result.returncode == (0 if report["passed"] else 2), "Comparator exit mismatch")
+    return report["passed"]
 
 
 def batches(stage, g):
     key = {2: "windows", 3: "static", 4: "fixed"}[stage]
     cells = [x for x in PLAN[key] if x["group"] == g]
     for profile in ("long", "short"):
-        rows = [
-            x
-            for x in cells
-            if (x["profile"]["context"] == 262144) == (profile == "long")
-        ]
+        rows = [x for x in cells if (x["profile"]["context"] == 262144) == (profile == "long")]
         if not rows:
             continue
-        if stage == 4:
-            rows.sort(key=lambda x: not x["restart_before"])
         for arm in rows[0]["arms"]:
             yield profile, arm, rows
 
@@ -764,32 +756,46 @@ def unit(stage, g, profile, arm, rows):
     failed = 0
     fixtures = {}
     proc = None
+    warmed = set()
     for x in rows:
         slot = paired(g, x)[x["arms"].index(arm)]
         key = arm + "/" + x["name"]
         if slot.exists():
-            if (
-                read(slot).get("revision")
-                == PLAN["mtp3" if arm == "mtp3" else "orthrus"]
-            ):
+            if read(slot).get("revision") == PLAN["mtp3" if arm == "mtp3" else "orthrus"]:
                 continue
         record(stage, g, key, "running")
         signal.signal(signal.SIGALRM, deadline)
         signal.alarm({2: x.get("duration_s", 0) + 6500, 3: 11000, 4: 24200}[stage])
         try:
-            if proc is None or proc.poll() is not None:
+            if proc is None or proc.poll() is not None or x.get("restart_before"):
                 if proc is not None:
                     cleanup(g)
-                server = Path(
-                    tempfile.mkdtemp(prefix=arm + "-" + profile + "-", dir=BASE / g)
-                )
+                    proc.wait(timeout=30)
+                warmed.clear()
+                server = Path(tempfile.mkdtemp(prefix=arm + "-" + profile + "-", dir=BASE / g))
                 proc, name, url = boot(g, profile, arm, server)
+            if stage in (3, 4):
+                c = x["concurrency"] if stage == 3 else x["case"]["concurrency"]
+                namespace = f"warmup-{server.name}-c{c}"
+                if c not in warmed:
+                    warmup(url, c, namespace)
+                    warmed.add(c)
+                pid = get(url + "/metrics")["pid"]
+                container_pid = int(cmd("docker", "inspect", "--format", "{{.State.Pid}}", name))
+                require(pid > 0 and container_pid > 0, "Service PID missing")
             folder = server / x["name"]
             folder.mkdir(parents=True)
             if stage == 3:
                 data = run_static(g, arm, x, server, folder, name, url, fixtures)
             else:
                 data = run_profile(g, arm, x, folder, url)
+            if stage in (3, 4):
+                data.update(
+                    server_pid=pid,
+                    container_pid=container_pid,
+                    container_name=name,
+                    warmup_namespace=namespace,
+                )
             require(data["tok_s"] > 0, "missing throughput")
             save(
                 slot,
@@ -809,11 +815,7 @@ def unit(stage, g, profile, arm, rows):
                 stage,
                 g,
                 key,
-                (
-                    "timeout"
-                    if isinstance(exc, (sp.TimeoutExpired, TimeoutError))
-                    else "failed"
-                ),
+                ("timeout" if isinstance(exc, (sp.TimeoutExpired, TimeoutError)) else "failed"),
                 error=brief(exc),
             )
             try:
@@ -827,18 +829,9 @@ def unit(stage, g, profile, arm, rows):
 
 
 def timed(stage, g, profile, arm):
-    if stage >= 3:
-        # An in-flight pre-patch supervisor may start Stage 3 during a catch-up.
-        with lock(BASE / ("catchup-" + g + ".lock"), 20700):
-            return run_reserved(stage, g, profile, arm)
-    return run_reserved(stage, g, profile, arm)
-
-
-def run_reserved(stage, g, profile, arm):
     rows = next(rows for p, a, rows in batches(stage, g) if (p, a) == (profile, arm))
     if all(
-        path.exists()
-        and read(path).get("revision") == PLAN["mtp3" if arm == "mtp3" else "orthrus"]
+        path.exists() and read(path).get("revision") == PLAN["mtp3" if arm == "mtp3" else "orthrus"]
         for x in rows
         for path in [paired(g, x)[x["arms"].index(arm)]]
     ):
@@ -906,6 +899,8 @@ def lane(stage, g):
             try:
                 if all(p.exists() for p in paired(g, x)):
                     status = "passed" if compare(g, x) else "regression"
+                    if x["case"]["osl"] == 1:
+                        status = "ttft_only_" + status
                 else:
                     status = "incomplete"
             except Exception as exc:
@@ -919,48 +914,40 @@ def lane(stage, g):
                     status = "failed"
             record(stage, g, "compare/" + x["name"], status, error=error)
             statuses.append(status)
-    if set(statuses) == {"passed"}:
+    if set(statuses) <= {"passed", "ttft_only_passed"}:
         return "passed"
     return "failed" if all(s in ("failed", "timeout") for s in statuses) else "partial"
 
 
 def overview():
     events = []
-    if (R / "summary.jsonl").exists():
-        for line in (R / "summary.jsonl").read_text().splitlines():
+    if (control() / "summary.jsonl").exists():
+        for line in (control() / "summary.jsonl").read_text().splitlines():
             with contextlib.suppress(ValueError):
                 events.append(json.loads(line))
-    start = max(
-        (i for i, e in enumerate(events) if e["name"] == "wait-phase1"), default=0
-    )
+    start = max((i for i, e in enumerate(events) if e["name"] == "wait-phase1"), default=0)
     events = events[start:]
-    lines = [
-        e["name"] for e in events if e["stage"] == 0 and e["name"].startswith("S0 ")
-    ][-1:]
+    lines = [e["name"] for e in events if e["stage"] == 0 and e["name"].startswith("S0 ")][-1:]
     for s in range(1, 6):
         rows = [e for e in events if e["stage"] == s]
-        state = next(
-            (e["status"] for e in reversed(rows) if e["name"] == "stage"), "waiting"
-        )
+        state = next((e["status"] for e in reversed(rows) if e["name"] == "stage"), "waiting")
         if s == 1 and any(e.get("reused") for e in rows):
             state = "passed (复用，未重跑)"
         last = {(e["group"], e["name"]): e for e in rows if e["name"] != "stage"}
         bad = [
             e
             for e in last.values()
-            if e["status"] not in ("passed", "skipped", "running")
+            if e["status"] not in ("passed", "skipped", "running", "ttft_only_passed")
         ]
-        active = [
-            g + " " + name for (g, name), e in last.items() if e["status"] == "running"
-        ][-3:]
+        active = [g + " " + name for (g, name), e in last.items() if e["status"] == "running"][-3:]
         lines.append(
-            f"S{s} {state} 异常记录 {len(bad)} "
-            + " ".join(active if state == "running" else [])
+            f"S{s} {state} 异常记录 {len(bad)} " + " ".join(active if state == "running" else [])
         )
     for x in PLAN["windows"]:
-        values = [
-            read(p)["tok_s"] if p.exists() else None for p in paired(x["group"], x)
-        ]
+        paths = paired(x["group"], x)
+        if SUPPLEMENT:
+            paths = [R / "night" / p.relative_to(BASE) for p in paths]
+        values = [read(p)["tok_s"] if p.exists() else None for p in paths]
         lines.append(
             str(x["duration_s"])
             + "s tok/s "
@@ -970,8 +957,7 @@ def overview():
                 + (
                     "—"
                     if v is None
-                    else f"{v:.2f}"
-                    + (f"({100*(v/values[0]-1):+.2f}%)" if i and values[0] else "")
+                    else f"{v:.2f}" + (f"({100*(v/values[0]-1):+.2f}%)" if i and values[0] else "")
                 )
                 for i, (a, v) in enumerate(zip(x["arms"], values))
             )
@@ -995,11 +981,7 @@ def overview():
         )
     lines.append(
         "本机重冻长度集 "
-        + str(
-            sum(
-                read(p)["origin"] != "frozen" for p in (BASE / "lengths").glob("*.json")
-            )
-        )
+        + str(sum(read(p)["origin"] != "frozen" for p in (BASE / "lengths").glob("*.json")))
     )
     if events:
         last = events[-1]
@@ -1009,13 +991,11 @@ def overview():
             + " "
             + last["status"]
             + " "
-            + str(last.get("error", ""))[:130].replace("\n", " ")
+            + ("see log" if last.get("error") else "")
         )
     released = [e for e in events if e["name"] == "release"][-2:]
     if released:
-        lines.append(
-            "释放 " + " ".join(e["group"] + " " + e["status"] for e in released)
-        )
+        lines.append("释放 " + " ".join(e["group"] + " " + e["status"] for e in released))
     return "\n".join(lines)
 
 
@@ -1164,16 +1144,12 @@ def stage_run(stage):
                 status = "passed"
             else:
                 status = step(1, "4567", "separate", ["separate"], 1200)
-                if (
-                    status == "failed"
-                    and report.exists()
-                    and read(report)["status"] == "partial"
-                ):
+                if status == "failed" and report.exists() and read(report)["status"] == "partial":
                     status = "partial"
         elif stage == 5:
             status = ais()
         else:
-            if stage == 3:
+            if stage == 3 and not SUPPLEMENT:
                 try:
                     refs()
                 except Exception as exc:
@@ -1186,10 +1162,11 @@ def stage_run(stage):
         error = brief(exc)
     finally:
         record(stage, "all", "stage", status, error=error)
+    return status
 
 
 def events():
-    with (R / "summary.jsonl").open() as log:
+    with (control() / "summary.jsonl").open() as log:
         for line in log:
             with contextlib.suppress(ValueError):
                 yield json.loads(line)
@@ -1248,126 +1225,180 @@ def fast_retry(g):
         record(2, g, "catchup", result)
 
 
-def repair():
-    require(socket.gethostname().split(".")[0] == "node7", "node7 only")
-    require(
-        (R / "night-path.txt").read_text().strip() == str(HERE), "not current campaign"
-    )
-    with lock(BASE / "port-repair.lock"):
+def reuse_evidence():
+    """Verify all prerequisites before any server starts. Only copy length vectors."""
+    original = R / "night"
+    require(read(original / "matrix.json") == json.loads(json.dumps(PLAN)), "Matrix mismatch")
+    for path in (PH / "4567/static.json", PH / "separate/4567/runtime.json"):
+        report = read(path)
         require(
-            any(
-                e["stage"] == 1 and e["name"] == "stage" and e["status"] == "passed"
-                for e in events()
-            ),
-            "Stage 1 has not passed",
+            report["status"] == "passed"
+            and report["checks"]
+            and all(check["status"] == "passed" for check in report["checks"]),
+            "Blueprint " + str(path),
         )
-        try:
-            fast_retry("4567")
-        except Exception as exc:
-            record(2, "4567", "catchup", "failed", error=brief(exc))
-        # Never terminate the supervisor or its current clients. Wait for both locks
-        # before reconciling any missing points. Do not re-run calibration or AIS.
-        with lock(R / ".night.lock", 180000), lock(R / ".campaign.lock", 120):
+    evidence = {}
+    for window in PLAN["windows"]:
+        for arm, slot in zip(window["arms"], paired(window["group"], window)):
+            path = original / slot.relative_to(BASE)
+            point = read(path)
             require(
-                run_child(PY + ["verify"], 900, BASE / "verify.log") == 0,
-                "identity mismatch",
+                point["revision"] == PLAN["mtp3" if arm == "mtp3" else "orthrus"]
+                and point["group"] == window["group"]
+                and point["arm"] == arm
+                and point["valid"] is True
+                and point["tok_s"] > 0,
+                "AgentX " + str(path),
             )
-            try:
-                for stage in (2, 3, 4):
-                    key = {2: "windows", 3: "static", 4: "fixed"}[stage]
-                    complete = all(
-                        p.exists() for x in PLAN[key] for p in paired(x["group"], x)
-                    )
-                    if not complete:
-                        stage_run(stage)
-                    elif stage == 4:
-                        # Preserve all official comparator decisions, including regressions.
-                        latest = {
-                            e["name"]: e["status"]
-                            for e in events()
-                            if e["stage"] == 4 and e["name"].startswith("compare/")
-                        }
-                        if len(latest) == 15 and set(latest.values()) == {"passed"}:
-                            record(stage, "all", "stage", "passed")
-                    else:
-                        record(stage, "all", "stage", "passed")
-            finally:
-                for g in GROUPS:
-                    try:
-                        with reserve(g, bind=False):
-                            pass
-                        record(0, g, "release", "passed")
-                    except Exception as exc:
-                        record(0, g, "release", "failed", error=brief(exc))
-                (R / "final-summary.txt").write_text(overview() + "\n")
+            cell = Path(point["directory"]).resolve()
+            require((original / window["group"]).resolve() in cell.parents, "AgentX directory")
+            receipt = read(cell / "validation.json")
+            require(
+                receipt["valid"] is True
+                and receipt["submission_valid"] is True
+                and receipt["completed"] > 0
+                and receipt["returncode"] == 0,
+                "AgentX validation",
+            )
+            command = read(cell / "command.json")
+            require("--unsafe-override" not in command, "Unsafe AgentX")
+            for key, value in (
+                ("--scenario", window["scenario"]),
+                ("--public-dataset", window["dataset"]),
+                ("--random-seed", window["seed"]),
+                ("--concurrency", window["concurrency"]),
+                ("--cache-bust", window["cache_bust"]),
+                ("--benchmark-duration", window["duration_s"]),
+            ):
+                require(command[command.index(key) + 1] == str(value), "AgentX " + key)
+            require(
+                json.loads(command[command.index("--extra-inputs") + 1])["ignore_eos"] is True,
+                "AgentX ignore_eos",
+            )
+            evidence[str(path)] = sha256(path)
+            evidence[str(cell / "validation.json")] = sha256(cell / "validation.json")
+            evidence[str(cell / "command.json")] = sha256(cell / "command.json")
+    for suite, datasets in n.plan.SUITES.items():
+        source = fixture(suite)
+        data, digest = read(source), sha256(source)
+        for ds in datasets:
+            path = original / "lengths" / (ds + ".json")
+            item = read(path)
+            require(
+                item["digest"] == digest
+                and item["origin"] == "frozen"
+                and [[r["id"], len(r["tokens"])] for r in data["rows"][ds]]
+                == [r[:2] for r in item["rows"]]
+                and all(
+                    len(r) == 3 and type(r[2]) is int and 0 < r[2] <= data["max_tokens"]
+                    for r in item["rows"]
+                ),
+                "Bad frozen lengths " + ds,
+            )
+            evidence[str(path)] = sha256(path)
+            save(BASE / "lengths" / path.name, item)
+    for path in (
+        R / "manifest.json",
+        R / "service-identity.json",
+        PH / "0123/greedy.json",
+        PH / "4567/greedy.json",
+        PH / "4567/static.json",
+        PH / "separate/4567/runtime.json",
+    ):
+        evidence[str(path)] = sha256(path)
+    save(BASE / "reused.json", evidence)
 
 
-def main():
+def fresh_phase1():
+    head = n.initial.head_identity(expected_step=STEP)
+    save(
+        R / "manifest.json",
+        dict(
+            host="node7",
+            head=head,
+            orthrus=PLAN["orthrus"],
+            mtp3=PLAN["mtp3"],
+            blueprint=PLAN["blueprint"],
+        ),
+    )
+    n.run_phase1(*n.stage(expected_step=STEP))
+
+
+def main(argv):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--stages", choices=("3,4", "0,1,2,3,4"), required=True)
+    parser.add_argument("--run-tag", required=True)
+    parser.add_argument("--step", type=int)
+    parser.add_argument("--head-dir", type=Path)
+    args = parser.parse_args(argv)
+    full = args.stages == "0,1,2,3,4"
+    require(full == (args.step is not None), "Full run requires --step")
+    if args.head_dir:
+        require(full, "--head-dir requires a full run")
+        n.initial.HEAD = args.head_dir.resolve(strict=True)
     require(socket.gethostname().split(".")[0] == "node7", "node7 only")
-    BASE.mkdir(exist_ok=True)
-    for g in GROUPS:
-        (BASE / g).mkdir(exist_ok=True)
-    with lock(R / ".night.lock"):
-        (R / "night.pid").write_text(str(os.getpid()))
-        (R / "night-path.txt").write_text(str(HERE) + "\n")
-        check_ports()
-        separate_report = PH / "separate/4567/runtime.json"
-        reuse = (
-            separate_report.is_file()
-            and read(separate_report)["status"] == "passed"
-            and (BASE / "matrix.json").exists()
-            and (R / "summary.jsonl").is_file()
-            and any(
-                e["stage"] == 0
-                and e["name"] == "384/384 preserved, Step500 verified"
-                and e["status"] == "passed"
-                for e in events()
-            )
-        )
+    configure(args.run_tag, args.step)
+    os.environ.update(
+        NIGHT_RUN_TAG=args.run_tag,
+        NIGHT_STEP=str(args.step or ""),
+        NIGHT_HEAD_DIR=str(n.initial.HEAD),
+        **COMMON,
+    )
+    check_ports()
+    with lock(n.initial.RUN / ".night.lock"), lock(n.initial.RUN / ".campaign.lock"):
+        n.initial.idle()
+        if full:
+            R.mkdir()
+        BASE.mkdir()
+        for g in GROUPS:
+            (BASE / g).mkdir()
+        (control() / "night.pid").write_text(str(os.getpid()))
+        (control() / "night-path.txt").write_text(str(HERE) + "\n")
         record(0, "all", "wait-phase1", "running")
-        with contextlib.ExitStack() as stack:
-            try:
-                stack.enter_context(lock(R / ".campaign.lock", 1200))
-            except BlockingIOError:
-                # Stop only prior containers under this exact Phase 1 directory.
-                for g in GROUPS:
-                    cleanup(g, not reuse)
-                stack.enter_context(lock(R / ".campaign.lock", 120))
-            try:
-                for g in GROUPS:
-                    cleanup(g, not reuse)
-                require(
-                    run_child(PY + ["verify"], 900, BASE / "verify.log") == 0,
-                    "preflight failed, see night/verify.log",
-                )
-                record(0, "all", "384/384 preserved, Step500 verified", "passed")
-                if reuse:
-                    record(0, "all", "S0 384/384 已复用，仅复核 SHA 和凭证", "passed")
-                    record(1, "all", "stage", "passed", reused=True)
-                for s in range(2 if reuse else 1, 6):
-                    try:
-                        stage_run(s)
-                    except Exception as exc:
-                        record(s, "all", "stage", "failed", error=brief(exc))
-            except Exception as exc:
-                record(0, "all", "preflight", "failed", error=brief(exc))
-            finally:
-                for g in GROUPS:
-                    try:
-                        cleanup(g)
-                        with reserve(g, bind=False):
-                            pass
-                        record(0, g, "release", "passed")
-                    except Exception as exc:
-                        record(0, g, "release", "failed", error=brief(exc))
-                (R / "final-summary.txt").write_text(overview() + "\n")
+        try:
+            if full:
+                fresh_phase1()
+            preflight()
+            if SUPPLEMENT:
+                reuse_evidence()
+            record(0, "all", "S0 384/384", "passed", reused=SUPPLEMENT)
+            if SUPPLEMENT:
+                agentx = "passed"
+                for stage in (1, 2):
+                    record(stage, "all", "stage", "passed", reused=True)
+            else:
+                require(stage_run(1) == "passed", "Blueprint runtime failed")
+                agentx = stage_run(2)
+            static = stage_run(3)
+            fixed = stage_run(4)
+            complete = agentx == static == fixed == "passed"
+        except Exception as exc:
+            record(0, "all", "preflight", "failed", error=brief(exc))
+            raise
+        finally:
+            for g in GROUPS:
+                try:
+                    cleanup(g)
+                    with reserve(g, bind=False):
+                        pass
+                    record(0, g, "release", "passed")
+                except Exception as exc:
+                    record(0, g, "release", "failed", error=brief(exc))
+            (control() / "final-summary.txt").write_text(overview() + "\n")
+        require(complete, "See final-summary.txt for failed points or regressions")
 
 
 if __name__ == "__main__":
     action, *argv = sys.argv[1:]
-    if action == "repair":
-        repair()
-    elif action == "diagnose":
+    if action != "run" and os.getenv("NIGHT_RUN_TAG"):
+        configure(
+            os.environ["NIGHT_RUN_TAG"],
+            int(os.environ["NIGHT_STEP"]) if os.getenv("NIGHT_STEP") else None,
+        )
+        n.initial.HEAD = Path(os.environ["NIGHT_HEAD_DIR"])
+    if action in ("verify", "separate", "ais", "unit"):
+        require(os.getenv("NIGHT_RUN_TAG") and BASE.is_dir(), "Run via the isolated supervisor")
+    if action == "diagnose":
         diagnose()
     elif action == "verify":
         preflight()
@@ -1380,6 +1411,6 @@ if __name__ == "__main__":
     elif action == "overview":
         print(overview())
     elif action == "run":
-        main()
+        main(argv)
     else:
         raise ValueError(action)

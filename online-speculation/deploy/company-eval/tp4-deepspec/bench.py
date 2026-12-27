@@ -11,6 +11,7 @@ import statistics
 from pathlib import Path
 from time import monotonic, perf_counter_ns
 
+from eval_runtime import HEADER
 import core_profile
 import native_mtp
 import reuse_orthrus
@@ -52,7 +53,7 @@ async def ready(client, pid, timeout, model, context=CONTEXT):
     raise TimeoutError(f"Server did not become ready within {timeout} seconds")
 
 
-async def counters(client, arm, profile=None, evidence=None):
+async def counters(client, arm, profile=None, evidence=None, *, prefix_hits=False):
     response = await client.get("/metrics")
     response.raise_for_status()
     if arm.startswith("orthrus"):
@@ -111,11 +112,15 @@ async def counters(client, arm, profile=None, evidence=None):
             for active in range(1, 9):
                 key = f"eight_live_{active}_rounds"
                 counts[key] = metrics.get(key, 0)
+        if prefix_hits:
+            counts["prefix_cache_hits_tokens"] = response.json()["tp4"]["cache"]["prefix_cache_hits_tokens"]
         if evidence is not None:
             kv_audit.capture_metrics(arm, response, counts, evidence)
         return counts
     if arm == "mtp3" and native_mtp.enabled():
         counts = native_mtp.counters(response.json())
+        if prefix_hits:
+            counts["prefix_cache_hits_tokens"] = response.json()["tp4"]["cache"]["prefix_cache_hits_tokens"]
         if evidence is not None:
             kv_audit.capture_metrics(arm, response, counts, evidence)
         return counts
@@ -133,7 +138,7 @@ async def counters(client, arm, profile=None, evidence=None):
     return counts
 
 
-async def completion(client, args, row, max_tokens, eos):
+async def completion(client, args, row, max_tokens, eos, namespace=None):
     tokens = row["tokens"]
     fixed_length = "fixed_output_tokens" in row
     if fixed_length:
@@ -149,7 +154,8 @@ async def completion(client, args, row, max_tokens, eos):
     first = last = done = reason = usage = None
     itl_ns = itl_tokens = 0
     started = perf_counter_ns()
-    async with client.stream("POST", "/v1/completions", json=payload) as response:
+    options = {"headers": {HEADER: namespace}} if namespace else {}
+    async with client.stream("POST", "/v1/completions", json=payload, **options) as response:
         if not response.is_success:
             raise RuntimeError(f"{row['id']}: HTTP {response.status_code}: {(await response.aread())[:700]!r}")
         if not response.headers.get("content-type", "").startswith("text/event-stream"):
@@ -202,7 +208,7 @@ async def completion(client, args, row, max_tokens, eos):
                 streamed_ids=len(ids), ids_without_stop=len(normalized))
 
 
-async def cohort(client, args, rows, concurrency, max_tokens, eos, progress):
+async def cohort(client, args, rows, concurrency, max_tokens, eos, progress, namespace=None):
     pending = iter(enumerate(rows))
     records = [None] * len(rows)
     finished = active = peak = 0
@@ -213,7 +219,7 @@ async def cohort(client, args, rows, concurrency, max_tokens, eos, progress):
             active += 1
             peak = max(peak, active)
             try:
-                records[index] = await completion(client, args, row, max_tokens, eos)
+                records[index] = await completion(client, args, row, max_tokens, eos, namespace)
             finally:
                 active -= 1
             finished += 1
@@ -269,7 +275,7 @@ def matched_rows(reference, rows, dataset, fixture_hash, model_files, cards):
     if [row["id"] for row in rows] != [item["id"] for item in records]:
         raise ValueError(f"{dataset}: reference request IDs or order differs")
     matched = []
-    for row, record in zip(rows, records, strict=True):
+    for row, record in zip(rows, records):
         length = record["completion_tokens"]
         if record["prompt_tokens"] != len(row["tokens"]) or type(length) is not int or not 1 <= length <= OUTPUT:
             raise ValueError(f"{row['id']}: invalid AR reference token counts")

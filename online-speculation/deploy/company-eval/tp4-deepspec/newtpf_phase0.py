@@ -124,7 +124,7 @@ def idle():
     return hbm
 
 
-def head_identity():
+def head_identity(expected_step=None):
     image = (STATE / "pypto-image").read_text().strip()
     image_id = command("docker", "image", "inspect", "--format", "{{.Id}}", image)
     code = """
@@ -162,10 +162,12 @@ print(json.dumps(rows))
     require(rows[0]["tp"] == 4 and rows[0]["role"] == "deployment" and
             rows[0]["format"] == "goal-plus-orthrus-draft-deployment-v1" and
             all(row["frozen"] is True for row in rows), "权重格式不符合 TP4 部署合同")
-    require(type(rows[0]["step"]) is int and rows[0]["step"] != 200, "仍为旧 step 200 或步数无效")
+    step = rows[0]["step"]
+    require(type(step) is int and (step != 200 if expected_step is None else step == expected_step),
+            "Unexpected checkpoint step")
     old = read(OLD / "head-conversion.json") if (OLD / "head-conversion.json").is_file() else {}
     reference = old.get("input_rank_sha256", {})
-    if old.get("training_step") == 200 and reference:
+    if expected_step != 200 and old.get("training_step") == 200 and reference:
         require(not ({row["sha256"] for row in rows} & set(reference.values())), "仍有旧 step 200 分片")
     for row in rows:
         print("rank", row["rank"], row["name"], row["sha256"])

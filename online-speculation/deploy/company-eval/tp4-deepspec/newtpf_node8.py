@@ -19,7 +19,7 @@ SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=12", REMOTE]
 require, read, sha = node.require, node.read, node.plan.sha256
 BASENAME = "article50-node8-"
 MODEL = WORK.parent / "Qwen3.8-27B"
-FILES = ("newtpf_node8.py", "newtpf_articles.py", "newtpf_node7.py", "newtpf_phase0.py",
+FILES = ("eval_runtime.py", "newtpf_node8.py", "newtpf_articles.py", "newtpf_node7.py", "newtpf_phase0.py",
          "newtpf_phase1.py", "newtpf_plan.py", "native_mtp.py", "cpu_layout.py",
          "newtpf_blueprint.json", "ultimate-compat.py", "agentx-scheduler-metrics.py")
 

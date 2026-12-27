@@ -76,7 +76,7 @@ def batch_evidence(events):
 def probe(p, args):
     trace = p.ROOT / "batch-events.jsonl"
     proc = p.ServiceProcess([*args, "--service-trace-file", str(trace)], cwd=p.CANDIDATE,
-                            log_path=p.ROOT / "orth.log", host="127.0.0.1", port=39070)
+                            log_path=p.ROOT / "orth.log", host="127.0.0.1", port=p.PORT["4567"])
     cases = load(Path("/prior/0123/cases.json"))[:2]
     check(len(cases) == 2 and cases[0]["prompt"] != cases[1]["prompt"], "Missing distinct prompts")
     for case, limit in zip(cases, (128, 24)):
@@ -126,7 +126,7 @@ def container():
     check(ident["spec_sha256"] == sha256(prior / "task-input.json") and
           ident["package_sha256"] == package_digest(p.CANDIDATE) and ident["pypto_revision"] == p.PY_PTO,
           "Service or original identity changed")
-    args = p.launch(True, 39070, True)
+    args = p.launch(True, p.PORT["4567"], True)
     check(manifest["service"]["command"] == args, "Launch parameters changed")
     check(p.preflight(args, p.CANDIDATE, "orth") == load(prior / "orth-config.json"), "Config mismatch")
     check(spec["model"]["execution_mode"] == "unified", "Unexpected original contract")

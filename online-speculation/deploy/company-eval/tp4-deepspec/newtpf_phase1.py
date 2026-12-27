@@ -15,6 +15,7 @@ import tempfile
 import time
 from urllib.request import Request, ProxyHandler, build_opener
 
+from eval_runtime import PORT
 from scripts.evidence import package_digest, sha256
 from validation.serving.service_process import ServiceProcess
 
@@ -301,7 +302,7 @@ def evidence(metrics):
     }
     records = {}
     for name, (passed, paths) in tests.items():
-        records[name] = dict(status="passed" if passed else "inconclusive", case_id="step500-" + name,
+        records[name] = dict(status="passed" if passed else "inconclusive", case_id="tp4-" + name,
                              artifacts=[dict(path=f, sha256=sha256(ROOT / f)) for f in paths])
     identity = dict(spec_sha256=sha256(ROOT / "task-input.json"),
                     package_sha256=package_digest(CANDIDATE), pypto_revision=PY_PTO)
@@ -315,7 +316,7 @@ def main():
     parser.add_argument("group", choices=("0123", "4567"))
     group = parser.parse_args().group
     long = group == "4567"
-    port = 39070 if long else 38070
+    port = PORT[group]
     ar = launch(long, port, False)
     orth = launch(long, port, True)
     cfg = preflight(orth, CANDIDATE, "orth")
