@@ -49,6 +49,25 @@ def configure(tag, step, results_dir=None, *, supplement=False):
     n.ROOT = R
     n.CANDIDATE = R / "orth-serving"
     PH = R / "phase1"
+    if os.getenv("NIGHT_CLEAN_REV"):
+        select_relay()
+
+
+def select_relay():
+    """Parent and isolated unit subprocesses must see exactly the same pairs."""
+    import clean_v2
+
+    revision = clean_v2.revision(os.environ["NIGHT_CLEAN_REV"])
+    require(not SUPPLEMENT and read(R / "manifest.json")["orthrus"] == revision,
+            "Invalid clean-v2 campaign")
+    PLAN["orthrus"] = revision
+    for window in PLAN["windows"]:
+        window["arms"] = ["mtp3", "orthrus"]
+    selected = read(R / "retest.json")
+    for key in ("static", "fixed"):
+        wanted = set(selected[key])
+        PLAN[key] = [x for x in PLAN[key] if x["name"] in wanted]
+        require(len(PLAN[key]) == len(wanted), "Unknown retest point")
 
 
 def control():
@@ -267,6 +286,8 @@ def env_for(profile, arm):
                 "strict_fifo" if arm.endswith("strict_fifo") else "mtp_parity"
             ),
         )
+        if os.getenv("NIGHT_CLEAN_REV"):
+            env.update(CLEAN_V2="1", TP4_ORTHRUS_PREWARM="1")
         if profile == "short":
             env.update(TP4_ORTHRUS_COMPACT_HEAP=0, TP4_ORTHRUS_SHARDED_EMBEDDING=0)
     return env
@@ -285,7 +306,7 @@ def options(g, profile, arm, folder, image, argv):
         flag, val = a[i : i + 2]
         if flag == "-e":
             k, v = val.split("=", 1)
-            if not k.startswith(("TP4_", "ORTHRUS_")):
+            if not k.startswith(("TP4_", "ORTHRUS_")) and k != "CLEAN_V2":
                 env[k] = v
         elif flag == "-v" and val.split(":")[1] in (
             "/work",
@@ -354,6 +375,10 @@ def boot(g, profile, arm, folder):
     save(folder / "ready.json", m)
     if arm == "mtp3":
         native_mtp.counters(m)
+    elif os.getenv("NIGHT_CLEAN_REV"):
+        import clean_v2
+
+        clean_v2.check_metrics(m, read(folder / "config.json"))
     else:
         s = m["tp4"]["speculative"]
         require(
@@ -421,8 +446,16 @@ def valid_lengths(item, data, digest, ds):
 def reuse_lengths():
     """Prefer local vectors and request only missing datasets from the node8 archive."""
     source = (R if SUPPLEMENT else n.initial.RUN) / "night" / "lengths"
+    selected = None
+    if os.getenv("NIGHT_CLEAN_REV"):
+        source = Path(read(R / "retest.json")["prior"]) / "night" / "lengths"
+        selected = {x["dataset"] for x in PLAN["static"]}
     evidence, missing = {}, {}
     for suite, datasets in n.plan.SUITES.items():
+        if selected is not None:
+            datasets = [ds for ds in datasets if ds in selected]
+            if not datasets:
+                continue
         path = fixture(suite)
         data, digest = read(path), sha256(path)
         for ds in datasets:
@@ -653,6 +686,12 @@ def run_profile(g, arm, x, folder, url):
         peak=v.get("peak_hbm_gib"),
         directory=str(p),
     )
+    if os.getenv("NIGHT_CLEAN_REV") and role == "orthrus":
+        import clean_v2
+
+        config = read(folder.parent / "config.json")
+        for boundary in ("before", "after"):
+            clean_v2.check_metrics(read(p / ("metrics-" + boundary + ".txt")), config)
     if not duration:
         before, after = [
             read(p / ("metrics-" + k + ".txt"))["tp4"]["cache"] for k in ("before", "after")
@@ -674,6 +713,10 @@ def run_profile(g, arm, x, folder, url):
         a, z = counters(b), counters(e)
         rounds = z["rounds"] - a["rounds"]
         result.update(accepted=(z["accepted"] - a["accepted"]) / rounds, valid=True)
+        if os.getenv("NIGHT_CLEAN_REV") and role == "orthrus":
+            result.update(closed_loop_calls=z["closed_loop_calls"] - a["closed_loop_calls"],
+                          closed_loop_hits=z["closed_loop_hits"] - a["closed_loop_hits"])
+            require(result["closed_loop_calls"] > 0, "No AgentX closed-loop calls")
         cb, ce = b["tp4"]["cache"], e["tp4"]["cache"]
         result["cache_delta"] = {
             k: ce[k] - cb[k]
@@ -971,7 +1014,8 @@ def overview():
         paths = paired(x["group"], x)
         if SUPPLEMENT:
             paths = [R / "night" / p.relative_to(BASE) for p in paths]
-        values = [read(p)["tok_s"] if p.exists() else None for p in paths]
+        points = [read(p) if p.exists() else None for p in paths]
+        values = [point["tok_s"] if point else None for point in points]
         lines.append(
             str(x["duration_s"])
             + "s tok/s "
@@ -986,6 +1030,14 @@ def overview():
                 for i, (a, v) in enumerate(zip(x["arms"], values))
             )
         )
+        if os.getenv("NIGHT_CLEAN_REV") and all(points):
+            parts = []
+            for arm, point in zip(x["arms"], points):
+                ttft = point.get("ttft") or {}
+                values = [ttft.get(key) for key in ("avg", "p50", "p95")]
+                parts.append(arm + "=" + "/".join(
+                    f"{v:.1f}" if isinstance(v, (int, float)) else "—" for v in values))
+            lines.append(f'{x["duration_s"]}s TTFT avg/p50/p95 ms ' + " ".join(parts))
     for label in ("speed", "longswe", "deepspec", "static", "fixed"):
         rows = (
             PLAN["fixed"]

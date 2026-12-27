@@ -15,6 +15,7 @@ import tempfile
 import time
 from urllib.request import Request, ProxyHandler, build_opener
 
+import clean_v2
 from eval_runtime import PORT
 from scripts.evidence import package_digest, sha256
 from validation.serving.service_process import ServiceProcess
@@ -68,9 +69,11 @@ def launch(long, port, candidate):
     else:
         args += ["--no-enable-prefix-caching"]
     if candidate:
-        args += ["--speculative-method", "orthrus", "--orthrus-head", "/head",
-                 "--orthrus-dual-view", "0", "--orthrus-verify-max-candidates", "15"]
-        if long:
+        args += ["--speculative-method", "orthrus", "--orthrus-head", "/head"]
+        if not clean_v2.enabled():
+            args += ["--orthrus-dual-view", "0"]
+        args += ["--orthrus-verify-max-candidates", "15"]
+        if long and not clean_v2.enabled():
             args += ["--orthrus-draft-window-tokens", "8192", "--orthrus-draft-window-policy", "mean"]
     else:
         args += ["--speculative-method", "none"]
@@ -88,7 +91,9 @@ def preflight(args, root, name):
     check(cfg["tp"] == 4 and cfg["dp"] == cfg["ep"] == 1 and cfg["mtp_draft_count"] == 0, "TP4 / MTP0 mismatch")
     check(cfg["kv_pool_tokens"] == cfg["kv_admission_budget_tokens"] == (1835008 if cfg["max_model_len"] == 262144 else 131072) and
           cfg["max_num_seqs"] == 32 and cfg["kv_page_tokens"] == 128, "KV or slots mismatch")
-    if "orthrus" in cfg:
+    if name == "orth" and clean_v2.enabled():
+        clean_v2.check_config(cfg)
+    elif "orthrus" in cfg:
         orth = cfg["orthrus"]
         check(orth["dynamic_widths"] == [4, 8, 16] and orth["entropy_wave_packing"]
               and not orth["dual_view"] and orth["verify_max_candidates"] == 15, "invalid Orthrus profile")
@@ -166,7 +171,7 @@ def inputs(long):
 def run_arm(long, port, candidate, cases, args):
     name = "orth" if candidate else "ar"
     root = CANDIDATE if candidate else SOURCE
-    if long and candidate:
+    if long and candidate and not clean_v2.enabled():
         args = [*args, "--service-trace-file", str(ROOT / "behavior-events.jsonl")]
     proc = ServiceProcess(args, cwd=root, log_path=ROOT / (name + ".log"), host="127.0.0.1", port=port)
     print(name, "starting", flush=True)
@@ -189,7 +194,7 @@ def run_arm(long, port, candidate, cases, args):
                   "incomplete token export " + case["id"])
             return dict(id=case["id"], ids=choice["token_ids"], text=choice["text"], usage=reply["usage"])
         with ThreadPoolExecutor(max_workers=len(cases)) as pool:
-            if long and candidate:
+            if long and candidate and not clean_v2.enabled():
                 # Exercise admission during a long prefill. Retain the real dispatch trace.
                 first = pool.submit(complete, cases[0])
                 trace = ROOT / "behavior-events.jsonl"
@@ -203,7 +208,7 @@ def run_arm(long, port, candidate, cases, args):
             else:
                 replies = list(pool.map(complete, cases))
         save(name + "-results.json", replies)
-        if long:
+        if long and not clean_v2.enabled():
             # Exercise the actual chat template and streaming detokenizer on one matched prompt.
             body = dict(model=MODEL_ID, messages=[dict(role="user", content="请用一句话解释前缀缓存的作用。")],
                         temperature=0, max_tokens=64, chat_template_kwargs=dict(enable_thinking=False))
@@ -226,6 +231,13 @@ def run_arm(long, port, candidate, cases, args):
             spec = after["tp4"]["speculative"]
             check(spec["rounds"] > 0 and spec["capacity_fallbacks"] == spec["nonfinite_fallbacks"] == 0,
                   "no speculative rounds or fallback")
+            if clean_v2.enabled():
+                cfg = json.loads((ROOT / "orth-config.json").read_text())
+                clean_v2.check_metrics(before, cfg)
+                clean_v2.check_metrics(after, cfg)
+                check(spec["closed_loop_calls"] > before["tp4"]["speculative"]["closed_loop_calls"],
+                      "Closed loop not exercised")
+                return replies, after
             check(spec["dynamic_width"]["widths"] == [4, 8, 16] and spec["entropy_wave_packing"], "dynamic block inactive")
             if long:
                 check(spec["effective_prefix_entries"] == 64 and spec["host_prefix_mirror_active"] is False,
@@ -330,14 +342,14 @@ def main():
     for key in ("tp", "dp", "ep", "max_model_len", "max_num_batched_tokens", "kv_page_tokens",
                 "kv_pool_tokens", "kv_admission_budget_tokens", "max_num_seqs", "prefix_cache", "prefix_cache_entries"):
         check(cfg[key] == ref_cfg[key], "configuration differs: " + key)
-    if long:
+    if long and not clean_v2.enabled():
         contract(orth, port, cfg)
         official(True)
     cases = inputs(long)
     reference, _ = run_arm(long, port, False, cases, ar)
     candidate, metrics = run_arm(long, port, True, cases, orth)
     compare(reference, candidate)
-    if long:
+    if long and not clean_v2.enabled():
         evidence(metrics)
         official(False, runtime_precheck=True)
 

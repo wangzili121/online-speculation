@@ -15,13 +15,13 @@ prefix = "https://raw.githubusercontent.com/wangzili121/online-speculation/" + r
 base = Path(__file__).resolve().parent
 files = {
     "device_probe.py": "0a46d97494078b46da0cf0d3b78e00b6942873a7130e9c4ef977a670de8adbed",
-    "tp4-deepspec/night.py": "0466d558b5ad47bdb79337345478be7739999f7162abe774cd8aac226eba1d49",
+    "tp4-deepspec/night.py": "a39855957cc9312c0ead0e33f0f378579babf2965e616448830c2d46e0cbcecc",
     "tp4-deepspec/night.sh": "131e5c13b14378fae539422ea5abf5a6e8a70d1bde97670f4dd93edad3259718",
     "tp4-deepspec/test_night.py": "286c6715e00aa1f68b593b5bec34a40d3caa84922da71d1631b47b850bb07064",
-    "tp4-deepspec/night_client.py": "822842dd5275ba747eb4c8125478c2ddc0f8c44c09fddc721e60a2d5cc00d12a",
+    "tp4-deepspec/night_client.py": "7bed2618a6e8e51d5dc3f52b96eb358660ec8eaa01325d4005d44398a3fbdedf",
     "tp4-deepspec/newtpf_behavior.py": "8bd965b39db6bdd8f88d0dd5e82ed30942a9bb6ed4c3941bb6dd54143c8dbe5e",
-    "tp4-deepspec/newtpf_phase1.py": "568577c4ebcd529fd29c36163ddf096ed9de7b02bd794722f107fe935d9a9b27",
-    "tp4-deepspec/newtpf_node7.py": "6daaeb75e0414fa8b64c5575a0f8f2e28d516335035546a5be1c7a9c2db75198",
+    "tp4-deepspec/newtpf_phase1.py": "ff4d3d21b3713b59f2f07c8575fe7728bcf77ee4ba1397bef209d0c2c0ec4493",
+    "tp4-deepspec/newtpf_node7.py": "32331bcb1cda63a95e744d824d5ac8c557176e98154ef0483a0481e5eaa65ebd",
     "tp4-deepspec/newtpf_plan.py": "60c57abe0e44f968d1cc2746ab63c8b23f0a0c083f03f0b0067774b809e90c29",
     "tp4-deepspec/newtpf_phase0.py": "d1a8480a8befa94096feee934756d17dccf8a2b81ec4e561c2fd0d1d5e31d9d3",
     "tp4-deepspec/newtpf_articles.py": "6c142f9c8e2f9a790b1b69e5248a9ea271042fe36d79b0874fdb9f2e35f52916",
@@ -41,9 +41,9 @@ files = {
     "tp4-deepspec/cpu_layout.py": "71df93482cd6ef9b203f2582a7450262eec23d98abc274ebab33fbf8fa5358b8",
     "tp4-deepspec/eval_runtime.py": "1e4e51a3cc03fabd056391a44564ca84b7ef6ead7a2567d3f60b05f5242e8879",
     "tp4-deepspec/test_article_night.py": "7be767079eedd3a79b8242a8663b199f98cfd7a253990e72c631ae62ed037b1d",
-    "tp4-deepspec/article_night.py": "1e82871d4d6db2dfa3dc1b595c4880dd101773aa09b92ce9ab77a35c3ef842d5",
-    "tp4-deepspec/article_night.sh": "92eea3ef3bbc55d01a2be99dd4e68533f9d8a3d4253d14feebabf16f96761671",
-    "tp4-deepspec/ultimate-compat.py": "fbd9b17aafc0148c511a884359a3322091cd033750ad9992c0bfccb1aacd8e0b",
+    "tp4-deepspec/article_night.py": "5865d00db42e8f15717ae3d30eeb5d761ec9c9846808172af5717dab9fa1c855",
+    "tp4-deepspec/article_night.sh": "39d750cddebcc2c26c24703828290484bb57867bc75edf5a219a50827e5a630c",
+    "tp4-deepspec/ultimate-compat.py": "12f639ff9d0177b809b27db2f05409c96fad21c9f010783c8600dcaca48ae72f",
     "tp4-deepspec/agentx-scheduler-metrics.py": "3eb6b7f8c5eaa4889d17c254968243cf4ca2adb2e798c53060848c3f5c465660",
     "tp4-deepspec/pins.sh": "f6b303fe57b29069d5dd0d454a223672d2187003c66d944efdebd83d1ef70b0f",
     "tp4-deepspec/prepare-head.sh": "5e6d3e4cdcb002640a8256253cec02b100eac19d7ad1c3ccd69af98112e24cdd",
@@ -52,6 +52,9 @@ files = {
     "convert_head.py": "856c9b17abc843cb5d817b9ec99b182b1300d79ffef7594f494bffb560c6470d",
     "modelscope-shards.json": "bb0a065a9796470ab80a508db3d4b5346b1a3072ad4f8d854f9fc9f966033f31",
     "depth-study/model_view.py": "c222bd7d7c9314711ea0ce7c4115932a86b1558f9713cf9cf762c698e2131cf8",
+    "tp4-deepspec/clean_v2.py": "21c3bd803f9c00cfa4c69ba7519ebfbac8a12ab7ae58807726ea10222fa3b798",
+    "tp4-deepspec/relay.py": "6bd4727af229bbf0cc72c6c4396f591f46be9147bb996e52aa983f87f6698b46",
+    "tp4-deepspec/test_relay.py": "9d455eea7b024482251066c7907589853ce766d1cba45c7ede965021caefaf4c",
 }
 
 
@@ -73,7 +76,7 @@ scripts = ("night.sh", "article_night.sh")
 if sys.argv[2:] == ["--article"]:
     names = ("article_night.py", "article_night.sh", "eval_runtime.py", "newtpf_articles.py",
              "newtpf_node7.py", "newtpf_phase0.py", "newtpf_phase1.py", "newtpf_plan.py",
-             "native_mtp.py", "cpu_layout.py", "ultimate-compat.py", "agentx-scheduler-metrics.py")
+             "native_mtp.py", "cpu_layout.py", "ultimate-compat.py", "agentx-scheduler-metrics.py", "clean_v2.py")
     files = {"tp4-deepspec/" + name: files["tp4-deepspec/" + name] for name in names}
     scripts = ("article_night.sh",)
 with ThreadPoolExecutor(5) as pool:

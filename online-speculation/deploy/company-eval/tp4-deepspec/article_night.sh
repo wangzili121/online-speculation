@@ -10,7 +10,7 @@ sync)
     [[ $(hostname -s) == node7 ]]
     files=(article_night.py article_night.sh eval_runtime.py newtpf_articles.py newtpf_node7.py
            newtpf_phase0.py newtpf_phase1.py newtpf_plan.py native_mtp.py cpu_layout.py
-           ultimate-compat.py agentx-scheduler-metrics.py)
+           ultimate-compat.py agentx-scheduler-metrics.py clean_v2.py)
     remote=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$H")
     dest=$("${remote[@]}" "test \"\$(hostname -s)\" = node8 && test \"\$(cat '$R/revision.txt')\" = '$REV' && mktemp -d '$R/.sync.XXXXXX'")
     tar -cf - "${files[@]}" | "${remote[@]}" "tar -xf - -C '$dest'"

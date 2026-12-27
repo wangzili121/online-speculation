@@ -1,0 +1,286 @@
+import copy
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import article_night as article
+import clean_v2
+with patch.dict(os.environ), patch.dict(sys.modules):
+    sys.modules.pop("blueprint", None)
+    import night
+    import relay
+
+REV = "a" * 40
+
+
+class Relay(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.prior = self.root / "prior"
+        self.prior.mkdir()
+        self.result = self.root / "eval-step200-v2-test"
+        self.old = self.root / "old"
+        self.old.mkdir()
+        for name in (".night.lock", ".campaign.lock"):
+            (self.old / name).write_text("preserve")
+        for p in (patch.dict(os.environ), patch.multiple(relay.initial, RUN=self.old, RESULTS=self.root,
+                                                         HEAD=self.root / "head"),
+                  patch.multiple(relay.node, ROOT=self.old, SOURCE=self.old, CANDIDATE=self.old),
+                  patch.multiple(night, R=self.old, PH=self.old, BASE=self.old, STEP=None,
+                                 SUPPLEMENT=False, PLAN=copy.deepcopy(night.PLAN))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def complete(self):
+        events = [dict(stage=0, name="wait-phase1", group="all", status="running")]
+        events.extend(dict(stage=s, name="stage", group="all", status="partial") for s in (3, 4))
+        events.extend(dict(stage=0, name="release", group=g, status="passed") for g in night.GROUPS)
+        (self.prior / "summary.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        (self.prior / "final-summary.txt").write_text("done")
+
+    def test_wait_for_release_and_idle_without_writes(self):
+        lock = self.old / ".campaign.lock"
+        with lock.open("rb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            def advance(_):
+                if sleep.call_count == 1:
+                    fcntl.flock(held, fcntl.LOCK_UN)
+                if sleep.call_count == 2:
+                    self.complete()
+                self.assertLessEqual(sleep.call_count, 3)
+            with patch.object(relay.time, "sleep", side_effect=advance) as sleep, \
+                 patch.object(relay.initial, "idle", side_effect=[RuntimeError("busy"), {}]) as idle:
+                with relay.handoff(self.prior):
+                    self.assertEqual(sleep.call_count, 3)
+                    self.assertEqual(idle.call_count, 2)
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertEqual(lock.read_text(), "preserve")
+        self.assertFalse((self.prior / ".campaign.lock").exists())
+
+    def test_no_reuse_or_mutation(self):
+        self.result.mkdir()
+        args = SimpleNamespace(step=200, results_dir=self.result, orthrus_rev=REV)
+        with patch.object(relay, "handoff") as wait, self.assertRaisesRegex(RuntimeError, "fresh"):
+            relay.node7(args)
+        wait.assert_not_called()
+        for bad in ("a" * 39, "HEAD", "a" * 40 + " ", "../" + REV):
+            with self.assertRaises(ValueError):
+                clean_v2.revision(bad)
+
+    def test_scan_and_child_select_same_fresh_pairs(self):
+        point = night.PLAN["static"][0]
+        fixed = night.PLAN["fixed"][0]
+        for item, arm in ((point, "mtp3"), (fixed, "orthrus")):
+            slot = self.prior / "night" / item["group"] / "done" / arm / (item["name"] + ".json")
+            data = dict(revision=night.PLAN[arm], training_step=200)
+            if item == point:
+                data.update(first_batch_ttft_ms_mean=2000, remaining_ttft_ms_mean=500)
+            else:
+                data["directory"] = str(self.prior / "out")
+                case = fixed["case"]
+                rows = [dict(metadata=dict(request_start_ns=i, benchmark_phase="profiling"),
+                             metrics=dict(time_to_first_token=dict(value=4000 if i < case["concurrency"] else 250)))
+                        for i in range(case["requests"])]
+                rows.append(dict(metadata=dict(benchmark_phase="warmup")))
+                path = self.prior / "out/aiperf/profile_export.jsonl"
+                path.parent.mkdir(parents=True)
+                path.write_text("".join(json.dumps(r) + "\n" for r in reversed(rows)))
+            night.save(slot, data)
+        report = relay.scan(self.prior, night.PLAN)
+        self.assertEqual(report["static"], [point["name"]])
+        self.assertEqual(report["fixed"], [fixed["name"]])
+        self.assertEqual(len(report["points"]), 178)
+        self.assertEqual(sum("unavailable" in r for r in report["points"]), 176)
+        night.save(self.result / "retest.json", report)
+        night.save(self.result / "manifest.json", dict(orthrus=REV))
+        os.environ["NIGHT_CLEAN_REV"] = REV
+        night.configure("v2", 200, self.result)
+        self.assertEqual(night.PLAN["orthrus"], REV)
+        for stage, row in ((3, point), (4, fixed)):
+            self.assertEqual([a for _, a, _ in night.batches(stage, row["group"])], ["mtp3", "orthrus"])
+        for group, duration in zip(night.GROUPS, (1800, 3600)):
+            batches = list(night.batches(2, group))
+            self.assertEqual([a for _, a, _ in batches], ["mtp3", "orthrus"])
+            self.assertEqual(batches[0][2][0]["duration_s"], duration)
+        self.assertEqual(night.env_for("long", "orthrus")["TP4_ORTHRUS_PREWARM"], "1")
+        self.assertNotIn("CLEAN_V2", night.env_for("long", "mtp3"))
+        self.assertFalse((self.result / "night").exists())
+
+    def test_handoff_to_real_preflight_and_child_overview(self):
+        self.complete()
+        head = self.root / "head"
+        cache = self.root / "tp2"
+        shards = []
+        for i in range(4):
+            path = head / ("rank%d.pt" % i)
+            night.save(path, i)
+            shards.append(dict(name=path.name, rank=i, step=200, tp=4, block=32,
+                               sha256=night.sha256(path)))
+        hashes = {s["name"]: s["sha256"] for s in shards}
+        raw = dict(shards=shards, input_rank_sha256=hashes, training_step=200, image_id="image",
+                   path=str(head))
+        night.save(self.prior / "manifest.json", dict(host="node7", head=raw, **{
+            k: night.PLAN[k] for k in ("orthrus", "mtp3", "blueprint")}))
+        night.save(self.prior / "service-identity.json",
+                   dict(image="image", source=night.PLAN["orthrus"], head=str(cache)))
+        night.save(cache / "manifest.json", dict(block_size=32, tp_size=2))
+        ranks = {}
+        for i in range(2):
+            path = cache / ("rank%d.safetensors" % i)
+            night.save(path, i)
+            ranks[path.name] = night.sha256(path)
+        meta = dict(training_step=200, input_tp=4, input_rank_sha256=hashes, rank_sha256=ranks)
+        night.save(cache / "conversion.json", meta)
+        night.save(self.prior / "head-conversion.json", meta)
+        args = SimpleNamespace(step=200, results_dir=self.result, orthrus_rev=REV, head_dir=head)
+
+        def fetch(rev, dest):
+            self.assertEqual(rev, REV)
+            night.save(dest / "source.json", dict(rev=rev))
+
+        def greedy(head_path, image):
+            self.assertEqual((head_path, image), (cache, "image"))
+            for group, tokens in zip(night.GROUPS, (256, 128)):
+                night.save(night.PH / group / "greedy.json", dict(tokens=tokens, mismatches=[], text_errors=[]))
+
+        with patch.object(relay, "PRIOR", self.prior), patch.object(relay.initial, "idle"), \
+             patch.object(night, "check_ports"), patch.object(relay.initial, "head_identity", return_value=raw), \
+             patch.object(relay.node, "verify_blueprint"), patch.object(relay, "fetch", side_effect=fetch), \
+             patch.object(clean_v2, "prepare", return_value={}), patch.object(relay.node, "run_phase1", side_effect=greedy), \
+             patch.object(night, "cmd", return_value="image"), patch.object(night, "stage_run", return_value="passed") as stage:
+            with patch.object(subprocess, "run") as runtime:
+                relay.node7(args)
+                self.assertIn("--check-runtime", runtime.call_args.args[0])
+            stage.assert_called_once_with(2)
+            for window in night.PLAN["windows"]:
+                for path in night.paired(window["group"], window):
+                    night.save(path, dict(tok_s=400, ttft=dict(avg=120, p50=100, p95=240)))
+            # The child also needs a test-only results root in place of the node7 mount.
+            command = ("import runpy, sys, newtpf_phase0 as p; "
+                       "p.RESULTS = p.Path(sys.argv[1]); sys.argv = ['night.py', 'overview']; "
+                       "runpy.run_path('night.py', run_name='__main__')")
+            output = subprocess.check_output([sys.executable, "-B", "-c", command, str(self.root)],
+                                             cwd=night.HERE, text=True)
+            self.assertIn("S0 384/384", output)
+            self.assertNotIn("strict_fifo", output)
+            self.assertIn("1800s tok/s", output)
+            self.assertIn("3600s tok/s", output)
+            self.assertIn("TTFT avg/p50/p95 ms mtp3=120.0/100.0/240.0", output)
+        self.assertEqual(night.read(self.result / "service-identity.json")["source"], REV)
+        self.assertFalse((self.prior / "night").exists())
+
+    def test_s0_gate_then_agentx_and_only_selected_retests(self):
+        self.result.mkdir()
+        night.configure("v2", 200, self.result)
+        night.PLAN["static"] = []
+        with patch.object(relay.node, "run_phase1"), patch.object(night, "preflight") as gate, \
+             patch.object(night, "stage_run", return_value="passed") as stage:
+            gate.side_effect = RuntimeError("bad precision")
+            with self.assertRaisesRegex(RuntimeError, "bad precision"):
+                relay.run_stages(self.root, "image")
+            stage.assert_not_called()
+            gate.side_effect = None
+            relay.run_stages(self.root, "image")
+            self.assertEqual([x.args[0] for x in stage.call_args_list], [2, 4])
+
+    def test_metrics_without_legacy_fields(self):
+        cfg = dict(tp=4, dp=1, ep=1, max_model_len=262144, max_num_seqs=32, max_num_batched_tokens=4096,
+                   kv_page_tokens=128, kv_pool_tokens=1835008, kv_admission_budget_tokens=1835008,
+                   mtp_draft_count=0, prefix_cache=True, prefix_cache_entries=64, prefix_cache_policy="lru")
+        spec = dict(method="orthrus", block_size=16, draft_block_rows=16, candidates=15,
+                    dynamic_width=dict(widths=[4, 8, 16]), capacity_fallbacks=0, nonfinite_fallbacks=0,
+                    rounds=10, accepted=30, proposed=50, closed_loop_calls=10, closed_loop_hits=7)
+        cache = dict(admission_budget_pages=14336, host_snapshot_spills=0, host_snapshot_restores=0,
+                     prefix_cache_hits_tokens=1024, prefix_cache_queries_tokens=4096)
+        snapshot = dict(config=cfg.copy(), prefix_cache_enabled=True, requests=dict(errors=0, cancelled=0),
+                        scheduler=dict(active=0, queued=0),
+                        tp4=dict(state_slots=32, memory=[{}] * 4, speculative=spec, cache=cache))
+        clean_v2.check_metrics(snapshot, cfg)
+        for key in ("host_snapshot_spills", "host_snapshot_restores"):
+            cache[key] = 1
+            with self.assertRaises(RuntimeError):
+                clean_v2.check_metrics(snapshot, cfg)
+            cache[key] = 0
+        del spec["closed_loop_calls"]
+        with self.assertRaises(KeyError):
+            clean_v2.check_metrics(snapshot, cfg)
+
+    def test_node8_package_and_stage_a_pointer(self):
+        def fake_fetch(rev, dest):
+            self.assertEqual(rev, REV)
+            dest.mkdir()
+            (dest / "run.sh").write_text("stub")
+        with patch.object(relay, "fetch", side_effect=fake_fetch):
+            archive = relay.package(REV, self.root)
+        with tarfile.open(archive) as pkg:
+            names = set(pkg.getnames())
+            self.assertIn("device_probe.py", names)
+            self.assertIn("eval/clean_v2.py", names)
+            self.assertEqual(pkg.extractfile("revision.txt").read().decode().strip(), REV)
+            self.assertFalse(any("head" in name or "input" in name for name in names))
+        base = self.root / "bundle"
+        anchor = base / "tools-3f8396f/night-old"
+        anchor.mkdir(parents=True)
+        pointer = anchor.parent / "latest.txt"
+        pointer.write_text(str(anchor))
+        tools = base / ("tools-clean-v2-" + REV)
+        tools.mkdir()
+        (tools / "revision.txt").write_text(REV)
+        def freeze(source, run):
+            self.assertEqual(source, anchor)
+            (run / "frozen-article-requests.jsonl").touch()
+        def pair(run, group, job, image):
+            night.save(run / job / "pair.json", dict(job=job, group=group, arms={}, status="passed"))
+        with patch.multiple(article, ROOT=tools, BUNDLE=base, REV=article.REV, CLEAN=False), \
+             patch.object(relay.initial, "command", return_value="node8"), patch.object(relay.initial, "idle"), \
+             patch.object(article, "check_ports"), patch.object(article, "stage", return_value="image"), \
+             patch.object(article, "freeze_anchor", side_effect=freeze), patch.object(article, "paired", side_effect=pair), \
+             patch.object(article, "report", side_effect=lambda run: article.save(run / "summary.json", [])):
+            self.assertEqual(article.main(True, REV), 0)
+        self.assertEqual(pointer.read_text(), str(anchor))
+        self.assertFalse((tools / "latest.txt").exists())
+        self.assertTrue((tools / "latest-replay-v2.txt").exists())
+
+    @unittest.skipUnless(os.getenv("TP4_CLEAN_V2"), "Set TP4_CLEAN_V2 to the local clean-v2 checkout")
+    def test_real_check_config(self):
+        source = Path(os.environ["TP4_CLEAN_V2"])
+        private = self.root / "source"
+        private.mkdir()
+        for name in ("serving", "configs"):
+            shutil.copytree(source / name, private / name)
+        for name in ("run.sh", "pypto.pin", "launch_config.py"):
+            shutil.copy2(source / name, private)
+        head = self.root / "head"
+        night.save(head / "manifest.json", dict(block_size=32))
+        edits = clean_v2.prepare(private, head)
+        self.assertLessEqual(set(edits), {"serving/orthrus/checkpoint.py", "serving/orthrus/config.py"})
+        self.assertEqual(clean_v2.prepare(private, head), {})
+        modules = {"scripts.evidence": Mock(), "validation.serving.service_process": Mock()}
+        # Service Python is from the runtime image, independent of the Python 3.9 host.
+        service_python = os.getenv("TP4_CLEAN_PYTHON", sys.executable)
+        with patch.dict(sys.modules, modules), patch.dict(os.environ, CLEAN_V2="1", PYTHON=service_python):
+            sys.modules.pop("newtpf_phase1", None)
+            import newtpf_phase1 as phase
+            with patch.object(phase, "MODEL", self.root):
+                for long in (False, True):
+                    for orth in (False, True):
+                        args = phase.launch(long, 18070, orth)
+                        if orth:
+                            args[args.index("/head")] = str(head)
+                        output = subprocess.check_output(["bash", *args, "--check-config"], cwd=private)
+                        cfg = json.loads(output)
+                        if orth:
+                            clean_v2.check_config(cfg)
+                        self.assertEqual(cfg["prefix_cache"], long)

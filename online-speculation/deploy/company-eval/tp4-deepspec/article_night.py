@@ -16,6 +16,7 @@ import time
 import traceback
 from urllib.request import Request, ProxyHandler, build_opener
 
+import clean_v2
 import newtpf_articles as client
 import newtpf_node7 as node
 import native_mtp
@@ -24,6 +25,7 @@ from eval_runtime import HEADER, PORT, check_ports, ready, warmup
 REV = "3f8396f72017218b81830fa4b0490c4bee045ff7"
 BUNDLE = Path("/workspace/models/wangzili/orthrus-eval-work/article50-node8-RJyVM3")
 ROOT = Path(__file__).resolve().parent.parent
+CLEAN = False
 GROUPS = {"0123": (1,4,16), "4567": (8,32)}
 ARMS = ("mtp3", "orthrus")
 COUNT = 220
@@ -202,6 +204,8 @@ def worker(group, root=Path("/work"), service=None):
             cfg["kv_pool_tokens"]==cfg["kv_admission_budget_tokens"]==1835008 and
             cfg["max_num_seqs"]==32 and cfg["prefix_cache_entries"]==64 and cfg["prefix_cache_policy"]=="lru" and
             cfg["max_num_batched_tokens"]==4096,"Profile mismatch")
+    if orth and clean_v2.enabled():
+        clean_v2.check_config(cfg)
     save(root/"config.json",cfg)
     proc = ServiceProcess(args,cwd=service,log_path=root/"server.log",host="127.0.0.1",port=port)
     print(job,arm,os.environ["SOURCE_REV"],"starting",flush=True)
@@ -214,7 +218,9 @@ def worker(group, root=Path("/work"), service=None):
             save(root/"warmup.json", warmup_long(proc.base_url, namespace))
         begin = request(proc.base_url,"/metrics")
         save(root/"before.json",begin)
-        if orth:
+        if orth and clean_v2.enabled():
+            clean_v2.check_metrics(begin, cfg)
+        elif orth:
             spec = begin["tp4"]["speculative"]
             require(spec["dynamic_width"]["widths"]==[4,8,16] and spec["entropy_wave_packing"]
                     and spec["effective_prefix_entries"]==64 and not spec["host_prefix_mirror_active"]
@@ -231,6 +237,12 @@ def worker(group, root=Path("/work"), service=None):
         if job!="A":
             write_lines(root/"http.jsonl",rows)
         result = metrics(rows,begin,end,elapsed,arm)
+        if orth and clean_v2.enabled():
+            clean_v2.check_metrics(end, cfg)
+            before, after = (m["tp4"]["speculative"] for m in (begin, end))
+            for key in ("closed_loop_calls", "closed_loop_hits"):
+                result[key] = after[key] - before[key]
+            require(result["closed_loop_calls"] > 0, "No closed-loop calls during replay")
         save(root/"summary.json",result)
         require((not orth or result["rounds"]>0) and not any(result["failures"].values()) and not result["server_errors"]
                 and not result["cancelled"] and not result["errors"]
@@ -275,6 +287,8 @@ def run_arm(run,group,job,arm,image):
     path = parent/group
     options = dict(night=True,job=job,arm=arm,revision=REV,client=BUNDLE/"client",
                    input=BUNDLE/"input",mtp3=BUNDLE/"mtp3",frozen=run/"frozen-article-requests.jsonl" if job!="A" else None)
+    if CLEAN:
+        options["clean_rev"] = REV
     if job != "A":
         options["jit"] = run / "jit" / f"{group}-{arm}"
     peak = {}
@@ -398,9 +412,13 @@ def stage(run):
     node.BLUEPRINT = BUNDLE/"blueprint"
     node.CANDIDATE = run/"candidate"
     shutil.copytree(ROOT/"source",node.CANDIDATE)
-    importlib.import_module("ultimate-compat").apply(node.CANDIDATE)
-    subprocess.run([sys.executable,"-B",str(node.HERE/"agentx-scheduler-metrics.py"),str(node.CANDIDATE)],
-                   env=dict(os.environ,AGENTX_SEALED="1"),check=True)
+    compatibility = {}
+    if CLEAN:
+        compatibility = clean_v2.prepare(node.CANDIDATE, BUNDLE/"head")
+    else:
+        importlib.import_module("ultimate-compat").apply(node.CANDIDATE)
+        subprocess.run([sys.executable,"-B",str(node.HERE/"agentx-scheduler-metrics.py"),str(node.CANDIDATE)],
+                       env=dict(os.environ,AGENTX_SEALED="1"),check=True)
     data = read(BUNDLE/"bundle.json")
     require((ROOT/"revision.txt").read_text().strip()==REV, "Candidate revision")
     require(all((BUNDLE/"model"/name).is_file() and not (BUNDLE/"model"/name).is_symlink()
@@ -412,7 +430,7 @@ def stage(run):
             require(node.plan.sha256(BUNDLE/name)==digest,"Invalid "+name)
     require(len(read(BUNDLE/"inputs.json"))==50,"Article count")
     save(run/"identity.json",dict(orthrus=REV,mtp3=data["mtp3"],image=data["image"],step=500,
-        sources={p.name:node.plan.sha256(p) for p in node.HERE.glob("*.py")}))
+        compatibility=compatibility, sources={p.name:node.plan.sha256(p) for p in node.HERE.glob("*.py")}))
     return data["image"]
 
 
@@ -428,11 +446,17 @@ def replay_directory():
     return target
 
 
-def main(replay_only=False):
+def main(replay_only=False, orthrus_rev=None):
+    global REV, CLEAN
+    if orthrus_rev is not None:
+        require(replay_only, "clean-v2 only supports replay")
+        REV = clean_v2.revision(orthrus_rev)
+        CLEAN = True
+        require((ROOT/"revision.txt").read_text().strip() == REV, "Candidate revision mismatch")
     require(node.initial.command("hostname","-s")=="node8","node8 only")
     os.environ.update(CORE_PR27="1",CORE_PR28="1",CORE_MTP_BACKEND="pypto")
     with (BUNDLE/".campaign.lock").open("a") as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_EX if CLEAN else fcntl.LOCK_EX|fcntl.LOCK_NB)
         check_ports()
         node.initial.idle()
         run = replay_directory() if replay_only else Path(tempfile.mkdtemp(prefix="night-", dir=ROOT))
@@ -440,7 +464,11 @@ def main(replay_only=False):
         (ROOT / pointer).write_text(str(run) + "\n")
         if replay_only:
             print("Replay", run.name, flush=True)
-            freeze_anchor(Path((ROOT / "latest.txt").read_text().strip()), run)
+            anchor_root = BUNDLE / "tools-3f8396f" if CLEAN else ROOT
+            anchor = Path((anchor_root / "latest.txt").read_text().strip())
+            if CLEAN:
+                require(anchor.resolve().parent == anchor_root.resolve(), "Unexpected Stage A path")
+            freeze_anchor(anchor, run)
         image = stage(run)
         try:
             try:
@@ -503,6 +531,8 @@ if __name__=="__main__":
         status()
     elif len(sys.argv)==2 and sys.argv[1] in GROUPS:
         worker(sys.argv[1])
+    elif len(sys.argv) == 4 and sys.argv[1:3] == ["replay", "--orthrus-rev"]:
+        sys.exit(main(replay_only=True, orthrus_rev=sys.argv[3]))
     elif sys.argv[1:] == ["replay"]:
         sys.exit(main(replay_only=True))
     elif not sys.argv[1:]:

@@ -18,7 +18,7 @@ def update(path, pairs):
     path.write_text(text)
 
 
-def apply(root):
+def adapt_k32(root):
     config = root/'serving/orthrus/config.py'
     update(config, [
         ('TRAINED_BLOCK_SIZES = (16, 32)', 'BLOCK_WIDTH = 16\n', 'BLOCK_WIDTH = 16\nTRAINED_BLOCK_SIZES = (16, 32)\n'),
@@ -32,6 +32,10 @@ def apply(root):
         ('from .config import TRAINED_BLOCK_SIZES', 'from .config import BLOCK_WIDTH', 'from .config import TRAINED_BLOCK_SIZES'),
         ('manifest.get("block_size") not in TRAINED_BLOCK_SIZES','manifest.get("block_size") != BLOCK_WIDTH','manifest.get("block_size") not in TRAINED_BLOCK_SIZES'),
     ])
+
+
+def apply(root):
+    adapt_k32(root)
     update(root/'serving/orthrus/runtime.py', [
         ('self.accepted_histogram =', '        self.rounds = self.proposed = self.accepted = 0',
          '        self.rounds = self.proposed = self.accepted = 0\n        self.accepted_histogram = [0] * BLOCK_WIDTH'),

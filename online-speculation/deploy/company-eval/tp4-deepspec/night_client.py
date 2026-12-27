@@ -62,6 +62,8 @@ def server(port, long, orth):
         ),
         "Deployment mismatch",
     )
+    if orth and p.clean_v2.enabled():
+        p.clean_v2.check_config(cfg)
     os.execv(args[0], args)
 
 
