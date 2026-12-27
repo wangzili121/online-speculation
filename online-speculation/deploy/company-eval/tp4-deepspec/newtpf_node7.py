@@ -247,6 +247,10 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
     for src, dest in mounts:
         options.extend(["-v", str(src) + ":" + dest + ":ro"])
     options.extend(["-v", str(directory) + ":/work", "-w", "/work"])
+    if night and articles.get("jit"):
+        jit = articles["jit"]
+        jit.mkdir(parents=True, exist_ok=True)
+        options.extend(["-v", str(jit) + ":/work/jit:rw"])
     env = dict(PYTHON="/opt/orthrus-runtime/bin/python", PYTHONDONTWRITEBYTECODE="1",
                TORCH_DEVICE_BACKEND_AUTOLOAD="0", OMP_NUM_THREADS="4", HF_HUB_OFFLINE="1",
                TRANSFORMERS_OFFLINE="1", PYPTO_CACHE="1", PYPTO_CACHE_DIR="/work/jit",

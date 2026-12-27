@@ -166,6 +166,25 @@ def metrics(rows,begin,end,elapsed,arm):
                 cancelled=end["requests"]["cancelled"]-begin["requests"]["cancelled"])
 
 
+def warmup_long(url, namespace):
+    # 4096 + 512 spans two prefill chunks and ends on a 128-token page boundary.
+    prompt = list(range(1000, 1000 + 4608))
+    payload = dict(model="qwen38-tp4", prompt=prompt, temperature=0, ignore_eos=True,
+                   max_tokens=16, stream=False)
+    req = Request(url + "/v1/completions", json.dumps(payload).encode(),
+                  {"Content-Type": "application/json", HEADER: namespace})
+    opener = build_opener(ProxyHandler({}))
+    hits = []
+    for _ in range(2):
+        with opener.open(req, timeout=600) as response:
+            usage = json.load(response)["usage"]
+        require(usage["prompt_tokens"] == len(prompt) and usage["completion_tokens"] == 16,
+                "Incomplete long warmup")
+        hits.append(usage["prompt_tokens_details"]["cached_tokens"])
+    require(hits[0] == 0 and 0 < hits[1] <= len(prompt), "Long warmup prefix restore failed")
+    return dict(namespace=namespace, prompt_tokens=len(prompt), cached_tokens=hits)
+
+
 def worker(group, root=Path("/work"), service=None):
     from newtpf_phase1 import launch, request, STARTUP, ServiceProcess
     arm, job = os.environ["ARTICLE_ARM"],os.environ["ARTICLE_JOB"]
@@ -190,7 +209,9 @@ def worker(group, root=Path("/work"), service=None):
         proc.start()
         ready(proc.process, proc.base_url, STARTUP)
         if job != "A":
-            warmup(proc.base_url, int(job[1:]), "warmup-" + job)
+            namespace = "warmup-" + job
+            warmup(proc.base_url, int(job[1:]), namespace)
+            save(root/"warmup.json", warmup_long(proc.base_url, namespace))
         begin = request(proc.base_url,"/metrics")
         save(root/"before.json",begin)
         if orth:
@@ -254,6 +275,8 @@ def run_arm(run,group,job,arm,image):
     path = parent/group
     options = dict(night=True,job=job,arm=arm,revision=REV,client=BUNDLE/"client",
                    input=BUNDLE/"input",mtp3=BUNDLE/"mtp3",frozen=run/"frozen-article-requests.jsonl" if job!="A" else None)
+    if job != "A":
+        options["jit"] = run / "jit" / f"{group}-{arm}"
     peak = {}
     failures = []
     try:

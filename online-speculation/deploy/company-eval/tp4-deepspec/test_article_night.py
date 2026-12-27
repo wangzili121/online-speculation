@@ -249,6 +249,96 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(article.ready(Mock(poll=lambda: None), "url", 30, probe), {"pid": 1})
             self.assertEqual(probe.call_count, 3)
 
+    def test_jit_shared_only_within_group_and_arm(self):
+        node = article.node
+        head = self.root / "head"
+        head.mkdir()
+        article.save(head / "conversion.json", dict(training_step=500))
+        source = self.root / "source"
+        source.mkdir()
+        with (
+            patch.object(article, "BUNDLE", self.root),
+            patch.multiple(node, LOCK_DIR=self.root / "locks", CANDIDATE=source),
+            patch.object(
+                node.initial, "command", side_effect=lambda *a: "0-47" if a[0] != "docker" else ""
+            ),
+            patch.object(node, "check_ports"),
+            patch.object(node, "wait_bind"),
+            patch.object(node.subprocess, "run", return_value=Mock(returncode=0)),
+            patch.object(article, "wait_idle"),
+            patch.object(article, "sample", return_value=(True, {i: 1 for i in range(8)})),
+            patch.object(article.time, "sleep"),
+            patch("builtins.print"),
+        ):
+            (self.root / "mtp3").mkdir()
+            (self.run_dir / "frozen-article-requests.jsonl").touch()
+            for group, levels in article.GROUPS.items():
+                for arm in article.ARMS:
+                    cache = self.run_dir / "jit" / f"{group}-{arm}"
+                    for c in levels:
+                        job = f"C{c}"
+                        article.run_arm(self.run_dir, group, job, arm, "image")
+                        path = self.run_dir / job / arm / group
+                        argv = article.read(path / "launch.json")["argv"]
+                        self.assertEqual(
+                            [a for a in argv if a.endswith(":/work/jit:rw")],
+                            [str(cache) + ":/work/jit:rw"],
+                        )
+                        self.assertLess(
+                            argv.index(str(path) + ":/work"),
+                            argv.index(str(cache) + ":/work/jit:rw"),
+                        )
+                        self.assertIn("PYPTO_CACHE_DIR=/work/jit", argv)
+                        self.assertTrue(cache.is_dir())
+            self.assertEqual(len(list((self.run_dir / "jit").iterdir())), 4)
+
+    def test_long_warmup_uses_identical_aligned_tokens_and_checks_restore(self):
+        requests = []
+
+        def send(req, timeout):
+            requests.append(req)
+            hit = 0 if len(requests) == 1 else 4608
+            return io.BytesIO(
+                json.dumps(
+                    dict(
+                        usage=dict(
+                            prompt_tokens=4608,
+                            completion_tokens=16,
+                            prompt_tokens_details=dict(cached_tokens=hit),
+                        )
+                    )
+                ).encode()
+            )
+
+        with patch.object(article, "build_opener", return_value=Mock(open=send)):
+            result = article.warmup_long("http://localhost", "warmup-C8")
+            self.assertEqual(result["cached_tokens"], [0, 4608])
+            self.assertEqual(len(requests), 2)
+            self.assertEqual(requests[0].data, requests[1].data)
+            for req in requests:
+                self.assertEqual(req.full_url, "http://localhost/v1/completions")
+                self.assertEqual(req.get_header("X-pypto-cache-namespace"), "warmup-C8")
+            payload = json.loads(requests[0].data)
+            self.assertEqual(len(payload["prompt"]), 4608)
+            self.assertTrue(all(type(token) is int for token in payload["prompt"]))
+            self.assertEqual(payload["max_tokens"], 16)
+            self.assertIs(payload["stream"], False)
+            self.assertIs(payload["ignore_eos"], True)
+        miss = dict(
+            usage=dict(
+                prompt_tokens=4608,
+                completion_tokens=16,
+                prompt_tokens_details=dict(cached_tokens=0),
+            )
+        )
+        with patch.object(
+            article,
+            "build_opener",
+            return_value=Mock(open=lambda req, timeout: io.BytesIO(json.dumps(miss).encode())),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "prefix restore"):
+                article.warmup_long("http://localhost", "warmup-C8")
+
     def test_worker_warmup_precedes_before_metrics_and_clock(self):
         trace = []
         proc = Mock(
@@ -261,7 +351,21 @@ class ReplayTests(unittest.TestCase):
             launch=Mock(
                 side_effect=lambda *a: ["--speculative-method", "none", "--mtp-draft-count", "0"]
             ),
-            request=Mock(side_effect=lambda *args: trace.append("metrics") or {}),
+            request=Mock(
+                side_effect=lambda *args: trace.append("metrics")
+                or dict(
+                    tp4=dict(
+                        speculative=dict(
+                            dynamic_width=dict(widths=[4, 8, 16]),
+                            entropy_wave_packing=True,
+                            effective_prefix_entries=64,
+                            host_prefix_mirror_active=False,
+                            sharded_embedding=True,
+                        )
+                    ),
+                    scheduler=dict(decode_quota_min=0.4),
+                )
+            ),
             STARTUP=30,
             ServiceProcess=Mock(return_value=proc),
         )
@@ -278,12 +382,14 @@ class ReplayTests(unittest.TestCase):
         summary = dict(
             errors=0, cancelled=0, server_errors=0, failures={}, completed=220, length_diff=1
         )
-        for group, c in (("0123", 4), ("4567", 8)):
+        for group, c, arm in (("0123", 4, "mtp3"), ("4567", 8, "orthrus")):
             trace.clear()
+            cfg["mtp_draft_count"] = 3 if arm == "mtp3" else 0
+            summary["rounds"] = 1
             root = self.root / group
             root.mkdir()
             env = dict(
-                ARTICLE_JOB="C" + str(c), ARTICLE_ARM="mtp3", SOURCE_REV=article.node.initial.MTP3
+                ARTICLE_JOB="C" + str(c), ARTICLE_ARM=arm, SOURCE_REV=article.node.initial.MTP3
             )
             with (
                 patch.dict(sys.modules, newtpf_phase1=api),
@@ -291,6 +397,7 @@ class ReplayTests(unittest.TestCase):
                 patch.object(article.subprocess, "check_output", return_value=json.dumps(cfg)),
                 patch.object(article, "ready", side_effect=lambda *a: trace.append("ready")),
                 patch.object(article, "warmup", side_effect=lambda *a: trace.append(a)),
+                patch.object(article, "warmup_long", side_effect=lambda *a: trace.append(a) or {}),
                 patch.object(
                     article, "replay", side_effect=lambda *a: trace.append("replay") or []
                 ),
@@ -308,6 +415,7 @@ class ReplayTests(unittest.TestCase):
                 [
                     "ready",
                     ("url", c, "warmup-C" + str(c)),
+                    ("url", "warmup-C" + str(c)),
                     "metrics",
                     "clock",
                     "replay",
