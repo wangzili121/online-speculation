@@ -6,8 +6,8 @@ import re
 import subprocess
 import sys
 
-if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--article"):
-    raise ValueError("Expected full commit and optional --article")
+if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--article", "--hot")):
+    raise ValueError("Expected full commit and optional --article or --hot")
 rev = sys.argv[1]
 if not re.fullmatch("[0-9a-f]{40}", rev):
     raise ValueError("full commit required")
@@ -57,6 +57,7 @@ files = {
     "tp4-deepspec/test_relay.py": "d92c5961aba69c296385cba79f4f344c9d48ab9b6140da449064cf4e0c9d8c7b",
     "tp4-deepspec/stop_legacy.py": "bf2eb114cb4b2b5b4d40487d39383f35a2e5634b3961c7d30413a535d5024ab7",
     "tp4-deepspec/v3_status.py": "c8c20031e7d3b8629f7e431f7c7e82591264c4e835b059520771312c483b0937",
+    "tp4-deepspec/v3_hot.py": "ebe415a15ac3af58062b042457e1603f69f0d7f589087f244c8f6d69015543b4",
     "tp4-deepspec/s4_repair.py": "a0da4d32aae364f4279e7ef68f5247e600c6adafeaf1cc285149ff080eb8afe8",
 }
 
@@ -82,6 +83,10 @@ if sys.argv[2:] == ["--article"]:
              "native_mtp.py", "cpu_layout.py", "ultimate-compat.py", "agentx-scheduler-metrics.py", "clean_v2.py")
     files = {"tp4-deepspec/" + name: files["tp4-deepspec/" + name] for name in names}
     scripts = ("article_night.sh",)
+elif sys.argv[2:] == ["--hot"]:
+    name = "tp4-deepspec/v3_hot.py"
+    files = {name: files[name]}
+    scripts = ()
 with ThreadPoolExecutor(5) as pool:
     list(pool.map(fetch, files))
 for script in scripts:
