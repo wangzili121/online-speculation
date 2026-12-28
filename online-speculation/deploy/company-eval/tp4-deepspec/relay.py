@@ -27,6 +27,21 @@ ANCHORS = {
                "throughput_32k-high_entropy/c4", "throughput_100k-high_entropy/c16"),
     "fixed": ("cold-prefill-131072-c32",),
 }
+FINAL_REV = "8e516b695541a6b925a75abc7d75998eda8b4824"
+QUICK = {
+    "static": (
+        "gsm8k/c4", "gsm8k/c16", "mt-bench/c16", "aime25/c16",
+        "throughput_32k-low_entropy/c4", "throughput_32k-low_entropy/c16",
+        "throughput_32k-high_entropy/c16",
+        "math500/c32", "livecodebench/c32", "alpaca/c32", "arena-hard-v2/c16",
+        "arena-hard-v2/c32", "throughput_32k-high_entropy/c4",
+        "throughput_32k-high_entropy/c32", "throughput_100k-high_entropy/c16",
+        "gsm8k/c1", "gsm8k/c8", "humaneval/c1", "throughput_32k-low_entropy/c1",
+        "throughput_32k-low_entropy/c32", "longswe-32k/c1", "longswe-128k/c8",
+    ),
+    "fixed": ("initial-concurrency1-isl128", "cold-prefill-131072-c32",
+              "warm-prefix-66560-c32", "normal-isl32768-concurrency32"),
+}
 SOURCE = "pypto-serving-qwen3.8-27B-tp4"
 REPO = "https://github.com/wangzili121/Qwen3.8-27B.git"
 NODE8 = "root@7.150.0.37"
@@ -47,10 +62,11 @@ def completed(prior):
 
 
 @contextmanager
-def handoff(prior):
+def handoff(prior, *, direct=False):
     """Use the original supervisor's locks without creating or truncating any files."""
     paths = [initial.RUN / ".night.lock", initial.RUN / ".campaign.lock"]
-    print("Waiting for S3/S4, campaign release and eight idle cards", flush=True)
+    if not direct:
+        print("Waiting for S3/S4, campaign release and eight idle cards", flush=True)
     while True:
         with ExitStack() as stack:
             try:
@@ -60,8 +76,15 @@ def handoff(prior):
                     handle = stack.enter_context(path.open("rb"))
                     fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                pass
+                require(not direct, "Campaign still holds the lock")
             else:
+                if direct:
+                    initial.idle()
+                    night.check_ports()
+                    for port in night.PORT.values():
+                        night.wait_bind(port)
+                    yield
+                    return
                 if completed(prior):
                     try:
                         initial.idle()
@@ -180,6 +203,77 @@ def checkpoint(prior, raw, step):
     return head, node.verify_head(head, raw, step)
 
 
+def full_plan(prior):
+    report = dict(prior=str(prior), quick=QUICK, points=[])
+    for key, count, quick_count in (("static", 74, 22), ("fixed", 15, 4)):
+        names = [x["name"] for x in night.PLAN[key]]
+        require(len(names) == len(set(names)) == count and
+                len(QUICK[key]) == len(set(QUICK[key])) == quick_count and
+                set(QUICK[key]) <= set(names), "Invalid final matrix: " + key)
+        report[key] = names
+    return report
+
+
+def check_baseline(point, key, prior, data):
+    """Validate only the historical MTP3 arm against this campaign's frozen inputs."""
+    name, group = point["name"], point["group"]
+    require(data["revision"] == initial.MTP3 and data["training_step"] == 200
+            and data["arm"] == "mtp3" and data["group"] == group, "identity")
+    rate = data["tok_s"]
+    require(type(rate) in (float, int) and math.isfinite(rate) and rate > 0, "throughput")
+    if key == "static":
+        lengths = night.BASE / "lengths" / (point["dataset"] + ".json")
+        require(data["lengths"] == sha256(lengths) and data["origin"] == "frozen"
+                and data["output_len_diff"] == 0, "frozen_lengths")
+        require(name != "gsm8k/c4", "cold_spike")
+    else:
+        directory = Path(data["directory"]).resolve(strict=True)
+        require(directory.is_relative_to((prior / "night" / group).resolve())
+                and directory.name == name, "validation_path")
+        validation = directory / "validation.json"
+        require(not validation.is_symlink() and read(validation)["passed"] is True, "validation")
+    if key == "static" or "first_batch_ttft_ms_mean" in data:
+        first, rest = data["first_batch_ttft_ms_mean"], data["remaining_ttft_ms_mean"]
+        require(type(first) in (int, float) and math.isfinite(first) and first > 0, "invalid_ttft")
+        if rest is None:
+            require(key == "static" and data["requests"] == point["concurrency"], "missing_ttft")
+        else:
+            require(type(rest) in (int, float) and math.isfinite(rest) and rest > 0, "invalid_ttft")
+            require(not (first >= 3 * rest and first - rest >= 1000), "cold_spike")
+    if key == "fixed":
+        return {"validation_sha256": sha256(validation)}
+    return {"lengths_sha256": data["lengths"], "single_batch": rest is None}
+
+
+def import_mtp3(prior):
+    """Copy verified slots only. S2 and every Orthrus slot must be measured here."""
+    manifest = read(night.R / "manifest.json")
+    manifest.update(reused_mtp3_from=str(prior), reused_mtp3=[], rerun_mtp3=[])
+    for key in ("static", "fixed"):
+        for point in night.PLAN[key]:
+            name, group = point["name"], point["group"]
+            src = prior / "night" / group / "done" / "mtp3" / (name + ".json")
+            dest = night.paired(group, point)[0]
+            item = dict(stage=key, group=group, name=name, source=str(src))
+            try:
+                require(not src.is_symlink() and src.resolve(strict=True).is_relative_to(prior.resolve()),
+                        "source_path")
+                raw = src.read_bytes()
+                data = json.loads(raw)
+                item.update(check_baseline(point, key, prior, data))
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, OverflowError) as exc:
+                item["reason"] = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+                manifest["rerun_mtp3"].append(item)
+                continue
+            require(not dest.exists(), "Unexpected existing MTP3 slot")
+            night.save(dest, data)
+            item.update(sha256=sha256(src), target_sha256=sha256(dest))
+            manifest["reused_mtp3"].append(item)
+    night.save(night.R / "manifest.json", manifest)
+    print("MTP3 S3/S4 reused", len(manifest["reused_mtp3"]),
+          "fresh", len(manifest["rerun_mtp3"]), flush=True)
+
+
 def prepare(args, prior, root):
     head_dir = args.head_dir.resolve(strict=True)
     raw = initial.head_identity(expected_step=args.step, head_dir=head_dir)
@@ -187,22 +281,27 @@ def prepare(args, prior, root):
     subprocess.run(["bash", "setup.sh", "--check-runtime", image], cwd=node.HERE, check=True)
     head, meta = checkpoint(prior, raw, args.step)
     node.verify_blueprint(node.BLUEPRINT, read(node.HERE / "newtpf_blueprint.json"))
-    report = (scan(prior, night.PLAN, ANCHORS) if args.step == 200
-              else dict(prior=str(prior), static=[], fixed=[], points=[]))
-    if args.step == 200:
-        # Historical lookup uses the original matrix. Only the new pair moves to 4567.
-        report["retest_groups"] = {"throughput_100k-high_entropy/c16": "4567"}
-    print("Retest pairs", len(report["static"]), len(report["fixed"]),
+    if getattr(args, "full_v3", False):
+        report = full_plan(prior)
+    else:
+        report = (scan(prior, night.PLAN, ANCHORS) if args.step == 200
+                  else dict(prior=str(prior), static=[], fixed=[], points=[]))
+        if args.step == 200:
+            # Historical lookup uses the original matrix. Only the new pair moves to 4567.
+            report["retest_groups"] = {"throughput_100k-high_entropy/c16": "4567"}
+    print("Planned pairs", len(report["static"]), len(report["fixed"]),
           "unavailable arms", sum("unavailable" in p for p in report["points"]), flush=True)
     root.mkdir(mode=0o700)
     night.save(root / "retest.json", report)
     night.save(root / "manifest.json", dict(host="node7", head=raw, orthrus=args.orthrus_rev,
                mtp3=initial.MTP3, blueprint=initial.BLUEPRINT, prior=str(prior)))
-    os.environ.update(NIGHT_CLEAN_REV=args.orthrus_rev, NIGHT_RUN_TAG="v2", NIGHT_STEP=str(args.step),
+    tag = "v3" if "quick" in report else "v2"
+    os.environ.update(NIGHT_CLEAN_REV=args.orthrus_rev, NIGHT_RUN_TAG=tag, NIGHT_STEP=str(args.step),
                       NIGHT_RESULTS_DIR=str(root), NIGHT_HEAD_DIR=str(head_dir), NIGHT_SUPPLEMENT="0",
                       **night.COMMON)
     initial.HEAD = head_dir
-    night.configure("v2", args.step, root)
+    os.environ.pop("NIGHT_PHASE", None)
+    night.configure(tag, args.step, root)
     for group in night.GROUPS:
         (night.BASE / group).mkdir(parents=True)
     (root / "night.pid").write_text(str(os.getpid()))
@@ -218,50 +317,81 @@ def prepare(args, prior, root):
     night.save(root / "service-identity.json", dict(source=args.orthrus_rev, head=str(head),
                image=image, training_step=args.step, input_rank_sha256=meta["input_rank_sha256"],
                compatibility=compatibility, files=files))
+    if "quick" in report:
+        night.reuse_lengths()
+        import_mtp3(prior)
     return head, image
 
 
-def run_stages(head, image):
+def run_full():
+    """Keep one complete matrix on disk, with disjoint phase filters in every worker."""
+    results = []
+    for phase, stages in (("quick", (3, 4)), ("agentx", (2,)), ("remaining", (3, 4))):
+        os.environ["NIGHT_PHASE"] = phase
+        night.save(night.R / "progress.json", dict(phase=phase, results=results))
+        for stage in stages:
+            status = night.stage_run(stage)
+            results.append(dict(phase=phase, stage=stage, status=status))
+            night.save(night.R / "progress.json", dict(phase=phase, results=results))
+    os.environ.pop("NIGHT_PHASE", None)
+    night.save(night.R / "progress.json", dict(phase="complete", results=results))
+    return [row["status"] for row in results]
+
+
+def run_stages(head, image, *, full_v3=False):
     night.record(0, "all", "wait-phase1", "running")
     try:
         node.run_phase1(head, image)
         night.preflight()
         night.record(0, "all", "S0 384/384", "passed", training_step=night.STEP)
         night.record(1, "all", "stage", "skipped")
-        results = [night.stage_run(2)]
-        for stage, key in ((3, "static"), (4, "fixed")):
-            if night.PLAN[key]:
-                results.append(night.stage_run(stage))
-            else:
-                night.record(stage, "all", "stage", "skipped")
+        if full_v3:
+            results = run_full()
+        else:
+            results = [night.stage_run(2)]
+            for stage, key in ((3, "static"), (4, "fixed")):
+                if night.PLAN[key]:
+                    results.append(night.stage_run(stage))
+                else:
+                    night.record(stage, "all", "stage", "skipped")
         require(all(status == "passed" for status in results), "See final-summary.txt for incomplete pairs")
     except Exception as exc:
         night.record(0, "all", "relay", "failed", error=type(exc).__name__)
         raise
     finally:
         summary = night.overview()
+        if full_v3 and (night.R / "progress.json").is_file():
+            progress = read(night.R / "progress.json")
+            manifest = read(night.R / "manifest.json")
+            summary += f"\nMTP3 S3/S4 reused={len(manifest['reused_mtp3'])} fresh={len(manifest['rerun_mtp3'])}"
+            summary += "\n" + " ".join(
+                f"{row['phase']}/S{row['stage']}={row['status']}" for row in progress["results"])
         (night.R / "final-summary.txt").write_text(summary + "\n")
 
 
 def node7(args):
     clean_v2.revision(args.orthrus_rev)
     steps = getattr(args, "steps", None) or (args.step,)
+    full_v3 = getattr(args, "full_v3", False)
     require(steps in ((200,), (500,), (200, 500)), "Expected 200, 500 or 200,500")
+    if full_v3 or args.orthrus_rev == FINAL_REV:
+        require(full_v3 and steps == (200,) and args.orthrus_rev == FINAL_REV,
+                "Final campaign requires --full-v3 and Step 200")
     require(len(steps) == 1 or not (args.head_dir or args.results_dir),
             "Dual runs use the two standard head and results directories")
     jobs = []
     for step in steps:
-        prefix = f"eval-step{step}-v2-"
+        prefix = f"eval-step{step}-" + ("v3-" if full_v3 else "v2-")
         root = args.results_dir or initial.RESULTS / (prefix + "20261228")
         require(root.is_absolute() and root.parent.resolve() == initial.RESULTS.resolve()
                 and not root.exists() and not root.is_symlink() and root.name.startswith(prefix),
                 "Use a fresh " + prefix + "* results directory")
         head_dir = args.head_dir or initial.WORK.parent / f"best_tpf_draft_step_{step}"
-        job = argparse.Namespace(step=step, head_dir=head_dir, orthrus_rev=args.orthrus_rev)
+        job = argparse.Namespace(step=step, head_dir=head_dir, orthrus_rev=args.orthrus_rev, full_v3=full_v3)
         jobs.append((job, PRIOR if step == 200 else initial.RUN, root))
     failed = []
     matrix = night.PLAN
-    with handoff(PRIOR):
+    with handoff(PRIOR, direct=full_v3):
         for job, prior, root in jobs:
             night.check_ports()
             initial.idle()
@@ -271,7 +401,7 @@ def node7(args):
             try:
                 head, image = prepare(job, prior, root)
                 with night.lock(root / ".campaign.lock"):
-                    run_stages(head, image)
+                    run_stages(head, image, full_v3=full_v3)
             except Exception as exc:
                 failed.append(job.step)
                 print("Step", job.step, "failed", night.brief(exc), flush=True)
@@ -310,7 +440,8 @@ def transfer_head(tmp):
 
 def node8(rev, steps=(500,)):
     """Publish separate tools directories and start one lock-owning replay supervisor."""
-    require(steps in ((500,), (500, 200)), "Expected 500 or 500,200")
+    require(steps in ((200,), (500,), (500, 200)), "Expected 200, 500 or 500,200")
+    require(rev != FINAL_REV or steps == (200,), "Final revision requires Step 200 only")
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", NODE8]
     target = BUNDLE / ("tools-clean-v2-" + rev)
     with tempfile.TemporaryDirectory(dir=initial.WORK) as tmp:
@@ -328,14 +459,18 @@ def node8(rev, steps=(500,)):
 cd "$1"
 sha256sum -c - <<'CHECKSUMS'
 """ + checksums + """CHECKSUMS
-test ! -e "$4-step500"
-mkdir step500
-tar -xzf package.tgz -C step500
-test "$(cat step500/revision.txt)" = "$3"
-python3 -B -c 'import sys; sys.path.insert(0,"step500/eval"); import article_night'
+first=${2%%,*}
+for step in ${2//,/ }; do
+    test ! -e "$4-step$step"
+done
+mkdir "step$first"
+tar -xzf package.tgz -C "step$first"
+test "$(cat "step$first/revision.txt")" = "$3"
+python3 -B -c 'import sys; sys.path.insert(0,sys.argv[1]+"/eval"); import article_night' "step$first"
 if [[ "$2" = 500,200 ]]; then
-    test ! -e "$4-step200"
     cp -a step500 step200
+fi
+if [[ "$2" = 200 || "$2" = 500,200 ]]; then
     mkdir step200/head
     mv tp4.json manifest.json conversion.json rank0.safetensors rank1.safetensors step200/head/
     python3 -B -c 'import sys; sys.path.insert(0,"step200/eval"); import newtpf_node7 as n; h=n.Path("step200/head"); n.verify_head(h,n.read(h/"tp4.json"),200)'
@@ -344,9 +479,9 @@ for step in ${2//,/ }; do
     mv -Tn "step$step" "$4-step$step"
     test ! -e "step$step"
 done
-cd "$4-step500"
+cd "$4-step$first"
 nohup python3 -B -u eval/article_night.py replay --orthrus-rev "$3" --steps "$2" </dev/null >replay.log 2>&1 &
-echo "node8 PID=$! $4-step500/replay.log"
+echo "node8 PID=$! $4-step$first/replay.log"
 """
         subprocess.run(ssh + ["bash", "-s", "--", stage, ",".join(map(str, steps)), rev, str(target)],
                        input=script, text=True, check=True)
@@ -356,6 +491,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--orthrus-rev", required=True, type=clean_v2.revision)
     parser.add_argument("--node8", action="store_true")
+    parser.add_argument("--full-v3", action="store_true", help="Direct Step 200 full matrix on node7")
     parser.add_argument("--head-dir", type=Path)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--step", type=int, choices=(200, 500))
@@ -367,7 +503,7 @@ def main():
     if args.steps:
         args.steps = tuple(map(int, args.steps.split(",")))
     if args.node8:
-        require(not any((args.step, args.head_dir, args.results_dir)), "node8 uses the sealed checkpoints")
+        require(not any((args.step, args.head_dir, args.results_dir, args.full_v3)), "node8 uses the sealed checkpoints")
         node8(args.orthrus_rev, args.steps or (500,))
     else:
         require(args.steps or args.step, "Expected --steps 200,500 or a single --step")

@@ -429,15 +429,16 @@ def stage(run):
     require((ROOT/"revision.txt").read_text().strip()==REV, "Candidate revision")
     require(all((BUNDLE/"model"/name).is_file() and not (BUNDLE/"model"/name).is_symlink()
                 for name in read(BUNDLE/"modelscope-shards.json")["shards"]), "Model shards not linked")
-    require(data["mtp3"]==node.initial.MTP3 and read(BUNDLE/"head/conversion.json")["training_step"]==500,"Pins")
+    require(data["mtp3"]==node.initial.MTP3, "MTP3 revision")
+    head = head_dir()
     require(node.plan.sha256(BUNDLE/"bundle.json")==read(BUNDLE/"verified.json")["bundle"],"Bundle identity")
     for name,digest in data["files"].items():
-        if name.startswith(("head/","input/","mtp3/","client/")):
+        if name.startswith(("input/","mtp3/","client/")) or (name.startswith("head/") and head == BUNDLE/"head"):
             require(node.plan.sha256(BUNDLE/name)==digest,"Invalid "+name)
     require(len(read(BUNDLE/"inputs.json"))==50,"Article count")
-    head = head_dir()
     if head == BUNDLE / "head":
         meta = read(head / "conversion.json")
+        require(meta["training_step"] == 500, "Step 500 identity")
     else:
         meta = node.verify_head(head, read(head / "tp4.json"), 200)
     save(run/"identity.json",dict(orthrus=REV,mtp3=data["mtp3"],image=data["image"],
@@ -472,7 +473,7 @@ def main(replay_only=False, orthrus_rev=None, steps=None):
         fcntl.flock(lock, fcntl.LOCK_EX if CLEAN else fcntl.LOCK_EX|fcntl.LOCK_NB)
         if steps is None:
             return run_locked(replay_only)[1]
-        require(CLEAN and steps in ((500,), (500, 200)), "Expected Step 500 or 500,200")
+        require(CLEAN and steps in ((200,), (500,), (500, 200)), "Expected 200, 500 or 500,200")
         first = None
         failed = 0
         for step in steps:

@@ -811,9 +811,18 @@ def compare(g, x):
     return report["passed"]
 
 
+def phase_points(key):
+    """The supervisor and unit subprocesses share the same immutable full matrix."""
+    phase = os.getenv("NIGHT_PHASE") if os.getenv("NIGHT_CLEAN_REV") else None
+    if key == "windows" or phase not in ("quick", "remaining"):
+        return PLAN[key]
+    quick = set(read(R / "retest.json")["quick"][key])
+    return [x for x in PLAN[key] if (x["name"] in quick) == (phase == "quick")]
+
+
 def batches(stage, g):
     key = {2: "windows", 3: "static", 4: "fixed"}[stage]
-    cells = [x for x in PLAN[key] if x["group"] == g]
+    cells = [x for x in phase_points(key) if x["group"] == g]
     for profile in ("long", "short"):
         rows = [x for x in cells if (x["profile"]["context"] == 262144) == (profile == "long")]
         if not rows:
@@ -966,7 +975,7 @@ def lane(stage, g):
             record(stage, g, p + "-" + a, "failed", error=brief(exc))
             statuses.append("failed")
     if stage == 4:
-        for x in PLAN["fixed"]:
+        for x in phase_points("fixed"):
             if x["group"] != g:
                 continue
             status = "failed"
@@ -1233,7 +1242,9 @@ def stage_run(stage):
         elif stage == 5:
             status = ais()
         else:
-            if stage == 3 and not SUPPLEMENT:
+            if stage == 3 and not SUPPLEMENT and not (
+                os.getenv("NIGHT_CLEAN_REV") and os.getenv("NIGHT_PHASE") in ("quick", "remaining")
+            ):
                 reuse_lengths()
             with futures.ThreadPoolExecutor(2) as pool:
                 workers = [pool.submit(lane, stage, g) for g in GROUPS]

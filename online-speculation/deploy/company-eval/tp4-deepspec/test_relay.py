@@ -14,10 +14,12 @@ from unittest.mock import Mock, patch
 
 import article_night as article
 import clean_v2
+import stop_legacy
 with patch.dict(os.environ), patch.dict(sys.modules):
     sys.modules.pop("blueprint", None)
     import night
     import relay
+    import v3_status
 
 REV = "a" * 40
 
@@ -261,6 +263,144 @@ class Relay(unittest.TestCase):
             relay.run_stages(self.root, "image")
             self.assertEqual([x.args[0] for x in stage.call_args_list], [2, 4])
 
+    def test_direct_v3_without_prior_summary_and_with_live_child_filters(self):
+        raw, head, cache = self.build_head(200, self.prior)
+        args = SimpleNamespace(steps=(200,), orthrus_rev=relay.FINAL_REV, head_dir=head,
+                               results_dir=None, full_v3=True)
+        def fetch(rev, dest):
+            self.assertEqual(rev, relay.FINAL_REV)
+            night.save(dest / "source.json", dict(rev=rev))
+
+        def greedy(head_path, image):
+            self.assertEqual((head_path, image), (cache, "image"))
+            for group, tokens in zip(night.GROUPS, (256, 128)):
+                night.save(night.PH / group / "greedy.json", dict(tokens=tokens, mismatches=[], text_errors=[]))
+
+        scheduled = []
+        def step(s, g, task, args, limit):
+            phase = os.environ["NIGHT_PHASE"]
+            profile, arm = args[-2:]
+            rows = next(rows for p, a, rows in night.batches(s, g) if (p, a) == (profile, arm))
+            scheduled.extend((phase, s, arm, x["name"]) for x in rows)
+            return "partial" if phase == "quick" and s == 3 and arm == "orthrus" else "passed"
+
+        with patch.object(relay, "PRIOR", self.prior), patch.object(relay.initial, "idle"), \
+             patch.object(night, "check_ports"), patch.object(night, "wait_bind") as bind, \
+             patch.object(relay.initial, "head_identity", return_value=raw), \
+             patch.object(relay.node, "verify_blueprint"), patch.object(relay, "fetch", side_effect=fetch), \
+             patch.object(clean_v2, "prepare", return_value={}), patch.object(relay.node, "run_phase1", side_effect=greedy), \
+             patch.object(night, "cmd", return_value="image"), patch.object(subprocess, "run"), \
+             patch.object(night, "reuse_lengths") as lengths, patch.object(night, "step", side_effect=step), \
+             patch.object(night, "cleanup"), patch.object(relay, "completed") as completed:
+            with self.assertRaisesRegex(RuntimeError, "incomplete pairs"):
+                relay.node7(args)
+            completed.assert_not_called()
+            self.assertEqual([x.args[0] for x in bind.call_args_list], [18070, 19070])
+            lengths.assert_called_once()
+        self.assertEqual(night.R, self.root / "eval-step200-v3-20261228")
+        self.assertFalse((self.prior / "final-summary.txt").exists())
+        self.assertEqual(len(scheduled), 182)
+        self.assertEqual(len({(stage, arm, name) for _, stage, arm, name in scheduled}), 182)
+        for phase, s, count in (("quick", 3, 22), ("quick", 4, 4), ("agentx", 2, 2),
+                                ("remaining", 3, 52), ("remaining", 4, 11)):
+            rows = [(arm, name) for p, stage, arm, name in scheduled if p == phase and stage == s]
+            self.assertEqual(len(rows), count * 2)
+            self.assertEqual({a for a, _ in rows}, {"mtp3", "orthrus"})
+            if phase == "quick":
+                self.assertEqual({n for _, n in rows}, set(relay.QUICK["static" if s == 3 else "fixed"]))
+        self.assertEqual([x["stage"] for x in night.read(night.R / "progress.json")["results"]], [3, 4, 2, 3, 4])
+        self.assertTrue((night.R / "final-summary.txt").is_file())
+        self.assertEqual(len(night.read(night.BASE / "matrix.json")["static"]), 74)
+        self.assertEqual(len(night.read(night.BASE / "matrix.json")["fixed"]), 15)
+        command = ("import sys, newtpf_phase0 as p; p.RESULTS=p.Path(sys.argv[1]); "
+                   "import night; night.configure('v3',200,p.Path(sys.argv[2])); "
+                   "print(len(night.phase_points('static')),len(night.phase_points('fixed')))")
+        for phase, expected in (("quick", "22 4"), ("remaining", "52 11")):
+            out = subprocess.check_output([sys.executable, "-B", "-c", command, str(self.root), str(night.R)],
+                                          cwd=night.HERE, env=dict(os.environ, NIGHT_PHASE=phase), text=True)
+            self.assertEqual(out.strip(), expected)
+        with patch("builtins.print") as output:
+            v3_status.progress(night.R)
+        self.assertLessEqual(output.call_count, 9)
+
+    def test_plan_b_only_imports_valid_mtp3_and_skips_remeasurement(self):
+        night.configure("v3", 200, self.result)
+        night.save(night.R / "manifest.json", dict(orthrus=relay.FINAL_REV))
+        night.save(night.R / "retest.json", relay.full_plan(self.prior))
+        cases = {x["name"]: x for key in ("static", "fixed", "windows") for x in night.PLAN[key]}
+
+        def source(name, **kw):
+            x = cases[name]
+            g = x["group"]
+            src = self.prior / "night" / g / "done/mtp3" / (name + ".json")
+            data = dict(group=g, arm="mtp3", training_step=200, revision=relay.initial.MTP3, tok_s=50)
+            if "dataset" in x:
+                vec = night.BASE / "lengths" / (x["dataset"] + ".json")
+                night.save(vec, dict(origin="frozen"))
+                data.update(lengths=night.sha256(vec), origin="frozen", output_len_diff=0,
+                            requests=64, first_batch_ttft_ms_mean=500, remaining_ttft_ms_mean=300)
+            elif "case" in x:
+                folder = self.prior / "night" / g / "out" / name
+                data["directory"] = str(folder)
+                night.save(folder / "validation.json", dict(passed=kw.pop("passed", True), metrics={}))
+            data.update(kw)
+            night.save(src, data)
+            return src
+
+        source("gsm8k/c1")
+        source("gsm8k/c4", first_batch_ttft_ms_mean=18700)
+        source("gsm8k/c8", first_batch_ttft_ms_mean=1500, remaining_ttft_ms_mean=500)
+        source("gsm8k/c16", first_batch_ttft_ms_mean=1499, remaining_ttft_ms_mean=500)
+        source("gsm8k/c32", revision=REV)
+        source("math500/c1", tok_s=0)
+        source("math500/c4", group="bad")
+        source("math500/c8", lengths="different")
+        source("longswe-32k/c32", requests=32, remaining_ttft_ms_mean=None)
+        source("initial-concurrency1-isl128")
+        source("cold-prefill-131072-c32", passed=False)
+        source("agentx-1800")
+        before = {p: p.read_bytes() for p in self.prior.rglob("*.json")}
+        relay.import_mtp3(self.prior)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.prior.rglob("*.json")})
+        manifest = night.read(night.R / "manifest.json")
+        self.assertEqual(manifest["reused_mtp3_from"], str(self.prior))
+        imported = {x["name"] for x in manifest["reused_mtp3"]}
+        self.assertEqual(imported, {"gsm8k/c1", "gsm8k/c16", "longswe-32k/c32", "initial-concurrency1-isl128"})
+        self.assertEqual(len(manifest["rerun_mtp3"]), 85)
+        for item in manifest["reused_mtp3"]:
+            self.assertEqual(night.sha256(Path(item["source"])), item["sha256"])
+            self.assertFalse(night.paired(item["group"], cases[item["name"]])[1].exists())
+        self.assertFalse(night.paired("0123", cases["agentx-1800"])[0].exists())
+        for name in ("gsm8k/c4", "gsm8k/c8", "cold-prefill-131072-c32"):
+            self.assertFalse(night.paired(cases[name]["group"], cases[name])[0].exists())
+        with patch.object(night, "boot") as boot:
+            for name in imported:
+                row = cases[name]
+                stage = 3 if "dataset" in row else 4
+                self.assertEqual(night.unit(stage, row["group"], "long", "mtp3", [row]), 0)
+            boot.assert_not_called()
+
+    def test_direct_rejects_busy_lock_or_cards(self):
+        with (self.old / ".campaign.lock").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(RuntimeError, "holds the lock"), relay.handoff(self.prior, direct=True):
+                self.fail()
+        with patch.object(relay.initial, "idle", side_effect=RuntimeError("busy")), \
+             self.assertRaisesRegex(RuntimeError, "busy"), relay.handoff(self.prior, direct=True):
+            self.fail()
+
+    def test_stop_legacy_scope(self):
+        expected = {"newtpf.overnight=" + str(self.prior / "night" / g) for g in night.GROUPS}
+        expected.update("qwen38.deepspec.run=" + str(self.prior / "phase1" / g) for g in night.GROUPS)
+        self.assertEqual(set(stop_legacy.labels([self.prior])), expected)
+        with patch.object(stop_legacy, "argv", return_value=["python3", "unrelated.py"]):
+            with self.assertRaisesRegex(RuntimeError, "identity"):
+                stop_legacy.supervisor(123, self.root / "night.py", ["run"])
+        with patch.object(stop_legacy, "containers", side_effect=[["old"], [], []] + [[]]*6), \
+             patch.object(subprocess, "run", return_value=Mock(returncode=0)) as docker:
+            stop_legacy.stop_containers([self.prior])
+            self.assertEqual(docker.call_args.args[0], ["docker", "stop", "-t", "45", "old"])
+
     def test_metrics_without_legacy_fields(self):
         cfg = dict(tp=4, dp=1, ep=1, max_model_len=262144, max_num_seqs=32, max_num_batched_tokens=4096,
                    kv_page_tokens=128, kv_pool_tokens=1835008, kv_admission_budget_tokens=1835008,
@@ -356,6 +496,34 @@ class Relay(unittest.TestCase):
         for name in ("anchor.json", "frozen-article-requests.jsonl"):
             self.assertEqual((runs[0] / name).read_bytes(), (runs[1] / name).read_bytes())
 
+    def test_step200_only_replay_never_uses_step500_head(self):
+        base = self.root / "bundle"
+        anchor = base / "tools-3f8396f/night-old"
+        anchor.mkdir(parents=True)
+        (anchor.parent / "latest.txt").write_text(str(anchor))
+        root = base / f"tools-clean-v2-{relay.FINAL_REV}-step200"
+        root.mkdir()
+        (root / "revision.txt").write_text(relay.FINAL_REV)
+        calls = []
+
+        def freeze(source, run):
+            self.assertEqual(source, anchor)
+            (run / "frozen-article-requests.jsonl").touch()
+
+        def pair(run, group, job, image):
+            calls.append((article.head_dir(), job))
+            night.save(run / job / "pair.json", dict(job=job, group=group, arms={}, status="passed"))
+
+        with patch.multiple(article, ROOT=root, BUNDLE=base, REV=article.REV, CLEAN=False), \
+             patch.object(relay.initial, "command", return_value="node8"), patch.object(relay.initial, "idle"), \
+             patch.object(article, "check_ports"), patch.object(article, "stage", return_value="image"), \
+             patch.object(article, "freeze_anchor", side_effect=freeze), patch.object(article, "paired", side_effect=pair):
+            self.assertEqual(article.main(True, relay.FINAL_REV, (200,)), 0)
+        self.assertEqual({p for p, _ in calls}, {root / "head"})
+        self.assertEqual({job for _, job in calls}, {"C1", "C4", "C8", "C16", "C32"})
+        self.assertEqual(len(calls), 5)
+        self.assertFalse((base / f"tools-clean-v2-{relay.FINAL_REV}-step500").exists())
+
     def test_step200_transfer_checks_hashes_and_remote_command(self):
         raw, _, head = self.build_head(200, self.prior)
         work = self.root / "work"
@@ -377,10 +545,15 @@ class Relay(unittest.TestCase):
             self.assertIn(night.sha256(head / "rank0.safetensors"), script)
             self.assertLess(script.index("sha256sum -c"), script.index("nohup"))
             self.assertNotIn("github.com", script)
+            relay.node8(relay.FINAL_REV, (200,))
+            solo = run.call_args
+            self.assertEqual(solo.args[0][-3:-1], ["200", relay.FINAL_REV])
+            self.assertIn('cd "$4-step$first"', solo.kwargs["input"])
+            self.assertIn('first=${2%%,*}', solo.kwargs["input"])
             (head / "rank1.safetensors").write_text("bad")
             with self.assertRaisesRegex(RuntimeError, "Converted shard mismatch"):
                 relay.node8(REV, (500, 200))
-            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_count, 4)
 
     @unittest.skipUnless(os.getenv("TP4_CLEAN_V2"), "Set TP4_CLEAN_V2 to the local clean-v2 checkout")
     def test_real_check_config(self):
