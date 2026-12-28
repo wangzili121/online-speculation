@@ -95,8 +95,11 @@ def stop_containers(roots):
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
             if cid in containers(label):
                 require(rc == 0, "Failed to stop scoped container")
-                subprocess.run(["docker", "rm", cid], check=True, timeout=30, stdout=subprocess.DEVNULL)
-        require(not containers(label), "Old container still present")
+                # --rm can win the race between the second listing and docker rm.
+                # The final scoped listing is authoritative even after a nonzero rm.
+                subprocess.run(["docker", "rm", cid], timeout=30,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        require(not containers(label), "Old container still present: " + label)
 
 
 def idle():

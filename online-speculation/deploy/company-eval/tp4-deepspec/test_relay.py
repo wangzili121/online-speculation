@@ -401,6 +401,20 @@ class Relay(unittest.TestCase):
             stop_legacy.stop_containers([self.prior])
             self.assertEqual(docker.call_args.args[0], ["docker", "stop", "-t", "45", "old"])
 
+    def test_stop_auto_remove_race_requires_empty_label(self):
+        with patch.object(stop_legacy, "labels", return_value=["newtpf.overnight=old"]):
+            for remaining in ([], ["old"]):
+                with self.subTest(remaining=remaining), \
+                     patch.object(stop_legacy, "containers", side_effect=[["old"], ["old"], remaining]), \
+                     patch.object(subprocess, "run", side_effect=[Mock(returncode=0), Mock(returncode=1)]) as docker:
+                    if remaining:
+                        with self.assertRaisesRegex(RuntimeError, "still present"):
+                            stop_legacy.stop_containers([self.prior])
+                    else:
+                        stop_legacy.stop_containers([self.prior])
+                    self.assertEqual(docker.call_args.args[0], ["docker", "rm", "old"])
+                    self.assertFalse(docker.call_args.kwargs.get("check", False))
+
     def test_metrics_without_legacy_fields(self):
         cfg = dict(tp=4, dp=1, ep=1, max_model_len=262144, max_num_seqs=32, max_num_batched_tokens=4096,
                    kv_page_tokens=128, kv_pool_tokens=1835008, kv_admission_budget_tokens=1835008,

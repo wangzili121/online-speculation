@@ -54,8 +54,8 @@ files = {
     "depth-study/model_view.py": "c222bd7d7c9314711ea0ce7c4115932a86b1558f9713cf9cf762c698e2131cf8",
     "tp4-deepspec/clean_v2.py": "644fc63b2a7650b4abc1ae3b40700df4f5be8a026ab906a2ca89b408c8205d9d",
     "tp4-deepspec/relay.py": "adbc69ea7ec9e1d6cfa217c2250afdd9cd6056139362b1fd9bcdcd0f7b5904b9",
-    "tp4-deepspec/test_relay.py": "e4c01edf76ccc13862110df433590b7409de687fbe758d8c58d879d0782f8101",
-    "tp4-deepspec/stop_legacy.py": "2f525c920af0e3f08e8b262b03f0b8e2f48e022e4e8dd4629092bdc20ff2931f",
+    "tp4-deepspec/test_relay.py": "63b63773583356d4c8a5adc9de4ffab87e9736d0ea0c5961286612b431ef38b7",
+    "tp4-deepspec/stop_legacy.py": "bf2eb114cb4b2b5b4d40487d39383f35a2e5634b3961c7d30413a535d5024ab7",
     "tp4-deepspec/v3_status.py": "51e109ee0b29f318224bea945f17a483f7efa0d932ae4ac1e0f63fa445007eba",
 }
 
