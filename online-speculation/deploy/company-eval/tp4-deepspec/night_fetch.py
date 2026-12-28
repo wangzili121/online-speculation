@@ -15,7 +15,7 @@ prefix = "https://raw.githubusercontent.com/wangzili121/online-speculation/" + r
 base = Path(__file__).resolve().parent
 files = {
     "device_probe.py": "0a46d97494078b46da0cf0d3b78e00b6942873a7130e9c4ef977a670de8adbed",
-    "tp4-deepspec/night.py": "57fe13a30abc7c0433e2912bc98b58eb28acf263e28e2795574462fca33f873e",
+    "tp4-deepspec/night.py": "eab13c2f5fbf6a5e0ed9f82265e5ec66f9bece971dab5fa9ab1fecf016e33407",
     "tp4-deepspec/night.sh": "131e5c13b14378fae539422ea5abf5a6e8a70d1bde97670f4dd93edad3259718",
     "tp4-deepspec/test_night.py": "286c6715e00aa1f68b593b5bec34a40d3caa84922da71d1631b47b850bb07064",
     "tp4-deepspec/night_client.py": "7bed2618a6e8e51d5dc3f52b96eb358660ec8eaa01325d4005d44398a3fbdedf",
@@ -53,10 +53,11 @@ files = {
     "modelscope-shards.json": "bb0a065a9796470ab80a508db3d4b5346b1a3072ad4f8d854f9fc9f966033f31",
     "depth-study/model_view.py": "c222bd7d7c9314711ea0ce7c4115932a86b1558f9713cf9cf762c698e2131cf8",
     "tp4-deepspec/clean_v2.py": "644fc63b2a7650b4abc1ae3b40700df4f5be8a026ab906a2ca89b408c8205d9d",
-    "tp4-deepspec/relay.py": "adbc69ea7ec9e1d6cfa217c2250afdd9cd6056139362b1fd9bcdcd0f7b5904b9",
-    "tp4-deepspec/test_relay.py": "63b63773583356d4c8a5adc9de4ffab87e9736d0ea0c5961286612b431ef38b7",
+    "tp4-deepspec/relay.py": "794e0cea9ed9954414615846ee1a554fd6f60471f137a2f59c6f03ecf5dc142d",
+    "tp4-deepspec/test_relay.py": "d92c5961aba69c296385cba79f4f344c9d48ab9b6140da449064cf4e0c9d8c7b",
     "tp4-deepspec/stop_legacy.py": "bf2eb114cb4b2b5b4d40487d39383f35a2e5634b3961c7d30413a535d5024ab7",
-    "tp4-deepspec/v3_status.py": "51e109ee0b29f318224bea945f17a483f7efa0d932ae4ac1e0f63fa445007eba",
+    "tp4-deepspec/v3_status.py": "c8c20031e7d3b8629f7e431f7c7e82591264c4e835b059520771312c483b0937",
+    "tp4-deepspec/s4_repair.py": "a0da4d32aae364f4279e7ef68f5247e600c6adafeaf1cc285149ff080eb8afe8",
 }
 
 

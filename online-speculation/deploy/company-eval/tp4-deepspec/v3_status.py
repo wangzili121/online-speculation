@@ -62,7 +62,11 @@ def progress(root):
                                for n in QUICK[key][i:i+7]))
         else:
             checks = {n[8:]: s for (stage, _, n), s in last.items() if stage == 4 and n.startswith("compare/")}
-            print("S4 快验", " ".join(f"{n}={checks.get(n, '待比较')}" for n in QUICK[key]),
+            repaired = root / "s4-repair/summary.json"
+            if repaired.is_file():
+                fixes = read(repaired)["comparisons"]
+                checks.update(fixes)
+            print("S4 补比较" if repaired.is_file() else "S4 快验", " ".join(f"{n}={checks.get(n, '待比较')}" for n in QUICK[key]),
                   "全量", dict(Counter(checks.values())))
 
 

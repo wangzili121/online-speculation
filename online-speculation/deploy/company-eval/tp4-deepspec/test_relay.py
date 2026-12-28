@@ -1,5 +1,6 @@
 import copy
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ with patch.dict(os.environ), patch.dict(sys.modules):
     import night
     import relay
     import v3_status
+    import s4_repair
 
 REV = "a" * 40
 
@@ -414,6 +416,55 @@ class Relay(unittest.TestCase):
                         stop_legacy.stop_containers([self.prior])
                     self.assertEqual(docker.call_args.args[0], ["docker", "rm", "old"])
                     self.assertFalse(docker.call_args.kwargs.get("check", False))
+
+    def test_repair_isolated_validated_pairs_only(self):
+        night.configure("v3", 200, self.result)
+        work = night.R / "s4-repair"
+        manifest = dict(mtp3=relay.initial.MTP3, orthrus=relay.FINAL_REV, reused_mtp3=[])
+        point = night.PLAN["fixed"][0]
+        group, name = point["group"], point["name"]
+        night.save(night.R / "service-identity.json", dict(image="image"))
+        for arm, path in zip(point["arms"], night.paired(group, point)):
+            directory = night.BASE / group / arm / name
+            night.save(directory / "validation.json", dict(passed=True, metrics={}))
+            night.save(path, dict(revision=manifest[arm], arm=arm, group=group, training_step=200,
+                                  tok_s=1, directory=str(directory)))
+        results, errors = {}, {}
+        def fake_docker(args, **kwargs):
+            self.assertIn(str(work / "candidate") + ":/candidate:ro", args)
+            self.assertIn("qwen38.deepspec.recheck=" + str(work / "comparison" / group / name), args)
+            self.assertFalse(any(arg.startswith("newtpf.overnight=") for arg in args))
+            self.assertNotIn("--device", args)
+            night.save(work / "comparison" / group / name / "comparison.json", dict(passed=False))
+            return Mock(returncode=2)
+        with patch.object(subprocess, "run", side_effect=fake_docker) as run:
+            s4_repair.recheck(night.R, work, manifest, results, errors)
+            s4_repair.recheck(night.R, work, manifest, results, errors)
+            run.assert_called_once()
+        self.assertEqual(results, {name: "regression"})
+        self.assertFalse(errors)
+        self.assertFalse((night.BASE / group / "comparison").exists())
+        self.assertEqual(night.read(work / "summary.json")["comparisons"], results)
+
+    def test_repair_rejects_changed_measured_source(self):
+        work = self.root / "repair"
+        work.mkdir()
+        def fetch(rev, dest):
+            self.assertEqual(rev, relay.FINAL_REV)
+            dest.mkdir()
+            for file in ("README.md", "requirements.txt", "run.sh"):
+                (dest / file).write_text(file)
+        info = dict(head=str(self.root), files={"run.sh": "wrong"})
+        with patch.object(relay, "fetch", side_effect=fetch), patch.object(clean_v2, "prepare"):
+            with self.assertRaisesRegex(RuntimeError, "measured code"):
+                s4_repair.candidate(work, info)
+            self.assertFalse((work / "candidate").exists())
+            info["files"]["run.sh"] = hashlib.sha256(b"run.sh").hexdigest()
+            s4_repair.candidate(work, info)
+            self.assertEqual(set(night.read(work / "identity.json")["added"]), s4_repair.EXTRA)
+            (work / "candidate/run.sh").write_text("changed")
+            with self.assertRaisesRegex(RuntimeError, "package changed"):
+                s4_repair.candidate(work, info)
 
     def test_metrics_without_legacy_fields(self):
         cfg = dict(tp=4, dp=1, ep=1, max_model_len=262144, max_num_seqs=32, max_num_batched_tokens=4096,

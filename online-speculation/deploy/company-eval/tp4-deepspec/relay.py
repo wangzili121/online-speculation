@@ -115,7 +115,8 @@ def fetch(rev, dest):
         require(initial.command(*git, "rev-parse", "FETCH_HEAD") == rev, "Serving revision mismatch")
         archive = Path(tmp) / "source.tar"
         subprocess.run(git + ["archive", "-o", str(archive), rev + ":" + SOURCE,
-                              "serving", "configs", "run.sh", "pypto.pin", "launch_config.py"], check=True)
+                              "serving", "configs", "run.sh", "pypto.pin", "launch_config.py",
+                              "README.md", "requirements.txt"], check=True)
         with tarfile.open(archive) as t:
             for member in t:
                 name = Path(member.name)

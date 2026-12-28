@@ -763,8 +763,14 @@ def paired(g, x):
     return [BASE / g / "done" / arm / (x["name"] + ".json") for arm in x["arms"]]
 
 
-def compare(g, x):
+def compare(g, x, *, repair=None):
     directory = BASE / g / "comparison" / x["name"]
+    label = LABEL + str(BASE / g)
+    package = n.CANDIDATE
+    if repair is not None:
+        directory = repair / "comparison" / g / x["name"]
+        package = repair / "candidate"
+        label = "qwen38.deepspec.recheck=" + str(directory)
     m, o = [read(path) for path in paired(g, x)]
     save(
         directory / "input.json",
@@ -783,11 +789,11 @@ def compare(g, x):
         "--pull=never",
         "--network=none",
         "--label",
-        LABEL + str(BASE / g),
+        label,
         "-v",
         str(n.BLUEPRINT) + ":/blueprint:ro",
         "-v",
-        str(n.CANDIDATE) + ":/candidate:ro",
+        str(package) + ":/candidate:ro",
         "-v",
         str(HERE) + ":/eval:ro",
         "-v",
