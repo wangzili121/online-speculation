@@ -38,10 +38,14 @@ def server(port, long, orth):
     import newtpf_phase1 as p
 
     args = launch(p.launch, long, port, orth)
+    if os.getenv("C64_AR") == "1":
+        check(os.getenv("NIGHT_C64") == "1" and not orth, "AR profile")
+        args[args.index("--mtp-draft-count") + 1] = "0"
     root = Path("/work/service")
     os.chdir(root)
     (root / "build_output").mkdir(exist_ok=True)
     cfg = json.loads(subprocess.check_output(args + ["--check-config"], text=True))
+    p.check_queue(cfg)
     save(Path("/work/config.json"), cfg)
     check(
         cfg["max_model_len"] == (262144 if long else 4096)
@@ -50,7 +54,7 @@ def server(port, long, orth):
         and cfg["kv_pool_tokens"]
         == cfg["kv_admission_budget_tokens"]
         == (1835008 if long else 131072)
-        and cfg["mtp_draft_count"] == (0 if orth else 3)
+        and cfg["mtp_draft_count"] == (0 if orth or os.getenv("C64_AR") == "1" else 3)
         and cfg["max_num_batched_tokens"] == (4096 if long else 2048)
         and cfg["tp"] == 4
         and cfg["dp"] == cfg["ep"] == 1
@@ -76,12 +80,12 @@ async def static(folder):
     rows = x["rows"]
     namespace = x["namespace"]
     check(namespace.startswith("static-") and len(namespace) <= 64, "Invalid namespace")
-    async with httpx.AsyncClient(base_url=x["url"], trust_env=False, timeout=1500) as client:
-        before = await bench.counters(client, args.arm, prefix_hits=True)
+    async with httpx.AsyncClient(base_url=x["url"], trust_env=False, timeout=7200 if os.getenv("NIGHT_C64") == "1" else 1500) as client:
+        before = await bench.counters(client, args.arm, prefix_hits=True) if args.arm != "ar" else {}
         rec, wall, peak = await bench.cohort(
             client, args, rows, x["concurrency"], x["max_tokens"], x["eos"], True, namespace
         )
-        after = await bench.counters(client, args.arm, prefix_hits=True)
+        after = await bench.counters(client, args.arm, prefix_hits=True) if args.arm != "ar" else {}
     stats = {
         k: after[k] - before[k]
         for k in before
@@ -96,7 +100,7 @@ async def static(folder):
         remaining_ttft_ms_mean=statistics.mean(r["ttft_ms"] for r in rest) if rest else None,
     )
     save(folder / "output.json", dict(summary=summary, requests=rec, peak=peak))
-    check(stats["prefix_cache_hits_tokens"] >= 0, "Prefix counter reset")
+    check(stats.get("prefix_cache_hits_tokens", 0) >= 0, "Prefix counter reset")
     check([r["id"] for r in rec] == [r["id"] for r in rows], "request IDs differ")
     check(
         not any(
@@ -263,7 +267,7 @@ def compare_main(folder):
 if __name__ == "__main__":
     mode, *argv = sys.argv[1:]
     if mode == "server":
-        server(int(argv[0]), argv[1] == "long", argv[2] != "mtp3")
+        server(int(argv[0]), argv[1] == "long", argv[2] not in ("mtp3", "ar"))
     elif mode == "static":
         asyncio.run(static(Path(argv[0])))
     elif mode == "compare":

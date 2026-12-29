@@ -281,7 +281,10 @@ def template(g):
 
 def env_for(profile, arm):
     env = dict(COMMON)
-    if arm == "mtp3":
+    if arm == "ar":
+        require(os.getenv("NIGHT_C64") == "1", "AR only for C64")
+        env.update(C64_AR="1", SOURCE_REV=PLAN["mtp3"])
+    elif arm == "mtp3":
         env.update(PLAN["mtp3_flags"][profile], SOURCE_REV=PLAN["mtp3"])
     else:
         env.update(
@@ -328,6 +331,8 @@ def options(g, profile, arm, folder, image, argv):
         else:
             out.extend([flag, val])
     env.update(env_for(profile, arm))
+    if os.getenv("NIGHT_C64") == "1":
+        env["NIGHT_C64"] = "1"
     for k, v in env.items():
         out.extend(["-e", f"{k}={v}"])
     shell = (
@@ -357,10 +362,10 @@ def boot(g, profile, arm, folder):
     import native_mtp
 
     src = n.CANDIDATE
-    if arm == "mtp3":
+    if arm in ("mtp3", "ar"):
         with lock(BASE / "mtp3-source.lock", 300):
             src = newtpf_articles.mtp3_source()
-    cache = BASE / g / ("jit-" + profile + "-" + ("mtp3" if arm == "mtp3" else "orth"))
+    cache = BASE / g / ("jit-" + profile + "-" + ("ar" if arm == "ar" else "mtp3" if arm == "mtp3" else "orth"))
     cache.mkdir(exist_ok=True)
     for sub in ("jit", "tmp", "ascend-log"):
         (folder / sub).mkdir()
@@ -381,7 +386,9 @@ def boot(g, profile, arm, folder):
         proc = sp.Popen(args, stdout=log, stderr=sp.STDOUT)
     m = ready(proc, url, 2400, get)
     save(folder / "ready.json", m)
-    if arm == "mtp3":
+    if arm == "ar":
+        require(m["config"]["mtp_draft_count"] == 0, "AR configuration")
+    elif arm == "mtp3":
         native_mtp.counters(m)
     elif os.getenv("NIGHT_CLEAN_REV"):
         import clean_v2
@@ -583,6 +590,8 @@ def client_args(g, arm, url, folder, duration, client, cpus):
         AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=1800,
         AIPERF_DATASET_MMAP_CACHE_DIR=AIP / ("mmap-night-" + g),
     )
+    if os.getenv("NIGHT_C64") == "1":
+        env.update(NIGHT_C64="1", AIPERF_DATASET_MMAP_CACHE_DIR=folder / "mmap")
     args = [
         "docker",
         "run",
@@ -615,7 +624,7 @@ def client_args(g, arm, url, folder, duration, client, cpus):
             "--trace",
             str(AIP / "trace-weka-256k.json"),
             "--concurrency",
-            "32",
+            "64" if os.getenv("NIGHT_C64") == "1" else "32",
             "--deployment",
             str(folder / "deployment.json"),
         ]
@@ -643,7 +652,8 @@ def run_profile(g, arm, x, folder, url):
     )
     save(folder / "case.json", x.get("case", x))
     save(folder / "client-argv.json", args)
-    p = folder / "out" / ("c32" if duration else x["name"])
+    c = "c64" if os.getenv("NIGHT_C64") == "1" else "c32"
+    p = folder / "out" / (c if duration else x["name"])
     sampler = None
     with (folder / "console.log").open("w") as log:
         try:
@@ -663,7 +673,7 @@ def run_profile(g, arm, x, folder, url):
                 )
             rc = sp.run(
                 args,
-                timeout=(duration + 3900 if duration else 21600),
+                timeout=(duration + (7800 if c == "c64" else 3900) if duration else 21600),
                 stdout=log,
                 stderr=sp.STDOUT,
             ).returncode
@@ -721,6 +731,13 @@ def run_profile(g, arm, x, folder, url):
         a, z = counters(b), counters(e)
         rounds = z["rounds"] - a["rounds"]
         result.update(accepted=(z["accepted"] - a["accepted"]) / rounds, valid=True)
+        if c == "c64":
+            from c64_monitor import validate, summarize
+            validate(b, e)
+            result.update(summarize(p / "runtime-samples.jsonl"))
+            require(result["peak"] and result["peak"] > 0, "missing peak HBM")
+            require(not d.get("error_summary"), "AgentX error summary")
+            result.update(http_429=0, http_5xx=0, timeouts=0, completed=v["completed"])
         if os.getenv("NIGHT_CLEAN_REV") and role == "orthrus":
             result.update(closed_loop_calls=z["closed_loop_calls"] - a["closed_loop_calls"],
                           closed_loop_hits=z["closed_loop_hits"] - a["closed_loop_hits"])

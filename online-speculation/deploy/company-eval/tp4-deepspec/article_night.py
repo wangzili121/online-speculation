@@ -101,7 +101,7 @@ def replay(url, frozen, concurrency, arm):
         req = Request(url + "/v1/chat/completions", json.dumps(payload).encode(),
                       {"Content-Type":"application/json", "Authorization":"Bearer local", HEADER:namespace})
         try:
-            with build_opener(ProxyHandler({})).open(req, timeout=1200) as response:
+            with build_opener(ProxyHandler({})).open(req, timeout=7200 if concurrency == 64 else 1200) as response:
                 require(response.status == 200, "HTTP error")
                 data = json.load(response)
             choice = data["choices"][0]
@@ -178,7 +178,7 @@ def warmup_long(url, namespace):
     opener = build_opener(ProxyHandler({}))
     hits = []
     for _ in range(2):
-        with opener.open(req, timeout=600) as response:
+        with opener.open(req, timeout=7200 if os.getenv("NIGHT_C64") == "1" else 600) as response:
             usage = json.load(response)["usage"]
         require(usage["prompt_tokens"] == len(prompt) and usage["completion_tokens"] == 16,
                 "Incomplete long warmup")
@@ -204,6 +204,9 @@ def worker(group, root=Path("/work"), service=None):
             cfg["kv_pool_tokens"]==cfg["kv_admission_budget_tokens"]==1835008 and
             cfg["max_num_seqs"]==32 and cfg["prefix_cache_entries"]==64 and cfg["prefix_cache_policy"]=="lru" and
             cfg["max_num_batched_tokens"]==4096,"Profile mismatch")
+    if job == "C64":
+        from newtpf_phase1 import check_queue
+        check_queue(cfg)
     if orth and clean_v2.enabled():
         clean_v2.check_config(cfg)
     save(root/"config.json",cfg)
@@ -229,14 +232,26 @@ def worker(group, root=Path("/work"), service=None):
         else:
             native_mtp.counters(begin)
         print(job,arm,"ready",flush=True)
-        start = time.monotonic()
-        rows = cli(root) if job=="A" else replay(proc.base_url, Path("/frozen.jsonl"), int(job[1:]), arm)
-        elapsed = time.monotonic()-start
+        from contextlib import nullcontext
+        monitor = nullcontext()
+        if job == "C64":
+            from c64_monitor import sample, validate
+            monitor = sample(root, proc.base_url)
+        with monitor as queue:
+            start = time.monotonic()
+            rows = cli(root) if job=="A" else replay(proc.base_url, Path("/frozen.jsonl"), int(job[1:]), arm)
+            elapsed = time.monotonic()-start
         end = request(proc.base_url,"/metrics")
         save(root/"after.json",end)
         if job!="A":
             write_lines(root/"http.jsonl",rows)
         result = metrics(rows,begin,end,elapsed,arm)
+        if job == "C64":
+            validate(begin, end)
+            result.update(queue)
+            result.update(http_429=sum(r["code"] == 429 for r in rows),
+                          http_5xx=sum(500 <= r["code"] < 600 for r in rows),
+                          timeouts=sum(r.get("error") in ("TimeoutError", "socket.timeout") for r in rows))
         if orth and clean_v2.enabled():
             clean_v2.check_metrics(end, cfg)
             before, after = (m["tp4"]["speculative"] for m in (begin, end))

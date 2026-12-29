@@ -63,6 +63,8 @@ def launch(long, port, candidate):
             "--kv-admission-budget-tokens", str(kv), "--mtp-draft-count", "0",
             "--simpler-device-strace", "0", "--clock-alignment", "0",
             "--queue-timeout-s", "0", "--device-timeout-s", "120", "--startup-timeout-s", str(STARTUP)]
+    if os.getenv("NIGHT_C64") == "1":
+        args += ["--max-queued-requests", "128"]
     if long:
         args += ["--enable-prefix-caching", "--prefix-cache-entries", "64",
                  "--prefix-cache-policy", "lru", "--prefix-cache-max-mib", "0"]
@@ -78,6 +80,12 @@ def launch(long, port, candidate):
     else:
         args += ["--speculative-method", "none"]
     return args
+
+
+def check_queue(cfg):
+    if os.getenv("NIGHT_C64") == "1":
+        check(cfg["max_queued_requests"] == 128 and cfg["queue_timeout_s"] == 0
+              and cfg["max_num_seqs"] == 32, "C64 queue contract")
 
 
 def preflight(args, root, name):

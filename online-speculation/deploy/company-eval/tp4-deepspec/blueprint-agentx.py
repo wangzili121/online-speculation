@@ -56,7 +56,10 @@ def run(args):
         write_json(dest, payload)
     failed = []
     concurrency_values = tuple(map(int, args.concurrency.split(",")))
-    if len(set(concurrency_values)) != len(concurrency_values) or any(c not in range(1, 9) and c not in (16, 32) for c in concurrency_values):
+    if os.getenv("NIGHT_C64") == "1":
+        if concurrency_values != (64,) or os.getenv("AGENTX_FIXED32") == "1":
+            raise ValueError("C64 requires duration replay")
+    elif len(set(concurrency_values)) != len(concurrency_values) or any(c not in range(1, 9) and c not in (16, 32) for c in concurrency_values):
         raise ValueError("AgentX client concurrency must be distinct and within 1–8, 16 or 32")
     for concurrency in concurrency_values:
         cell = args.out / f"c{concurrency}"
@@ -76,7 +79,7 @@ def run(args):
             "--use-server-token-count", "--streaming",
             "--extra-inputs", json.dumps(CHAT),
             "--cache-bust", "first_turn_prefix", "--benchmark-duration", str(AGENTX_DURATION),
-            "--request-timeout-seconds", "3600", "--wait-for-model-timeout", "0",
+            "--request-timeout-seconds", "7200" if concurrency == 64 else "3600", "--wait-for-model-timeout", "0",
             "--no-gpu-telemetry", "--no-server-metrics", "--export-level", "records",
             "--record-processors", "1", "--artifact-dir", str(cell / "aiperf"),
         ]

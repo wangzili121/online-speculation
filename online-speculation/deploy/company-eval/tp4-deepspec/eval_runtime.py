@@ -73,7 +73,7 @@ def warmup(url, concurrency, namespace):
             {"Content-Type": "application/json", HEADER: namespace},
         )
         barrier.wait()
-        with build_opener(ProxyHandler({})).open(req, timeout=600) as response:
+        with build_opener(ProxyHandler({})).open(req, timeout=7200 if concurrency == 64 else 600) as response:
             if json.load(response)["usage"]["completion_tokens"] != 16:
                 raise RuntimeError("Incomplete warmup")
 

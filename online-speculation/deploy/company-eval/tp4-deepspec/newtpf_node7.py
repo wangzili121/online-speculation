@@ -270,6 +270,8 @@ def group(group_name, head, image, fixture_path, stage_dir, *, articles=None, be
                    LLM_MODEL_NAME="qwen38-tp4", LLM_BASE_URL="http://127.0.0.1:%d/v1" % port,
                    LLM_TEMPERATURE="0", ARTICLE_CHUNK_SIZE="12000")
         if night:
+            if articles["job"] == "C64":
+                env["NIGHT_C64"] = "1"
             env.update(ARTICLE_JOB=articles["job"], ARTICLE_ARM=articles["arm"], SOURCE_REV=articles["revision"])
         if mtp:
             import native_mtp

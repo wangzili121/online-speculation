@@ -6,29 +6,37 @@ import re
 import subprocess
 import sys
 
-if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--article", "--hot")):
-    raise ValueError("Expected full commit and optional --article or --hot")
+if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--article", "--hot", "--c64")):
+    raise ValueError("Expected full commit and optional --article, --hot or --c64")
 rev = sys.argv[1]
 if not re.fullmatch("[0-9a-f]{40}", rev):
     raise ValueError("full commit required")
 prefix = "https://raw.githubusercontent.com/wangzili121/online-speculation/" + rev + "/online-speculation/deploy/company-eval/"
 base = Path(__file__).resolve().parent
 files = {
+    "prepare_data.py": "8a2f1f5e99d99b8bca87d1140cb081705ae2c4124481f25beecdf58be8151889",
+    "tp4-deepspec/download-long.sh": "ebd8af829d19bd9f35b5f94e113b846eaa8e791eff4f4cfd2bfdb82a3c27a3b5",
+    "tp4-deepspec/long-sources.tsv": "125f9344f7b70e2fcb37017dba4710dfd23cafcef3cceab1dd2316e8ec2f1528",
+    "tp4-deepspec/long_fixture.py": "0bf21e8c24c484f7363e68078da506339ac69076a40b03f450856b9e910268b1",
+    "tp4-deepspec/c64_probe.py": "4d9e793682ec85854781caadfe8f01831c9b023dae4573a929d958d00f5ab2d5",
+    "tp4-deepspec/c64_monitor.py": "08f836fd1a57ba5bc08f1e3ddde8451754319fab843c2ce3ec323e4dbde228d1",
+    "tp4-deepspec/c64_data.py": "8cc8b0cd35dcd70438f306e4ee369c842c36e8f719b07c195cb31a65d105ca6b",
+    "tp4-deepspec/c64.py": "752f3827576b157df1dabe1ff59b31a7a71078655b47c23a63cbb43e8e295a4a",
     "device_probe.py": "0a46d97494078b46da0cf0d3b78e00b6942873a7130e9c4ef977a670de8adbed",
-    "tp4-deepspec/night.py": "eab13c2f5fbf6a5e0ed9f82265e5ec66f9bece971dab5fa9ab1fecf016e33407",
+    "tp4-deepspec/night.py": "e95fcbf5f81c5a6e2605db5ee72dd6b22ad1b1aa5220cca24716bea767c790c7",
     "tp4-deepspec/night.sh": "131e5c13b14378fae539422ea5abf5a6e8a70d1bde97670f4dd93edad3259718",
     "tp4-deepspec/test_night.py": "286c6715e00aa1f68b593b5bec34a40d3caa84922da71d1631b47b850bb07064",
-    "tp4-deepspec/night_client.py": "7bed2618a6e8e51d5dc3f52b96eb358660ec8eaa01325d4005d44398a3fbdedf",
+    "tp4-deepspec/night_client.py": "fe3b77419049e3c23dd713a407ab0c0a67288ddfe428723c4bec171d913c73e9",
     "tp4-deepspec/newtpf_behavior.py": "8bd965b39db6bdd8f88d0dd5e82ed30942a9bb6ed4c3941bb6dd54143c8dbe5e",
-    "tp4-deepspec/newtpf_phase1.py": "ff4d3d21b3713b59f2f07c8575fe7728bcf77ee4ba1397bef209d0c2c0ec4493",
-    "tp4-deepspec/newtpf_node7.py": "e858ba1bebfea6152a492c5a3eb72ba826818945e35e7cad5d400cbee656fd72",
+    "tp4-deepspec/newtpf_phase1.py": "1cab9385050b83c7b8d68043639d75ae10a2198127bc83f37eac0ba8899cdbce",
+    "tp4-deepspec/newtpf_node7.py": "90200f81407ea4ca6f4574385372750007c9fe11b5133779ad7fcd1ae6e65980",
     "tp4-deepspec/newtpf_plan.py": "60c57abe0e44f968d1cc2746ab63c8b23f0a0c083f03f0b0067774b809e90c29",
     "tp4-deepspec/newtpf_phase0.py": "d1a8480a8befa94096feee934756d17dccf8a2b81ec4e561c2fd0d1d5e31d9d3",
     "tp4-deepspec/newtpf_articles.py": "6c142f9c8e2f9a790b1b69e5248a9ea271042fe36d79b0874fdb9f2e35f52916",
     "tp4-deepspec/newtpf_blueprint.json": "857cb3c1077727f12c669065a7ee457fa7f7baad9aab258e13dc1ff3aeb7ec49",
     "tp4-deepspec/native_mtp.py": "6888803a3536d9264d62f83a6660276c7a218ac98af8faf6821ce2487ee2dcb0",
     "tp4-deepspec/blueprint.py": "d3526035c6b1c0928d9731764561df915f9989b0a3917258eaf7d03760ab803f",
-    "tp4-deepspec/blueprint-agentx.py": "66ca6878ecb7ff606c1a96f727a6fb9343c2fa5c3cb9609fa307eb4d91fadd04",
+    "tp4-deepspec/blueprint-agentx.py": "918241817a68d21d677afda4d5e76a7566dabc4b2d696df1e66d0322aa1b8bca",
     "tp4-deepspec/agentx_capture.py": "127b20def0a4e977326cbfcc9d8f3904f03fa9a1809ae7b5cdb9a3535205b129",
     "tp4-deepspec/kv_audit.py": "2ff61ac029abd25aface7e017dba26f7927cb680dae45d767c1cc42689989d6d",
     "tp4-deepspec/core_profile.py": "72dbca849ef90474ff83f24a0750c4e65c42723b882a376d0d136f4fb50210ea",
@@ -39,9 +47,9 @@ files = {
     "tp4-deepspec/ultimate_match.py": "68cf2fc520396b23558d1cbc6d546a85d77194b480158afa573cc52212918fc6",
     "tp4-deepspec/ultimate-fixtures.py": "d94b22321a3f406f5ff3d25d5249a0c6f477574fa3bbf2f7b6a6f07f16e83db1",
     "tp4-deepspec/cpu_layout.py": "71df93482cd6ef9b203f2582a7450262eec23d98abc274ebab33fbf8fa5358b8",
-    "tp4-deepspec/eval_runtime.py": "1e4e51a3cc03fabd056391a44564ca84b7ef6ead7a2567d3f60b05f5242e8879",
+    "tp4-deepspec/eval_runtime.py": "81f77c0f2c549f2e187e58212c2e228c38dfe5d8e2a1ded2c819f3c3412fd38e",
     "tp4-deepspec/test_article_night.py": "357a5a11d11314410b34e4110f8493db25fdee35b338ef361c89d74c598b5c7f",
-    "tp4-deepspec/article_night.py": "7d4069aa155b0afa24c5d20950c8d8a50efd738ad5930ee64cf5ebab86b60792",
+    "tp4-deepspec/article_night.py": "a7fe8e006484661fbb602e1b495acd4cafd53f8e80e161e4243abb1fc68ec132",
     "tp4-deepspec/article_night.sh": "39d750cddebcc2c26c24703828290484bb57867bc75edf5a219a50827e5a630c",
     "tp4-deepspec/ultimate-compat.py": "12f639ff9d0177b809b27db2f05409c96fad21c9f010783c8600dcaca48ae72f",
     "tp4-deepspec/agentx-scheduler-metrics.py": "3eb6b7f8c5eaa4889d17c254968243cf4ca2adb2e798c53060848c3f5c465660",
@@ -83,6 +91,17 @@ if sys.argv[2:] == ["--article"]:
              "native_mtp.py", "cpu_layout.py", "ultimate-compat.py", "agentx-scheduler-metrics.py", "clean_v2.py")
     files = {"tp4-deepspec/" + name: files["tp4-deepspec/" + name] for name in names}
     scripts = ("article_night.sh",)
+elif sys.argv[2:] == ["--c64"]:
+    names = ("c64.py", "c64_data.py", "c64_monitor.py", "long_fixture.py", "long-sources.tsv",
+             "download-long.sh", "prepare.py", "night.py", "night_client.py", "v3_hot.py",
+             "newtpf_node7.py", "newtpf_phase0.py", "newtpf_phase1.py", "newtpf_plan.py",
+             "newtpf_articles.py", "native_mtp.py", "eval_runtime.py", "cpu_layout.py",
+             "article_night.py", "clean_v2.py", "ultimate-compat.py", "ultimate-fixtures.py",
+             "blueprint.py", "blueprint-agentx.py", "agentx_capture.py", "kv_audit.py", "bench.py",
+             "core_profile.py", "ultimate_match.py", "reuse_orthrus.py", "retake_baseline.py", "newtpf_blueprint.json")
+    wanted = {"tp4-deepspec/" + name for name in names} | {"device_probe.py", "prepare_data.py"}
+    files = {name: files[name] for name in sorted(wanted)}
+    scripts = ("download-long.sh",)
 elif sys.argv[2:] == ["--hot"]:
     name = "tp4-deepspec/v3_hot.py"
     files = {name: files[name]}
