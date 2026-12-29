@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock
 import sys
+from types import SimpleNamespace
+from contextlib import nullcontext
 
 import c64
 import c64_monitor
@@ -74,3 +76,34 @@ class C64(unittest.TestCase):
                         baseline = warm
                     else:
                         self.assertEqual(warm, baseline)
+
+    def test_agentx_failure_still_starts_static(self):
+        args = SimpleNamespace(data=Path("/data"), all_small=["longswe-32k"], skip=[])
+        with tempfile.TemporaryDirectory() as root, patch.object(c64, "HERE", Path(root)/"eval"):
+            with patch.object(c64.subprocess, "run", side_effect=[
+                    SimpleNamespace(returncode=1), SimpleNamespace(returncode=0)]) as run:
+                self.assertEqual(c64.overnight(args), 1)
+                self.assertEqual([x.args[0][4] for x in run.call_args_list], ["agentx", "static"])
+                self.assertIn("longswe-32k", run.call_args_list[1].args[0])
+
+    def test_failed_point_restarts_service(self):
+        jobs = [dict(dataset=name) for name in ("first", "second")]
+        with tempfile.TemporaryDirectory() as root, patch.object(night, "BASE", Path(root)):
+            with patch.object(c64, "server", side_effect=[nullcontext(1), nullcontext(2)]):
+                with patch.object(c64, "measure", side_effect=[ValueError("test"), None]) as measure:
+                    with patch.object(c64.traceback, "print_exc"):
+                        c64.run_batch(night, "0123", "short", "mtp3", jobs)
+                    self.assertEqual([c.args[2] for c in measure.call_args_list], [1, 2])
+            for name, status in (("first","failed"), ("second","passed")):
+                self.assertEqual(c64.read(Path(root)/"status"/name/"mtp3.json")["status"], status)
+
+    def test_failed_agentx_arm_does_not_skip_other(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(night, "BASE", Path(root)):
+            with patch.object(c64, "server", side_effect=[nullcontext((Path(root)/a, None, "url")) for a in c64.ARMS]):
+                for a in c64.ARMS:
+                    (Path(root)/a).mkdir()
+                with patch.object(night, "run_profile", side_effect=[ValueError("test"), dict(tok_s=1)]):
+                    with patch.object(c64.traceback, "print_exc"):
+                        c64.agentx(night, "0123")
+            self.assertTrue((Path(root)/"0123/done/orthrus/agentx-1800.json").exists())
+            self.assertFalse((Path(root)/"paired/agentx-1800.json").exists())

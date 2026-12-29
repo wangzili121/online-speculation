@@ -53,6 +53,6 @@ def probe():
             print("AgentX 暂停启动")
 
 
-DIGESTS = {'c64_data.py': '8cc8b0cd35dcd70438f306e4ee369c842c36e8f719b07c195cb31a65d105ca6b', 'long_fixture.py': '0bf21e8c24c484f7363e68078da506339ac69076a40b03f450856b9e910268b1', 'long-sources.tsv': '125f9344f7b70e2fcb37017dba4710dfd23cafcef3cceab1dd2316e8ec2f1528'}
+DIGESTS = {'c64_data.py': '1f27dcd4af7e94274e3a85828b07a14b252851ecff5b546101c1b331d4c6bdae', 'long_fixture.py': '0bf21e8c24c484f7363e68078da506339ac69076a40b03f450856b9e910268b1', 'long-sources.tsv': '125f9344f7b70e2fcb37017dba4710dfd23cafcef3cceab1dd2316e8ec2f1528'}
 if __name__ == "__main__":
     probe()

@@ -18,10 +18,10 @@ files = {
     "tp4-deepspec/download-long.sh": "ebd8af829d19bd9f35b5f94e113b846eaa8e791eff4f4cfd2bfdb82a3c27a3b5",
     "tp4-deepspec/long-sources.tsv": "125f9344f7b70e2fcb37017dba4710dfd23cafcef3cceab1dd2316e8ec2f1528",
     "tp4-deepspec/long_fixture.py": "0bf21e8c24c484f7363e68078da506339ac69076a40b03f450856b9e910268b1",
-    "tp4-deepspec/c64_probe.py": "4d9e793682ec85854781caadfe8f01831c9b023dae4573a929d958d00f5ab2d5",
+    "tp4-deepspec/c64_probe.py": "4bf8dc10faaeffe70606f29791925ce7cd5889fdc87870653f490d3406fd81d1",
     "tp4-deepspec/c64_monitor.py": "08f836fd1a57ba5bc08f1e3ddde8451754319fab843c2ce3ec323e4dbde228d1",
-    "tp4-deepspec/c64_data.py": "8cc8b0cd35dcd70438f306e4ee369c842c36e8f719b07c195cb31a65d105ca6b",
-    "tp4-deepspec/c64.py": "752f3827576b157df1dabe1ff59b31a7a71078655b47c23a63cbb43e8e295a4a",
+    "tp4-deepspec/c64_data.py": "1f27dcd4af7e94274e3a85828b07a14b252851ecff5b546101c1b331d4c6bdae",
+    "tp4-deepspec/c64.py": "b43c64f267d7aa153688b0b900b25b408c879309c55ef057afb027318f5705a2",
     "device_probe.py": "0a46d97494078b46da0cf0d3b78e00b6942873a7130e9c4ef977a670de8adbed",
     "tp4-deepspec/night.py": "e95fcbf5f81c5a6e2605db5ee72dd6b22ad1b1aa5220cca24716bea767c790c7",
     "tp4-deepspec/night.sh": "131e5c13b14378fae539422ea5abf5a6e8a70d1bde97670f4dd93edad3259718",
@@ -65,7 +65,7 @@ files = {
     "tp4-deepspec/test_relay.py": "d92c5961aba69c296385cba79f4f344c9d48ab9b6140da449064cf4e0c9d8c7b",
     "tp4-deepspec/stop_legacy.py": "bf2eb114cb4b2b5b4d40487d39383f35a2e5634b3961c7d30413a535d5024ab7",
     "tp4-deepspec/v3_status.py": "c8c20031e7d3b8629f7e431f7c7e82591264c4e835b059520771312c483b0937",
-    "tp4-deepspec/v3_hot.py": "ebe415a15ac3af58062b042457e1603f69f0d7f589087f244c8f6d69015543b4",
+    "tp4-deepspec/v3_hot.py": "82a225e1771d01281250248befbc95747c9f4e75584dce9f00fc74a7ec2ab891",
     "tp4-deepspec/s4_repair.py": "a0da4d32aae364f4279e7ef68f5247e600c6adafeaf1cc285149ff080eb8afe8",
 }
 

@@ -34,22 +34,23 @@ def spike(d):
     a,b = d["first_batch_ttft_ms_mean"],d["remaining_ttft_ms_mean"]
     return b is not None and a>=3*b and a-b>=1000
 
-def preflight():
+def preflight(*, c64=False):
     global m, plan, progress, night, n, saved, original, chosen
     need(os.uname().nodename.split(".")[0]=="node7","主机或目录不符")
     need(Path((R/"night-path.txt").read_text().strip()).resolve()==E,"评测入口不符")
-    for p,h in (
+    pins = (
         (E/"night.py","57fe13a30abc7c0433e2912bc98b58eb28acf263e28e2795574462fca33f873e"),
         (E/"night_client.py","7bed2618a6e8e51d5dc3f52b96eb358660ec8eaa01325d4005d44398a3fbdedf"),
         (E/"bench.py","dc2b08142ae377278a7a0230e8ce7238abe443035507a2915df0ef0a676fb7f1"),
         (E/"relay.py","adbc69ea7ec9e1d6cfa217c2250afdd9cd6056139362b1fd9bcdcd0f7b5904b9"),
         (FIX/"night.py","eab13c2f5fbf6a5e0ed9f82265e5ec66f9bece971dab5fa9ab1fecf016e33407"),
-        (FIX/"s4_repair.py","a0da4d32aae364f4279e7ef68f5247e600c6adafeaf1cc285149ff080eb8afe8")):
+        (FIX/"s4_repair.py","a0da4d32aae364f4279e7ef68f5247e600c6adafeaf1cc285149ff080eb8afe8"))
+    for p,h in (pins[:3] if c64 else pins):
         need(sha(p)==h,"评测脚本不符 "+p.name)
     m,plan,progress = map(read,(R/"manifest.json",B/"matrix.json",R/"progress.json"))
     need((m["orthrus"],m["mtp3"],m["head"]["training_step"])==(O,M,200),"版本不符")
     states = {(x["phase"],x["stage"]):x["status"] for x in progress["results"]}
-    need(progress["phase"] in ("remaining","complete") and all(states.get(key)=="passed" for key in
+    need(c64 or progress["phase"] in ("remaining","complete") and all(states.get(key)=="passed" for key in
          (("quick",3),("agentx",2),("remaining",3))),"S2/S3 未通过")
     os.environ.update(NIGHT_CLEAN_REV=O,NIGHT_RUN_TAG="v3",NIGHT_STEP="200",NIGHT_RESULTS_DIR=str(R),
                       NIGHT_HEAD_DIR=m["head"]["path"],NIGHT_SUPPLEMENT="0",CORE_MTP_BACKEND="pypto",
@@ -67,6 +68,8 @@ def preflight():
     need(all(sha(n.CANDIDATE/k)==v for k,v in info["files"].items()),"Orthrus 源码不符")
     need((n.STATE/("serving-"+M)).is_dir(),"缺少本地 MTP3 源码")
     saved = {R/"phase1"/g/"greedy.json":sha(R/"phase1"/g/"greedy.json") for g in groups}
+    if c64:
+        return
     original,chosen = {},[]
     for x in plan["windows"]+plan["static"]:
         name,g = x["name"],x["group"]

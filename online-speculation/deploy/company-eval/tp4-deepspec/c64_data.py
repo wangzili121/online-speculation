@@ -79,12 +79,14 @@ def raw_sources(root, suite):
         yield bucket, rows
 
 
-def scan(root, dest=None):
+def scan(root, dest=None, only=None):
     from transformers import AutoTokenizer
     model = W.parent / "Qwen3.8-27B"
     tokenizer = AutoTokenizer.from_pretrained(model, local_files_only=True, trust_remote_code=False)
     plan = read(R / "night/matrix.json")
     for suite, context, cap in (("deepspec", 4096, 2048), ("speed", 262144, 2048), ("longswe", 262144, 4096)):
+        if only and suite != only:
+            continue
         names = {x["dataset"] for x in plan["static"] if x["suite"] == suite}
         result = {}
         counts = []
@@ -146,6 +148,7 @@ if __name__ == "__main__":
     elif sys.argv[1] == "agentx":
         agentx()
     elif sys.argv[1] == "scan":
-        scan(Path(sys.argv[2]), Path(sys.argv[3]) if len(sys.argv) == 4 else None)
+        scan(Path(sys.argv[2]), Path(sys.argv[3]) if len(sys.argv) >= 4 else None,
+             sys.argv[4] if len(sys.argv) == 5 else None)
     else:
         raise SystemExit(2)

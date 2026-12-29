@@ -7,7 +7,8 @@ import shutil
 import socket
 import subprocess
 import tempfile
-import time
+import sys
+import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -62,7 +63,7 @@ def client_image(mode, *args):
            "-e", "TORCH_DEVICE_BACKEND_AUTOLOAD=0", "-v", f"{HERE}:{HERE}:ro",
            "-v", f"{A}:{A}:ro", "-v", f"{R}:{R}:ro"]
     if mode == "scan":
-        root, dest = args
+        root, dest, _ = args
         model = W.parent / "Qwen3.8-27B"
         for p, access in ((root, "ro"), (model, "ro"), (dest, "rw")):
             cmd.extend(["-v", f"{p}:{p}:{access}"])
@@ -91,20 +92,35 @@ def server(night, g, profile, arm):
             proc.wait(timeout=60)
 
 
+@contextlib.contextmanager
+def attempt(night, key):
+    path = night.BASE / "status" / (key + ".json")
+    try:
+        yield
+    except Exception as exc:
+        traceback.print_exc()
+        night.save(path, dict(status="failed", error=type(exc).__name__))
+        print("FAILED", key, type(exc).__name__, flush=True)
+    else:
+        night.save(path, dict(status="passed"))
+
+
 def agentx(night, g):
     x = dict(next(w for w in night.PLAN["windows"] if w["group"] == g), concurrency=64)
     for arm in ARMS:
-        with server(night, g, "long", arm) as (folder, _, url):
-            dest = folder / x["name"]
-            dest.mkdir()
-            print("AgentX", g, arm, "C64", flush=True)
-            d = night.run_profile(g, arm, x, dest, url)
-            d.update(group=g, arm=arm, revision=night.PLAN[arm], training_step=200, concurrency=64)
-            night.save(night.paired(g, x)[ARMS.index(arm)], d)
-            print("AgentX", g, arm, round(d["tok_s"], 2), "tok/s", flush=True)
-    left, right = map(read, night.paired(g, x))
-    night.save(night.BASE / "paired" / (x["name"] + ".json"),
-               dict(mtp3=left, orthrus=right, gain_pct=100*(right["tok_s"]/left["tok_s"]-1)))
+        with attempt(night, x["name"] + "/" + arm):
+            with server(night, g, "long", arm) as (folder, _, url):
+                dest = folder / x["name"]
+                dest.mkdir()
+                print("AgentX", g, arm, "C64", flush=True)
+                d = night.run_profile(g, arm, x, dest, url)
+                d.update(group=g, arm=arm, revision=night.PLAN[arm], training_step=200, concurrency=64)
+                night.save(night.paired(g, x)[ARMS.index(arm)], d)
+                print("AgentX", g, arm, round(d["tok_s"], 2), "tok/s", flush=True)
+    with attempt(night, x["name"] + "/pair"):
+        left, right = map(read, night.paired(g, x))
+        night.save(night.BASE / "paired" / (x["name"] + ".json"),
+                   dict(mtp3=left, orthrus=right, gain_pct=100*(right["tok_s"]/left["tok_s"]-1)))
 
 
 def parallel(fn):
@@ -115,38 +131,40 @@ def parallel(fn):
 def build_points(night, args):
     dest = night.BASE / "fixtures"
     dest.mkdir()
-    client_image("scan", args.data, dest)
-    points, small = [], set()
+    points = []
+    check(set(args.skip).isdisjoint(args.all_small), "conflicting small bucket choices")
     for suite in ("deepspec", "speed", "longswe"):
-        candidates = read(dest / (suite + ".json"))
-        old = night.fixture(suite)
-        fixture = read(old)
+        with attempt(night, "fixtures/" + suite):
+            client_image("scan", args.data, dest, suite)
+            candidates = read(dest / (suite + ".json"))
+            old = night.fixture(suite)
+            fixture = read(old)
+        if read(night.BASE / "status/fixtures" / (suite + ".json"))["status"] != "passed":
+            continue
         for ds, rows in candidates.items():
             if ds == "aime25":
                 continue
-            if suite == "deepspec":
-                check(len(rows) == (80 if ds == "mt-bench" else 128), "insufficient " + ds)
-            elif len(rows) < 96:
-                small.add(ds)
-                if ds in args.skip:
-                    continue
-                check(ds in args.all_small and len(rows) >= 64, "needs confirmation " + ds)
-            reference = read(R / "night/lengths" / (ds + ".json"))
-            check(night.valid_lengths(reference, fixture, night.sha256(old), ds), "old vector " + ds)
-            lengths = {v[0]: v[2] for v in reference["rows"]}
-            prior = {r["id"]: r["tokens"] for r in fixture["rows"][ds]}
-            for row in rows:
-                if row["id"] in lengths:
-                    check(prior[row["id"]] == row["tokens"], "prompt changed " + ds)
-                    row["fixed_output_tokens"] = lengths[row["id"]]
-            check(len({r["id"] for r in rows}) == len(rows), ds)
-            point = dict(name=ds+"/c64", dataset=ds, suite=suite, rows=rows,
-                         eos=fixture["eos"], cap=fixture["max_tokens"],
-                         profile="short" if suite == "deepspec" else "long",
-                         reused=sum("fixed_output_tokens" in r for r in rows))
-            points.append(point)
-    check(set(args.skip).isdisjoint(args.all_small) and set(args.skip + args.all_small) == small,
-          "confirm small buckets explicitly")
+            with attempt(night, ds + "/fixture"):
+                if suite == "deepspec":
+                    check(len(rows) == (80 if ds == "mt-bench" else 128), "insufficient " + ds)
+                elif len(rows) < 96:
+                    if ds in args.skip:
+                        continue
+                    check(ds in args.all_small and len(rows) >= 64, "needs confirmation " + ds)
+                reference = read(R / "night/lengths" / (ds + ".json"))
+                check(night.valid_lengths(reference, fixture, night.sha256(old), ds), "old vector " + ds)
+                lengths = {v[0]: v[2] for v in reference["rows"]}
+                prior = {r["id"]: r["tokens"] for r in fixture["rows"][ds]}
+                for row in rows:
+                    if row["id"] in lengths:
+                        check(prior[row["id"]] == row["tokens"], "prompt changed " + ds)
+                        row["fixed_output_tokens"] = lengths[row["id"]]
+                check(len({r["id"] for r in rows}) == len(rows), ds)
+                point = dict(name=ds+"/c64", dataset=ds, suite=suite, rows=rows,
+                             eos=fixture["eos"], cap=fixture["max_tokens"],
+                             profile="short" if suite == "deepspec" else "long",
+                             reused=sum("fixed_output_tokens" in r for r in rows))
+                points.append(point)
     return points
 
 
@@ -227,43 +245,70 @@ def static(night, args):
         groups={g:[p["name"] for p in values] for g,values in assignments.items()},
         skip=args.skip + ["aime25"], samples={p["dataset"]:len(p["rows"]) for p in points}))
     def lane(g):
-        with night.reserve(g):
+        with attempt(night, g), night.reserve(g):
             for profile in ("short", "long"):
                 jobs = [p for p in assignments[g] if p["profile"] == profile]
                 if not jobs:
                     continue
-                with server(night, g, profile, "ar") as ar:
-                    for p in jobs:
-                        freeze(night, ar, p)
+                run_batch(night, g, profile, "ar", jobs)
+                ready = [p for p in jobs if (night.BASE / "lengths" / (p["dataset"] + ".json")).exists()]
                 for arm in ARMS:
-                    with server(night, g, profile, arm) as active:
-                        for p in jobs:
-                            measure(night, g, active, p, arm)
-                for p in jobs:
-                    left, right = map(read, night.paired(g, dict(p, arms=ARMS)))
-                    check(all(left[k] == right[k] for k in ("lengths", "requests", "output_tokens")),
-                          "pair mismatch")
-                    night.save(night.BASE / "paired" / (p["dataset"] + ".json"),
-                               dict(mtp3=left, orthrus=right, gain_pct=100*(right["tok_s"]/left["tok_s"]-1)))
+                    run_batch(night, g, profile, arm, ready)
+                for p in ready:
+                    with attempt(night, p["dataset"] + "/pair"):
+                        left, right = map(read, night.paired(g, dict(p, arms=ARMS)))
+                        check(all(left[k] == right[k] for k in ("lengths", "requests", "output_tokens")),
+                              "pair mismatch")
+                        night.save(night.BASE / "paired" / (p["dataset"] + ".json"),
+                                   dict(mtp3=left, orthrus=right, gain_pct=100*(right["tok_s"]/left["tok_s"]-1)))
     parallel(lane)
+
+
+def run_batch(night, g, profile, arm, jobs):
+    # Keep a healthy service resident. Discard it after a failed measurement.
+    with attempt(night, g + "/" + profile + "/" + arm), contextlib.ExitStack() as stack:
+        active = None
+        for point in jobs:
+            with attempt(night, point["dataset"] + "/" + arm):
+                if active is None:
+                    active = stack.enter_context(server(night, g, profile, arm))
+                try:
+                    if arm == "ar":
+                        freeze(night, active, point)
+                    else:
+                        measure(night, g, active, point, arm)
+                except Exception:
+                    active = None
+                    stack.close()
+                    raise
+
+
+def overnight(args):
+    # The exit of AgentX releases the stage. Static independently checks locks and devices.
+    codes = {}
+    for stage in ("agentx", "static"):
+        cmd = [sys.executable, "-B", "-u", str(Path(__file__).resolve()), stage]
+        if stage == "static":
+            cmd += ["--data", str(args.data), "--all-small", *args.all_small, "--skip", *args.skip]
+        try:
+            with (HERE.parent / (stage + ".log")).open("x") as log:
+                codes[stage] = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT).returncode
+        except OSError:
+            traceback.print_exc()
+            codes[stage] = 1
+        print(stage, "exit", codes[stage], flush=True)
+    return int(any(codes.values()))
 
 
 def node7(mode, args):
     import night
     import v3_hot as hot
     check(socket.gethostname().split(".")[0] == "node7", "node7 required")
-    if args.after_agentx:
-        check(mode == "static", "only static may wait")
-        marker = BASE / "agentx" / "complete.json"
-        deadline = time.monotonic() + 5 * 3600
-        while not marker.is_file():
-            check(time.monotonic() < deadline, "AgentX completion not confirmed")
-            time.sleep(10)
     with contextlib.ExitStack() as stack:
         for p in (R / ".campaign.lock", R / ".night.lock", BASE.parent / ".c64.lock"):
             if p.exists() or p.name == ".c64.lock":
                 stack.enter_context(locked(p))
-        hot.preflight()
+        hot.preflight(c64=True)
         hot.idle()
         check(night is hot.night, "wrong evaluator")
         night.HERE = HERE
@@ -276,15 +321,19 @@ def node7(mode, args):
         if mode == "agentx":
             client_image("agentx")
             def lane(g):
-                with night.reserve(g):
+                with attempt(night, g), night.reserve(g):
                     agentx(night, g)
             parallel(lane)
         else:
             static(night, args)
         hot.unchanged()
         hot.idle()
-        night.save(night.BASE / "complete.json", dict(mode=mode, orthrus=O, mtp3=M, step=200))
-        print(mode, "complete", flush=True)
+        failures = [str(p.relative_to(night.BASE / "status")) for p in (night.BASE / "status").rglob("*.json")
+                    if read(p)["status"] == "failed"]
+        night.save(night.BASE / "complete.json", dict(mode=mode, orthrus=O, mtp3=M, step=200,
+                   status="partial" if failures else "passed", failures=failures))
+        print(mode, "complete", "failed", len(failures), flush=True)
+        return int(bool(failures))
 
 
 @contextlib.contextmanager
@@ -297,17 +346,18 @@ def locked(p):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("agentx", "article", "static"))
-    parser.add_argument("--after-agentx", action="store_true")
+    parser.add_argument("mode", choices=("agentx", "article", "static", "overnight"))
     parser.add_argument("--data", default=W / "data", type=Path)
     parser.add_argument("--all-small", nargs="*", default=[])
     parser.add_argument("--skip", nargs="*", default=[])
     args = parser.parse_args()
     if args.mode == "article":
         article()
+    elif args.mode == "overnight":
+        return overnight(args)
     else:
-        node7(args.mode, args)
+        return node7(args.mode, args)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
