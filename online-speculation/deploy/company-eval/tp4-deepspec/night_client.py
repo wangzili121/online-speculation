@@ -80,7 +80,8 @@ async def static(folder):
     rows = x["rows"]
     namespace = x["namespace"]
     check(namespace.startswith("static-") and len(namespace) <= 64, "Invalid namespace")
-    async with httpx.AsyncClient(base_url=x["url"], trust_env=False, timeout=7200 if os.getenv("NIGHT_C64") == "1" else 1500) as client:
+    timeout = 14400 if os.getenv("NIGHT_C64") == "1" else 1500
+    async with httpx.AsyncClient(base_url=x["url"], trust_env=False, timeout=timeout) as client:
         before = await bench.counters(client, args.arm, prefix_hits=True) if args.arm != "ar" else {}
         rec, wall, peak = await bench.cohort(
             client, args, rows, x["concurrency"], x["max_tokens"], x["eos"], True, namespace

@@ -214,16 +214,37 @@ def freeze(night, server, point):
     print("AR", point["dataset"], "new", len(missing), flush=True)
 
 
-def measure(night, g, server, point, arm):
+def synthetic(point):
     rows = point["rows"]
+    long = point["profile"] == "long"
+    inputs = rows[:64] if long else rows
+    check(len(inputs) >= 64, "insufficient C64 inputs")
     rng = random.Random("c64/" + point["name"])
-    warm = [dict(id="warm-"+str(i), tokens=[rng.randrange(1000,12000) for _ in r["tokens"]],
-                 fixed_output_tokens=r["fixed_output_tokens"]) for i,r in enumerate(rows)]
-    check(all(a["tokens"] != b["tokens"] for a,b in zip(rows,warm)), "warmup collision")
+    warm = []
+    for index, row in enumerate(inputs):
+        tokens = [rng.randrange(1000, 12000) for _ in row["tokens"]]
+        check(tokens != row["tokens"], "warmup collision")
+        limit = row["fixed_output_tokens"]
+        warm.append(dict(id="warm-" + str(index), tokens=tokens,
+                         fixed_output_tokens=min(limit, 32) if long else limit))
+    return warm
+
+
+def measure(night, g, server, point, arm):
+    from v3_hot import spike
+    rows = point["rows"]
+    warm = synthetic(point)
     folder = server[0]
     w, _ = send(night, server, point, arm, warm, folder / "synthetic" / point["name"], 64)
+    check(w["output_tokens"] == sum(r["fixed_output_tokens"] for r in warm), "warmup length mismatch")
+    check(w["prefix_cache_hits_tokens"] == 0, "synthetic warmup prefix hit")
     d, _ = send(night, server, point, arm, rows, folder / point["name"], 64)
-    check(w["output_tokens"] == d["output_tokens"] and w["namespace"] != d["namespace"], "warmup mismatch")
+    check(d["output_tokens"] == sum(r["fixed_output_tokens"] for r in rows)
+          and w["namespace"] != d["namespace"], "formal workload mismatch")
+    check(d["remaining_ttft_ms_mean"] is not None, "missing remaining TTFT")
+    d["first_batch_spike"] = spike(d)
+    if d["first_batch_spike"]:
+        print("REVIEW first batch TTFT", g, arm, point["name"], flush=True)
     d.update(group=g, arm=arm, revision=night.PLAN[arm], training_step=200, concurrency=64,
              warmup_namespace=w["namespace"], warmup=w,
              lengths=night.sha256(night.BASE / "lengths" / (point["dataset"] + ".json")))
@@ -259,8 +280,10 @@ def static(night, args):
                         left, right = map(read, night.paired(g, dict(p, arms=ARMS)))
                         check(all(left[k] == right[k] for k in ("lengths", "requests", "output_tokens")),
                               "pair mismatch")
+                        review = any(d["first_batch_spike"] for d in (left, right))
                         night.save(night.BASE / "paired" / (p["dataset"] + ".json"),
-                                   dict(mtp3=left, orthrus=right, gain_pct=100*(right["tok_s"]/left["tok_s"]-1)))
+                                   dict(mtp3=left, orthrus=right, status="review" if review else "passed",
+                                        gain_pct=100*(right["tok_s"]/left["tok_s"]-1)))
     parallel(lane)
 
 
@@ -330,8 +353,10 @@ def node7(mode, args):
         hot.idle()
         failures = [str(p.relative_to(night.BASE / "status")) for p in (night.BASE / "status").rglob("*.json")
                     if read(p)["status"] == "failed"]
+        review = [p.stem for p in (night.BASE / "paired").glob("*.json") if read(p).get("status") == "review"]
+        status = "partial" if failures else "review" if review else "passed"
         night.save(night.BASE / "complete.json", dict(mode=mode, orthrus=O, mtp3=M, step=200,
-                   status="partial" if failures else "passed", failures=failures))
+                   status=status, failures=failures, review=review))
         print(mode, "complete", "failed", len(failures), flush=True)
         return int(bool(failures))
 

@@ -64,7 +64,9 @@ class C64(unittest.TestCase):
         server = (Path("/tmp"), "container", "url")
         with patch.object(night, "save"), patch.object(night, "sha256", return_value="fixture"):
             for arm in c64.ARMS:
-                outputs = [(dict(namespace=ns, output_tokens=320, tok_s=1), []) for ns in ("warm", "test")]
+                outputs = [(dict(namespace=ns, output_tokens=320, tok_s=1, prefix_cache_hits_tokens=0,
+                                 first_batch_ttft_ms_mean=200, remaining_ttft_ms_mean=100), [])
+                           for ns in ("warm", "test")]
                 with patch.object(c64, "send", side_effect=outputs) as send:
                     c64.measure(night, "0123", server, point, arm)
                     warm, formal = [call.args[4] for call in send.call_args_list]
@@ -107,3 +109,22 @@ class C64(unittest.TestCase):
                         c64.agentx(night, "0123")
             self.assertTrue((Path(root)/"0123/done/orthrus/agentx-1800.json").exists())
             self.assertFalse((Path(root)/"paired/agentx-1800.json").exists())
+
+    def test_long_warmup_is_capped_but_measurement_is_not(self):
+        rows = [dict(id=str(i), tokens=[1] * (i+1), fixed_output_tokens=7 if i == 0 else 2000)
+                for i in range(89)]
+        point = dict(dataset="longswe-128k", name="longswe-128k/c64", profile="long", rows=rows)
+        server = (Path("/tmp"), "container", "url")
+        outputs = [(dict(namespace="warm", output_tokens=7+63*32, prefix_cache_hits_tokens=0), []),
+                   (dict(namespace="formal", output_tokens=7+88*2000, tok_s=1,
+                         first_batch_ttft_ms_mean=3600, remaining_ttft_ms_mean=900), [])]
+        with patch.object(night, "save") as save, patch.object(night, "sha256", return_value="fixture"):
+            with patch.object(c64, "send", side_effect=outputs) as send:
+                c64.measure(night, "4567", server, point, "mtp3")
+                warm, formal = [call.args[4] for call in send.call_args_list]
+                self.assertEqual([len(r["tokens"]) for r in warm], list(range(1,65)))
+                self.assertEqual([r["fixed_output_tokens"] for r in warm], [7]+[32]*63)
+                self.assertEqual(formal, rows)
+                self.assertEqual([call.args[-1] for call in send.call_args_list], [64,64])
+                self.assertTrue(save.call_args.args[1]["first_batch_spike"])
+        self.assertEqual(c64.synthetic(point), warm)
