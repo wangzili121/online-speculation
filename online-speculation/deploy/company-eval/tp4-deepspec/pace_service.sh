@@ -23,11 +23,25 @@ if [[ $method == orthrus ]]; then
     export TP4_ORTHRUS_HOST_PREFIX_MIRROR=0 TP4_ORTHRUS_PREWARM=1
     opts=(--speculative-method orthrus --orthrus-head /head
           --orthrus-verify-max-candidates 15 --mtp-draft-count 0)
+elif [[ $method == ar ]]; then
+    unset ${!TP4_MTP_@}
+    opts=(--mtp-draft-count 0)
 elif [[ $policy == native ]]; then
     export TP4_MTP_ALIGNED_PREFILL=1 TP4_MTP_DECODE_BURST=1 TP4_MTP_SHORT_PREFILL=1
     export TP4_MTP_FIT_ADMISSION=1 TP4_MTP_INTERLEAVE=1
 else
     async=1
+fi
+if [[ ${1:-} == --static ]]; then
+    shift
+    export TP4_LAZY_CPU_CACHE_GIB=0 TP4_LAZY_HOST_HUGEPAGES=0
+    if [[ $1 == short ]]; then
+        unset TP4_ORTHRUS_COMPACT_HEAP TP4_ORTHRUS_SHARDED_EMBEDDING
+        export PYPTO_CONTEXT=4096 PYPTO_MAX_OUTPUT_TOKENS=2048 TP4_MAX_BATCHED_TOKENS=2048
+        export TP4_KV_POOL_TOKENS=131072 TP4_KV_ADMISSION_BUDGET_TOKENS=131072 PREFIX_CACHE=0
+    fi
+    shift
+    opts+=(--max-queued-requests 128)
 fi
 env | grep -E '^(TP4_|ORTHRUS_)' | LC_ALL=C sort > /case/flags
 exec bash run.sh --tp 4 --devices 0,1,2,3 --model-root /model --host 127.0.0.1 --port 19070 \

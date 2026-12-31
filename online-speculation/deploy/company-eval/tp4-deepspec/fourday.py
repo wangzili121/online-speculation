@@ -1,0 +1,416 @@
+"""Node7 coordinator for the unattended two-host campaign. Python 3.9."""
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess as sp
+import sys
+import time
+
+import pace_pair as p
+import eval_runtime
+import fourday_static as static
+
+D = p.ROOT
+FORK = "https://github.com/wangzili121/Qwen3.8-27B.git"
+UPSTREAM = "https://github.com/co-agent-serving/Qwen3.8-27B.git"
+RELEASE = "refs/heads/release/orthrus-4day-eval"
+BASE = "2d62e260b1c048577f3d3e83c2b4635e54157ca0"
+LABEL = "qwen38.deepspec.run="
+CMD = [sys.executable, "-B", "-u", str(Path(__file__).resolve())]
+REMOTE = [*p.SSH, "python3", "-B", "-u", str(Path(__file__).resolve())]
+OLD = p.W / "pace-c64-bff43ef"
+POOL = ["--prefix-cache-entries", "32", "--kv-pool-tokens", "1908736",
+        "--kv-admission-budget-tokens", "1908736"]
+TOOLS = ("fourday.py", "fourday_static.py", "pace_pair.py", "pace_client.py", "pace_bridge.py",
+         "pace_service.sh", "agentx_capture.py", "cpu_layout.py", "eval_runtime.py",
+         "newtpf_phase0.py", "ultimate-compat.py")
+IDLE = re.compile(r"No running processes found in NPU ([0-7])\b")
+BUSY = re.compile(r"(?i)(aiperf|vllm|benchmark|deepspec|agentx|orth(rus)?|mtp3|pypto|"
+                  r"night_client|night\.py|article_night|c64\.py|pace_pair|v3_hot|relay\.py|"
+                  r"serving\.api|uvicorn|ascend|npu|eval[-_.])")
+
+
+def note(*args):
+    print(time.strftime("%F %T"), *args, flush=True)
+
+
+def invoke(args, timeout=45):
+    return sp.check_output(args, text=True, timeout=timeout, stderr=sp.PIPE).strip()
+
+
+def idle():
+    if set(IDLE.findall(invoke(["npu-smi", "info"]))) != set("01234567"):
+        return False
+    entries = invoke(["docker", "ps", "--format", "{{.ID}} {{.Names}} {{.Image}} {{.Labels}}"])
+    if BUSY.search(entries):
+        return False
+    for line in entries.splitlines():
+        spec = invoke(["docker", "inspect", "-f", "{{json .HostConfig.Devices}} {{.HostConfig.Privileged}}",
+                       line.split()[0]])
+        if "/dev/davinci" in spec or "/dev/devmm_svm" in spec or "hisi_hdc" in spec:
+            return False
+    if re.search(r"qwen38-tp4-deepspec|[.](?:campaign|c64|night)[.]lock",
+                 invoke(["lslocks", "-n", "-o", "PATH"])):
+        return False
+    for proc in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            args = proc.read_bytes().decode(errors="replace").split("\0")
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if not args or not args[0] or any(Path(x).name == "fourday.py" for x in args):
+            continue
+        if re.search(r"(?i)(aiperf|vllm|benchmark|deepspec|agentx|orthrus|mtp3|pypto|"
+                     r"night_client|night\.py|article_night|c64\.py|pace_pair|v3_hot|relay\.py|"
+                     r"serving\.api|uvicorn|bench\.py|eval[-_.])", " ".join(args)):
+            return False
+    return True
+
+
+def both_idle():
+    try:
+        a = idle()
+        b = invoke(REMOTE + ["idle"]) == "idle"
+        return a and b
+    except (OSError, sp.SubprocessError, ValueError):
+        return False
+
+
+def wait_idle(deadline):
+    first = None
+    while time.monotonic() < deadline:
+        if both_idle():
+            now = time.monotonic()
+            if first is None:
+                first = now
+            if now - first >= 180:
+                return True
+        else:
+            first = None
+        note("waiting for both hosts", "idle seconds", int(time.monotonic()-first) if first else 0)
+        time.sleep(60)
+    return False
+
+
+def plan():
+    pairs = []
+    for c in (64, 32):
+        for policy, arms in (("pace", ("mtp3", "orthrus")), ("native", ("orthrus", "mtp3"))):
+            pairs.append(tuple(f"agent-{arm}-{policy}-{c}" for arm in arms))
+    pairs.extend([("agent-mtp3-pace-96", "agent-orthrus-pace-64-big"),
+                  (None, "agent-orthrus-pace-96")])
+    pairs.extend([("sample-orthrus-short", "sample-vllm-short"),
+                  ("sample-orthrus-long", "sample-vllm-long"),
+                  ("freeze-ar-long", None),
+                  ("missing-mtp3-long", "missing-orthrus-long"),
+                  ("scan-mtp3-short", "scan-orthrus-short"),
+                  ("scan-mtp3-long", "scan-orthrus-long")])
+    return pairs
+
+
+def sync():
+    p.require(invoke([*p.SSH, "hostname -s"]) == "node8", "node8 identity")
+    invoke([*p.SSH, "mkdir", "-p", str(D)])
+    p.copy_tree(D, list(TOOLS))
+
+
+def stage():
+    line = invoke(["git", "ls-remote", "--exit-code", FORK, RELEASE], timeout=90)
+    rev, ref = line.split()
+    p.require(ref == RELEASE and re.fullmatch("[0-9a-f]{40}", rev), "release HEAD")
+    p.fetch("mtp3", BASE, UPSTREAM, BASE)
+    p.fetch("orthrus", rev, FORK, rev)
+    p.stage_tokenizer()
+    if not (D/"revisions.json").exists():
+        p.save(D / "revisions.json", dict(orthrus=rev, mtp3=BASE, branch=RELEASE, step=200))
+    names = ["mtp3", "orthrus", "revisions.json", "tokenizer_config.json"]
+    files = [D / name for name in [*TOOLS, *names]]
+    with (D / "SHA256SUMS").open("w") as sums:
+        for entry in files:
+            for path in ([entry] if entry.is_file() else sorted(entry.rglob("*"))):
+                if path.is_file():
+                    sums.write(f"{p.sha(path)}  {path.relative_to(D)}\n")
+    p.copy_tree(D, [*names, "SHA256SUMS"])
+    note("release", rev, "upstream", BASE)
+
+
+def check():
+    p.require(p.sha(p.TRACE) == p.TRACE_SHA, "trace fingerprint")
+    identity, adapter, capacity = p.check()
+    p.require(adapter == "local", "expected verified local bridge")
+    print(json.dumps([identity, capacity]), flush=True)
+
+
+def checks():
+    checklog = D / "preflight.log"
+    with checklog.open("a") as log:
+        results = []
+        for command in (CMD, REMOTE):
+            r = sp.run([*command, "check"], text=True, capture_output=True, timeout=1200)
+            log.write(r.stdout + r.stderr)
+            p.require(r.returncode == 0, "preflight failed: " + r.stderr[-150:])
+            results.append(json.loads(r.stdout.splitlines()[-1]))
+    p.require(results[0][0] == results[1][0], "model/Step200/client mismatch")
+    group = p.select_group([r[1] for r in results])
+    note("preflight OK", "group", group)
+    return group
+
+
+def jit_dir(method, group):
+    rev = (D / method / ".revision").read_text().strip()
+    dest = D / "jit" / (method + "-" + group + "-" + rev[:12])
+    if dest.exists():
+        return dest
+    dest.mkdir(parents=True)
+    for old in sorted(OLD.glob("w*-"+p.HOST+"-"+method)):
+        rec = p.read(old / "identity.json") if (old / "identity.json").is_file() else {}
+        if rec.get("image") != p.IMAGE or rec.get("placement",{}).get("cards") != group:
+            continue
+        cache = Path(rec.get("reused_jit") or old / "jit")
+        if cache.is_dir() and cache.resolve().is_relative_to(OLD.resolve()) and any(cache.iterdir()):
+            # PyPTO validates build identities on lookup. Never write into the older cache.
+            sp.run(["cp", "-a", "--reflink=auto", str(cache) + "/.", str(dest)], check=True, timeout=600)
+            note("JIT seed", cache, "prior revision", rec.get("revision"))
+            break
+    return dest
+
+
+def service(job, case, placement, model, head):
+    kind, method, mode, *rest = job.split("-")
+    agent = kind == "agent"
+    policy = mode if agent else "native"
+    src = "mtp3" if method in ("ar", "vllm") else method
+    extra = POOL if rest[-1:] == ["big"] else [] if agent else ["--static", mode]
+    if method == "vllm":
+        return static.vllm_args(case, placement, model, mode)
+    jit = jit_dir(src, placement["cards"])
+    args = p.service_args(src, policy, case, model, head, placement, jit, extra)
+    if method == "ar":
+        args[args.index("/launch.sh")+1] = "ar"
+    return args
+
+
+def check_config(cfg, job):
+    kind, method, mode, *rest = job.split("-")
+    if kind == "agent":
+        p.check_config(cfg, method, mode, runtime=True, expanded=rest[-1:] == ["big"])
+    else:
+        p.require(cfg["max_model_len"] == (4096 if mode=="short" else 262144)
+                  and cfg["max_num_seqs"] == 32 and cfg["prefix_cache"] == (mode=="long")
+                  and cfg["lazy_cpu_cache_gib"] == 0 and cfg["scheduler_policy"] == "native"
+                  and cfg["mtp_draft_count"] == (3 if method=="mtp3" else 0), "static configuration")
+
+
+def agentx(job, case, model, status):
+    _, method, policy, c, *rest = job.split("-")
+    c = int(c)
+    kv = status["tp4"]["cache"]["connector"]
+    p.require(kv["name"] == "lazy" and kv["capacity_bytes_per_rank"] == 64 << 30, "host KV")
+    p.protocol_probe(case, policy)
+    p.warmup(case, status["config"]["served_model_name"], c)
+    note("AgentX start", job)
+    with (case / "client.log").open("w") as log:
+        sp.run(p.client_args(case, model, policy, c), stdout=log, stderr=sp.STDOUT,
+               check=True, timeout=10000)
+    result = p.summarize(case, policy)
+    result.update(concurrency=c, method=method, policy=policy, expanded=rest[-1:] == ["big"])
+    p.save(case / "summary.json", result)
+    p.require(not result["errors"][1] and not result["host_errors"], "server/host errors")
+    note("window/overall", result["window"], result["overall"])
+
+
+def clean(case):
+    pidfile = case / "worker.pid"
+    if pidfile.is_file():
+        pid = int(pidfile.read_text())
+        try:
+            argv = Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0")
+            if pid != os.getpid() and argv[3:6] == [CMD[3], "worker", case.name]:
+                os.kill(pid, signal.SIGTERM)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+    ids = invoke(["docker", "ps", "-q", "--no-trunc", "--filter", "label="+LABEL+str(case)]).split()
+    if ids:
+        sp.run(["docker", "stop", "-t", "45", *ids], timeout=95, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    p.require(not invoke(["docker", "ps", "-q", "--filter", "label="+LABEL+str(case)]), "container remains")
+
+
+def worker(job, group):
+    case = D / job
+    case.mkdir(mode=0o700)
+    (case / "worker.pid").write_text(str(os.getpid()))
+    with contextlib.ExitStack() as stack:
+        lockdir = Path("/tmp/qwen38-tp4-deepspec-" + str(os.getuid()))
+        lockdir.mkdir(exist_ok=True)
+        campaign = p.newtpf_phase0.RUN if p.HOST == "node7" else p.B
+        p.require(idle(), "host busy")
+        for path in [campaign / ".campaign.lock", *(lockdir / f"npu{i}.lock" for i in range(8)),
+                     lockdir / "port19070.lock"]:
+            fcntl.flock(stack.enter_context(path.open("a")), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        placement = p.topology()[group]
+        p.require(placement["local_reclaimable_gib"] >= 320, "NUMA memory")
+        eval_runtime.check_ports()
+        eval_runtime.wait_bind(19070)
+        model, head, identity = p.assets()
+        p.save(case / "identity.json", dict(job=job, placement=placement, head=identity,
+                                            revisions=p.read(D/"revisions.json"), host=p.HOST))
+        os.environ["BENCH_ENGINE_TOKEN"] = secrets.token_hex(32)
+        args = service(job, case, placement, model, head)
+        if not args:
+            p.save(case/"skipped.json", {"reason":"vLLM-Ascend not installed"})
+            note("skipped vLLM-Ascend")
+            return
+        if "-vllm-" not in job:
+            kind, method, mode, *rest = job.split("-")
+            source = "mtp3" if method == "ar" else method
+            extra = POOL if rest[-1:] == ["big"] else [] if kind=="agent" else ["--static", mode]
+            preview = p.service_args(source, mode if kind=="agent" else "native", case, model, head, extra=extra)
+            if method == "ar":
+                preview[preview.index("/launch.sh")+1] = "ar"
+            cfg = json.loads(invoke(preview, timeout=180))
+            check_config(cfg, job)
+            p.save(case/"config.json",cfg)
+        log = stack.enter_context((case / "server.log").open("w"))
+        server = sp.Popen(args, stdout=log, stderr=sp.STDOUT)
+        try:
+            if "-vllm-" in job:
+                static.wait_vllm(server)
+            else:
+                status = eval_runtime.ready(server, p.URL, 2100)
+                check_config(status["config"], job)
+            if job.startswith("agent-"):
+                agentx(job, case, model, status)
+            else:
+                static.run(job, case)
+        finally:
+            clean(case)
+            server.wait(timeout=60)
+
+
+def launch(pair, group, deadline):
+    children = []
+    for job, command in zip(pair, (CMD, REMOTE)):
+        if not job:
+            continue
+        log = (D/(job+".log")).open("w")
+        try:
+            proc = sp.Popen([*command, "worker", job, group], stdout=log, stderr=sp.STDOUT,
+                            start_new_session=True)
+            children.append((job, command, proc))
+            note("start", job)
+        except OSError as exc:
+            note("worker failed to start", job, type(exc).__name__)
+            p.save(D/(job+".exit.json"), {"exit": 1})
+        finally:
+            log.close()
+    limit = min(deadline, time.monotonic() + (14400 if any(j and j.startswith("agent-") for j in pair) else 28800))
+    for job, command, proc in children:
+        try:
+            rc = proc.wait(timeout=max(0, limit - time.monotonic()))
+        except sp.TimeoutExpired:
+            proc.terminate()
+            rc = 124
+        if rc:
+            try:
+                invoke([*command, "clean", job], timeout=125)
+            except (OSError, sp.SubprocessError):
+                note("cleanup failed", job)
+        note("done", job, "exit", rc)
+        p.save(D/(job+".exit.json"), {"exit":rc})
+        try:
+            record = json.loads(invoke([*command, "collect", job], timeout=90))
+            record["exit"] = rc
+            p.save(D/(job+".results.json"), record)
+        except (OSError, ValueError, sp.SubprocessError) as exc:
+            note("collect", job, type(exc).__name__)
+
+
+def compare():
+    results = {f.name.split(".")[0]: p.read(f) for f in D.glob("*.results.json")}
+    pairs = {}
+    for job, data in results.items():
+        if "-orthrus-" not in job or job.endswith("-big"):
+            continue
+        base = results.get(job.replace("-orthrus-", "-mtp3-"), {})
+        if job.startswith("agent-") and not data["exit"] and not base.get("exit", 1):
+            pairs[job] = {key + "_gain_pct": round(100*(data["summary"][key]/base["summary"][key]-1), 2)
+                          for key in ("window", "overall") if base["summary"][key] > 0}
+        for label, row in data["points"].items():
+            ref = base.get("points", {}).get(label)
+            if ref and ref["fixture"] == row["fixture"] and ref["tokens"] == row["tokens"]:
+                pairs[label] = round(100*(row["tok_s"]/ref["tok_s"]-1), 2)
+    temp = D / "comparison.tmp"
+    temp.write_text(json.dumps(pairs, indent=2))
+    temp.replace(D/"comparison.json")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["run","idle","check","worker","clean","collect"])
+    parser.add_argument("job", nargs="?")
+    parser.add_argument("group", nargs="?", choices=p.GROUPS)
+    args = parser.parse_args()
+    if args.action == "idle":
+        print("idle" if idle() else "busy")
+        return
+    if args.action == "check":
+        check()
+        return
+    if args.action in ("worker","clean","collect"):
+        p.require(args.job and args.job in {j for pair in plan() for j in pair}, "unknown job")
+        if args.action == "worker":
+            worker(args.job, args.group)
+        elif args.action == "collect":
+            case = D / args.job
+            summary = case/"summary.json"
+            print(json.dumps(dict(summary=p.read(summary) if summary.exists() else {},
+                                  points={f.parent.name:p.read(f) for f in case.glob("*/result.json")},
+                                  exit=0)))
+        else:
+            clean(D / args.job)
+        return
+    p.require(p.HOST == "node7", "node7 only")
+    note("quiet period 86400 seconds")
+    time.sleep(86400)
+    deadline = time.monotonic() + 3 * 86400
+    while time.monotonic() < deadline:
+        if not wait_idle(deadline):
+            return
+        try:
+            sync()
+            stage()
+            group = checks()
+            break
+        except (ValueError, OSError, sp.SubprocessError) as exc:
+            note("waiting for release or preflight", type(exc).__name__, str(exc)[:150])
+            time.sleep(60)
+    else:
+        return
+    prepared = False
+    for pair in plan():
+        if time.monotonic() >= deadline:
+            break
+        if not both_idle() and not wait_idle(deadline):
+            break
+        try:
+            if not prepared and pair[0] and pair[0].startswith(("sample-", "freeze-", "missing-", "scan-")):
+                static.prepare()
+                prepared = True
+            if pair[0] == "missing-mtp3-long":
+                static.transfer()
+            launch(pair, group, deadline)
+            compare()
+        except Exception as exc:
+            note("task error", pair, type(exc).__name__, str(exc)[:160])
+    note("queue finished")
+
+
+if __name__ == "__main__":
+    main()

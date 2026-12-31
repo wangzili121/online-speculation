@@ -121,7 +121,10 @@ def fetch(method, revision, repo, ref):
         path = Path(temp) / "pypto-serving-qwen3.8-27B-tp4"
         require((path / "pypto.pin").read_text().strip() == PIN, "PyPTO pin")
         if method == "orthrus":
-            importlib.import_module("ultimate-compat").adapt_k32(path)
+            config = (path / "serving/orthrus/config.py").read_text()
+            checkpoint = (path / "serving/orthrus/checkpoint.py").read_text()
+            if "TRAINED_BLOCK_SIZES" not in config or "TRAINED_BLOCK_SIZES" not in checkpoint:
+                importlib.import_module("ultimate-compat").adapt_k32(path)
         (path / ".revision").write_text(revision + "\n")
         path.rename(dest)
 
@@ -289,7 +292,7 @@ def topology():
     return placements
 
 
-def service_args(method, policy, case, model, head, placement=None, jit=None):
+def service_args(method, policy, case, model, head, placement=None, jit=None, extra=()):
     source = ROOT / method
     if placement:
         source = case / "source"
@@ -314,11 +317,11 @@ def service_args(method, policy, case, model, head, placement=None, jit=None):
     for path in ("/usr/local/Ascend/driver", "/usr/local/dcmi", "/etc/ascend_install.info"):
         if Path(path).exists():
             args += ["-v", path + ":" + path + ":ro"]
-    args += [IMAGE, "/launch.sh", method, policy]
+    args += [IMAGE, "/launch.sh", method, policy, *extra]
     return args if placement else args + ["--check-config"]
 
 
-def check_config(cfg, method, policy, *, runtime=False):
+def check_config(cfg, method, policy, *, runtime=False, expanded=False):
     expected = dict(tp=4, dp=1, ep=1, max_model_len=262144, max_num_seqs=32,
                     max_num_batched_tokens=4096, max_output_tokens=131072, kv_page_tokens=128,
                     kv_pool_tokens=1835008, kv_admission_budget_tokens=1835008,
@@ -328,6 +331,8 @@ def check_config(cfg, method, policy, *, runtime=False):
                     max_queued_requests=0, queue_timeout_s=0, execution_timeout_s=0,
                     scheduler_policy=policy, mtp_draft_count=3 if method == "mtp3" else 0,
                     async_scheduling=method == "mtp3" and policy == "pace")
+    if expanded:
+        expected.update(prefix_cache_entries=32, kv_pool_tokens=1908736, kv_admission_budget_tokens=1908736)
     require(cfg["served_model_name"] == "Qwen3.8-27B-PyPTO", "served model")
     for key, value in expected.items():
         require(cfg[key] == value, "config " + key)
@@ -338,7 +343,7 @@ def check_config(cfg, method, policy, *, runtime=False):
                 and orth["sharded_embedding"] and orth["compact_heap"], "Orthrus graph")
 
 
-def check():
+def check(engines=("mtp3", "orthrus")):
     verify_image(IMAGE)
     verify_image(CLIENT)
     sp.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=ROOT, check=True)
@@ -375,7 +380,7 @@ def check():
         out(*args[:-4], "-ec", "source /opt/runtime-env.sh; export TORCH_DEVICE_BACKEND_AUTOLOAD=0; "
             "/opt/orthrus-runtime/bin/python -B -c 'import pypto, torch, safetensors, uvicorn, fastapi'",
             timeout=120)
-        for method in ARMS[HOST]:
+        for method in engines:
             for policy in ("pace", "native"):
                 cfg = json.loads(out(*service_args(method, policy, case, model, head), timeout=120))
                 check_config(cfg, method, policy)
@@ -389,7 +394,7 @@ def check():
     return identity, adapter, capacity
 
 
-def client_args(case, model, policy):
+def client_args(case, model, policy, concurrency=64):
     client = Path((AIP / "client-pr28").read_text().strip())
     hf = ROOT / "agentx-hf"
     hf.mkdir(mode=0o700, exist_ok=True)
@@ -401,7 +406,7 @@ def client_args(case, model, policy):
                AIPERF_RECORD_PROGRESS_STALL_TIMEOUT=21600, AIPERF_HTTP_KEEPALIVE_TIMEOUT=4,
                AIPERF_DATASET_WEKA_PARALLEL_WORKERS=12, AIPERF_DATASET_MMAP_CACHE_DIR=case / "mmap",
                TP4_AGENTX_RUN=case.name, TP4_AGENTX_TRACE=TRACE, TP4_AGENTX_LEDGER=case / "ledger.jsonl",
-               AGENTX_CAPTURE_DIR=case, AGENTX_CAPTURE_URL=URL)
+               AGENTX_CAPTURE_DIR=case, AGENTX_CAPTURE_URL=URL, AGENTX_CONCURRENCY=concurrency)
     args = ["docker", "run", "--rm", "--init", "--pull=never", "--network=host",
             "--name", "client-" + case.name, "--label", "qwen38.deepspec.run=" + str(case),
             "-v", f"{ROOT}:/eval:ro", "-v", f"{model}:/model:ro", "-v", f"{AIP}:{AIP}:ro",
@@ -515,8 +520,8 @@ def protocol_probe(case, policy):
     print(HOST, policy, "tree probe OK", flush=True)
 
 
-def warmup(case, model):
-    barrier = threading.Barrier(64, timeout=30)
+def warmup(case, model, concurrency=64):
+    barrier = threading.Barrier(concurrency, timeout=60)
 
     def send(index):
         payload = dict(model=model, prompt=[1000 + index] * 32, temperature=0,
@@ -527,8 +532,8 @@ def warmup(case, model):
         with build_opener(ProxyHandler({})).open(request, timeout=600) as response:
             require(json.load(response)["usage"]["completion_tokens"] == 16, "warmup length")
 
-    with ThreadPoolExecutor(max_workers=64) as pool:
-        list(pool.map(send, range(64)))
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        list(pool.map(send, range(concurrency)))
 
 
 def previous_case():

@@ -141,7 +141,7 @@ def run():
                "--cache-bust", "first_turn_prefix", "--random-seed", "20260707",
                "--ui", "simple", "--workers-max", "8", "--export-level", "records",
                "--scenario", "inferencex-agentx-mvp", "--public-dataset",
-               "semianalysis_cc_traces_weka_062126_256k", "--concurrency", "64",
+               "semianalysis_cc_traces_weka_062126_256k", "--concurrency", os.environ.get("AGENTX_CONCURRENCY", "64"),
                "--benchmark-duration", "3600", "--benchmark-grace-period", "300",
                "--max-context-length", "262144", "--request-timeout-seconds", "7200",
                "--no-gpu-telemetry", "--no-server-metrics", "--record-processors", "1",
