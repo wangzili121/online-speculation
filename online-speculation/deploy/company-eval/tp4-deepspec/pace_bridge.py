@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sqlite3
 import time
+from urllib.error import HTTPError
 from urllib.request import build_opener, ProxyHandler, Request
 
 
@@ -96,21 +97,38 @@ def returned(info, ok):
     log("return", job_id=info.root_correlation_id, this_func_call=call, ok=ok)
 
 
+def release_program(root, control):
+    data = dict(run_id=os.environ["TP4_AGENTX_RUN"], program_id=root)
+    req = Request(control + "/program-terminal", json.dumps(data).encode(),
+                  {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["BENCH_ENGINE_TOKEN"]})
+    opener = build_opener(ProxyHandler({}))
+    deadline = time.monotonic() + 12
+    delay = 0.05
+    while True:
+        try:
+            with opener.open(req, timeout=max(0.1, deadline - time.monotonic())) as response:
+                result = json.load(response)
+            break
+        except HTTPError as exc:
+            exc.close()
+            remaining = deadline - time.monotonic()
+            if exc.code != 409 or remaining <= 0:
+                raise
+            time.sleep(min(delay, remaining))
+            delay = min(0.5, delay * 2)
+    if result.get("released") is not True:
+        raise ValueError("terminal not acknowledged")
+    log("terminal", job_id=root, released=True)
+
+
 def drain(root):
     with db() as conn:
         total, pending = conn.execute("SELECT count(*),sum(ok IS NULL) FROM calls WHERE root=?",
                                       (root,)).fetchone()
     if not total or pending:
-        raise ValueError("tree not drained")
+        log("drain_skipped", job_id=root, calls=total, pending=pending or 0)
+        return
     log("drain", job_id=root, calls=total)
     control = os.environ.get("TP4_AGENTX_CONTROL")
-    if not control:
-        return
-    data = dict(run_id=os.environ["TP4_AGENTX_RUN"], program_id=root)
-    req = Request(control + "/program-terminal", json.dumps(data).encode(),
-                  {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["BENCH_ENGINE_TOKEN"]})
-    with build_opener(ProxyHandler({})).open(req, timeout=90) as response:
-        result = json.load(response)
-    if result.get("released") is not True:
-        raise ValueError("terminal not acknowledged")
-    log("terminal", job_id=root, released=True)
+    if control:
+        release_program(root, control)

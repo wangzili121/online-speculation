@@ -29,25 +29,6 @@ elif [[ $policy == native ]]; then
 else
     async=1
 fi
-if [[ ${1:-} == --trial ]]; then
-    shift
-    export TP4_LAZY_MIN_OFFLOAD_TOKENS=0
-    if [[ $1 == 4096 ]]; then
-        unset TP4_ORTHRUS_COMPACT_HEAP TP4_ORTHRUS_SHARDED_EMBEDDING
-        pool=4096
-        batch=2048
-        limit=2048
-    else
-        pool=262144
-        batch=4096
-        limit=131072
-    fi
-    # Only this private trial copy uses the in-process probe instead of uvicorn.
-    sed -i 's@-m uvicorn serving.api:app .*@/trial.py@' run.sh
-    grep -q ' /trial.py$' run.sh
-    set -- --max-model-len "$1" --max-num-seqs 8 --max-output-tokens "$limit" \
-        --max-num-batched-tokens "$batch" --kv-pool-tokens "$pool" --kv-admission-budget-tokens "$pool"
-fi
 env | grep -E '^(TP4_|ORTHRUS_)' | LC_ALL=C sort > /case/flags
 exec bash run.sh --tp 4 --devices 0,1,2,3 --model-root /model --host 127.0.0.1 --port 19070 \
     --scheduler-policy "$policy" --async-scheduling "$async" --service-trace-file /case/events.jsonl \
