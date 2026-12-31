@@ -360,8 +360,13 @@ def check():
             try:
                 verified = out(*test_cmd, "--verify", timeout=600, stderr=sp.STDOUT)
             except sp.CalledProcessError as exc:
-                reasons = re.findall(r"\b[A-Za-z]+(?:Error|Exception)\b", exc.output or "")
-                raise ValueError("client offline preflight: " + ",".join(reasons[-4:])) from exc
+                details = exc.output or ""
+                with tempfile.NamedTemporaryFile(mode="w", prefix="preflight-", suffix=".log",
+                                                 dir=ROOT, delete=False) as log:
+                    log.write(details)
+                reasons = re.findall(r"\b[A-Za-z]+(?:Error|Exception)\b", details)
+                where = re.findall(r"AgentX (?:JSONL line|row|dataset size) \d+:? [a-zA-Z_ ]+", details)
+                raise ValueError("client offline preflight: " + ",".join(reasons[-4:] + where[-1:])) from exc
             require("offline tokenizer OK, AgentX 393 roots" in verified, "offline preflight")
             print(HOST, "tokenizer OK, AgentX 393 roots", flush=True)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:

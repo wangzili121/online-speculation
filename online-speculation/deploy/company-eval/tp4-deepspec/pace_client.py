@@ -1,6 +1,7 @@
 """Use the adapted AIPerf tree unchanged except for profiling time boundaries."""
 import hashlib
 import importlib.metadata
+import json
 import os
 from pathlib import Path
 import shutil
@@ -44,14 +45,31 @@ def seed_offline_cache(model, trace, hub):
 
 
 def load_trace():
-    # The raw pinned JSONL is sufficient even when the host has no prebuilt Arrow cache.
-    from datasets import load_dataset
-    return load_dataset("json", data_files=os.environ["TP4_AGENTX_TRACE"], split="train")
+    # AIPerf's Weka loader needs an ordered, sized iterable of raw dictionaries.
+    # Keep the different request types intact instead of inferring an Arrow schema.
+    rows = []
+    with open(os.environ["TP4_AGENTX_TRACE"], "rb") as stream:
+        for number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise ValueError(f"AgentX JSONL line {number}: invalid JSON") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"AgentX JSONL line {number}: expected object")
+            rows.append(row)
+    if len(rows) != 393:
+        raise ValueError(f"AgentX dataset size {len(rows)}, expected 393")
+    return rows
 
 
 def verify_offline():
     from aiperf.common.tokenizer import Tokenizer
+    from aiperf.dataset.loader.weka_trace import _trace_peak_context_length
+    from aiperf.dataset.loader.weka_trace_models import WekaTrace
     from huggingface_hub import snapshot_download
+    from pydantic import ValidationError
 
     trace = Path(os.environ["TP4_AGENTX_TRACE"])
     seed_offline_cache(Path("/model"), trace, Path(os.environ["HF_HUB_CACHE"]))
@@ -61,9 +79,17 @@ def verify_offline():
     snapshot = Path(snapshot_download(DATASET, repo_type="dataset", local_files_only=True))
     if (snapshot / "traces.jsonl").resolve(strict=True) != trace.resolve(strict=True):
         raise ValueError("AgentX snapshot mismatch")
-    dataset = load_trace()
-    if len(dataset) != 393:
-        raise ValueError("AgentX dataset size")
+    ids = set()
+    for number, row in enumerate(load_trace(), 1):
+        try:
+            item = WekaTrace.model_validate(row)
+        except ValidationError as exc:
+            # Never include request content in the coordinator log.
+            issue = exc.errors(include_input=False, include_context=False)[0]
+            raise ValueError(f"AgentX row {number}: {issue['type']}") from exc
+        if item.id in ids or _trace_peak_context_length(item) > 262144:
+            raise ValueError(f"AgentX row {number}: duplicate ID or context overflow")
+        ids.add(item.id)
     print("offline tokenizer OK, AgentX 393 roots", flush=True)
 
 
