@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import random
+import shutil
 import socket
 import subprocess as sp
 import time
@@ -24,33 +25,77 @@ SCAN = (1, 4, 8, 12, 16, 20, 24, 32, 48, 64)
 MODEL = "Qwen3.8-27B-PyPTO"
 
 
-def prepare():
+def reference(name):
+    prior = p.W / "results/eval-step200-v3-20261228/night/lengths" / (name+".json")
+    source = p.W / "ultimate-fixtures" / ("speed.json" if name.startswith("throughput") else "longswe.json")
+    old = {item["id"]:item["tokens"] for item in p.read(source)["rows"][name]}
+    limits = {}
+    for ident, length, limit in p.read(prior)["rows"]:
+        p.require(ident not in limits and len(old[ident]) == length and limit > 0, "AR reference mismatch")
+        limits[ident] = limit
+    return old, limits
+
+
+def prepare(*, strict=False):
     FIX.mkdir(exist_ok=True)
+    lengths = D / "lengths"
+    if strict:
+        lengths.mkdir()
+    ready = set()
     for suite, names in (("deepspec", SHORT), ("longswe", LONG + MISSING[1:]), ("speed", MISSING[:1])):
         try:
             rows = p.read(LEGACY / "fixtures" / (suite+".json"))
         except (OSError, ValueError) as exc:
+            if strict:
+                raise
             print("fixture unavailable", suite, type(exc).__name__, flush=True)
             continue
+        if strict:
+            p.require(set(names) <= rows.keys(), "missing " + suite + " fixture")
+            names = sorted(set(rows) - {"aime25"})
         for name in names:
             try:
                 data = rows[name]
                 p.require(len(data) >= 64 and len({x["id"] for x in data}) == len(data), name)
+                if strict:
+                    context = 4096 if suite == "deepspec" else 262144
+                    cap = 4096 if suite == "longswe" else 2048
+                    p.require(all(isinstance(row["tokens"], list) and 0 < len(row["tokens"]) <= context-cap
+                                  for row in data), "invalid prompt length " + name)
                 if name not in MISSING:
-                    frozen = p.read(LEGACY / "lengths" / (name+".json"))["rows"]
+                    vector = LEGACY / "lengths" / (name+".json")
+                    frozen = p.read(vector)["rows"]
                     p.require(len(frozen) == len(data), "length count")
                     for item, (ident, length, limit) in zip(data, frozen):
                         p.require(item["id"] == ident and len(item["tokens"]) == length and limit > 0,
                                   "frozen prompt mismatch")
+                        if strict:
+                            p.require(type(limit) is int and limit <= cap, "invalid limit " + name)
                         item["limit"] = limit
+                    if strict:
+                        shutil.copyfile(vector, lengths / vector.name)
+                elif strict:
+                    old, limits = reference(name)
+                    reuse = [[row["id"], len(row["tokens"]), limits[row["id"]]] for row in data
+                             if row["id"] in limits and old[row["id"]] == row["tokens"]]
+                    p.save(lengths / (name+"-reuse.json"), {"rows": reuse, "pending_ar": len(data)-len(reuse)})
+                    print(name, "pending AR", len(data)-len(reuse), flush=True)
                 p.save(FIX / (name+".json"), data)
+                ready.add(name)
             except (OSError, KeyError, ValueError) as exc:
+                if strict:
+                    raise
                 print("fixture failed", name, type(exc).__name__, flush=True)
+    if strict:
+        p.require(set(SHORT + LONG + MISSING) <= ready, "incomplete fixtures")
+        p.require({f.stem for f in (LEGACY/"lengths").glob("*.json")} <= ready, "unmatched length file")
     transfer()
+    return len(ready)
 
 
 def transfer():
     names = [str(f.relative_to(D)) for f in FIX.glob("*.json")]
+    names.extend(str(f.relative_to(D)) for f in (D/"lengths").glob("*.json"))
     if not names:
         return
     (FIX/"SHA256SUMS").write_text("".join(f"{p.sha(D/f)}  {f}\n" for f in sorted(names)))
@@ -58,7 +103,7 @@ def transfer():
     p.remote("cd", str(D), "&& sha256sum -c --quiet fixtures/SHA256SUMS")
 
 
-def vllm_args(case, placement, model, mode):
+def probe_vllm():
     images = [p.CLIENT]
     try:
         for line in p.out("docker", "images", "--no-trunc", "--format", "{{.Repository}} {{.ID}}").splitlines():
@@ -67,15 +112,21 @@ def vllm_args(case, placement, model, mode):
                 images.append(image)
         for image in images:
             try:
-                result = p.out("docker", "run", "--rm", "--network=none", "--pull=never", "--entrypoint",
+                result = p.out("docker", "run", "--rm", "--runtime=runc", "--network=none", "--pull=never", "--entrypoint",
                                "python", image, "-c", "import vllm,vllm_ascend; print(vllm.__version__)", timeout=100)
                 print("vLLM-Ascend", image, result.splitlines()[-1])
-                break
+                return image
             except (OSError, sp.SubprocessError, ValueError):
                 continue
-        else:
-            return None
     except (OSError, sp.SubprocessError, ValueError):
+        pass
+    print("vLLM-Ascend SKIP: no usable local image", flush=True)
+    return None
+
+
+def vllm_args(case, placement, model, mode):
+    image = probe_vllm()
+    if not image:
         return None
     args = ["docker", "run", "--rm", "--init", "--pull=never", "--runtime=runc", "--network=host",
             "--name", "vllm-"+case.name, "--label", "qwen38.deepspec.run="+str(case),
@@ -190,10 +241,7 @@ def freeze(case):
         try:
             rows = p.read(FIX/(name+".json"))
             try:
-                prior = p.read(p.W/"results/eval-step200-v3-20261228/night/lengths"/(name+".json"))
-                source = p.read(p.W/"ultimate-fixtures"/("speed.json" if name.startswith("throughput") else "longswe.json"))
-                old = {item["id"]:item["tokens"] for item in source["rows"][name]}
-                limits = {r[0]:r[2] for r in prior["rows"]}
+                old, limits = reference(name)
             except (OSError, KeyError, ValueError):
                 old, limits = {}, {}
             cap = 2048 if name.startswith("throughput") else 4096

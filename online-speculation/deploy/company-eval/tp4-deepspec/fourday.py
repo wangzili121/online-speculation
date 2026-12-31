@@ -1,5 +1,6 @@
 """Node7 coordinator for the unattended two-host campaign. Python 3.9."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import fcntl
 import json
@@ -12,6 +13,7 @@ import signal
 import socket
 import subprocess as sp
 import sys
+import tempfile
 import time
 
 import pace_pair as p
@@ -22,6 +24,9 @@ D = p.ROOT
 FORK = "https://github.com/wangzili121/Qwen3.8-27B.git"
 UPSTREAM = "https://github.com/co-agent-serving/Qwen3.8-27B.git"
 RELEASE = "refs/heads/release/orthrus-4day-eval"
+FALLBACKS = ("140bd0a1db7be8c67227c8cd9a4d29bbbe73a607",
+             "1c043e19aa4046a5d626d7104298bdc58e57f426")
+FIRST = "agent-orthrus-pace-64"
 BASE = "2d62e260b1c048577f3d3e83c2b4635e54157ca0"
 LABEL = "qwen38.deepspec.run="
 CMD = [sys.executable, "-B", "-u", str(Path(__file__).resolve())]
@@ -137,12 +142,28 @@ def install_stage(incoming):
         shutil.rmtree(incoming)
 
 
-def stage():
+def release_head():
     line = invoke(["git", "ls-remote", "--exit-code", FORK, RELEASE], timeout=90)
     rev, ref = line.split()
     p.require(ref == RELEASE and re.fullmatch("[0-9a-f]{40}", rev), "release HEAD")
-    p.fetch("mtp3", BASE, UPSTREAM, BASE)
-    p.fetch("orthrus", rev, FORK, rev, refresh=True)
+    return rev
+
+
+def candidates():
+    try:
+        head = (release_head(),)
+    except (OSError, ValueError, sp.SubprocessError) as exc:
+        note("release lookup failed", type(exc).__name__)
+        head = ()
+    return list(dict.fromkeys(head + FALLBACKS))
+
+
+def stage(rev=None):
+    rev = rev or release_head()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        base = pool.submit(p.fetch, "mtp3", BASE, UPSTREAM, BASE)
+        p.fetch("orthrus", rev, FORK, rev, refresh=True)
+        base.result()
     p.stage_tokenizer()
     metadata = D / "revisions.tmp"
     metadata.write_text(json.dumps(dict(orthrus=rev, mtp3=BASE, branch=RELEASE, step=200)))
@@ -160,23 +181,45 @@ def stage():
     note("release", rev, "upstream", BASE)
 
 
-def check():
-    p.require(p.sha(p.TRACE) == p.TRACE_SHA, "trace fingerprint")
-    identity, adapter, capacity = p.check()
+def profiles():
+    return ([f"agent-{arm}-{policy}-64" for arm in ("mtp3", "orthrus") for policy in ("pace", "native")]
+            + ["agent-orthrus-pace-64-big"]
+            + [f"static-{arm}-{size}" for arm in ("orthrus", "mtp3", "ar") for size in ("short", "long")])
+
+
+def check(cpu_only=False):
+    assets = p.assets()
+    identity, adapter, capacity = p.check(engines=(), cpu_only=cpu_only, verified_assets=assets)
     p.require(adapter == "local", "expected verified local bridge")
-    print(json.dumps([identity, capacity]), flush=True)
+    def preview(job):
+        with tempfile.TemporaryDirectory(dir=D) as case:
+            args = service(job, Path(case), None, *assets[:2])
+            cfg = json.loads(invoke(args, timeout=180))
+            check_config(cfg, job, runtime=False)
+            print(p.HOST, job, "OK", flush=True)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(preview, profiles()))
+    image = static.probe_vllm() if cpu_only and p.HOST == "node8" else None
+    print(json.dumps([identity, capacity, image]), flush=True)
 
 
-def checks():
+def checks(cpu_only=False):
     checklog = D / "preflight.log"
-    with checklog.open("a") as log:
+    action = "cpu-check" if cpu_only else "check"
+    with checklog.open("a") as log, ThreadPoolExecutor(max_workers=2) as pool:
         results = []
-        for command in (CMD, REMOTE):
-            r = sp.run([*command, "check"], text=True, capture_output=True, timeout=1200)
+        workers = [pool.submit(sp.run, [*command, action], text=True, capture_output=True, timeout=1200)
+                   for command in (CMD, REMOTE)]
+        for host, worker in zip(("node7", "node8"), workers):
+            r = worker.result()
             log.write(r.stdout + r.stderr)
-            p.require(r.returncode == 0, "preflight failed: " + r.stderr[-150:])
+            p.require(r.returncode == 0, host + " preflight failed: " + r.stderr[-150:])
             results.append(json.loads(r.stdout.splitlines()[-1]))
+            note(host, "11 configs OK, tokenizer + Weka 393 OK")
     p.require(results[0][0] == results[1][0], "model/Step200/client mismatch")
+    if cpu_only:
+        note("node8 vLLM-Ascend", results[1][2] or "SKIP: no usable local image")
+        return
     group = p.select_group([r[1] for r in results])
     note("preflight OK", "group", group)
     return group
@@ -205,26 +248,40 @@ def service(job, case, placement, model, head):
     kind, method, mode, *rest = job.split("-")
     agent = kind == "agent"
     policy = mode if agent else "native"
-    src = "mtp3" if method in ("ar", "vllm") else method
     extra = POOL if rest[-1:] == ["big"] else [] if agent else ["--static", mode]
     if method == "vllm":
+        p.require(placement is not None, "vLLM requires placement")
         return static.vllm_args(case, placement, model, mode)
-    jit = jit_dir(src, placement["cards"])
-    args = p.service_args(src, policy, case, model, head, placement, jit, extra)
-    if method == "ar":
-        args[args.index("/launch.sh")+1] = "ar"
-    return args
+    source = "mtp3" if method == "ar" else method
+    jit = jit_dir(source, placement["cards"]) if placement else None
+    return p.service_args(method, policy, case, model, head, placement, jit, extra)
 
 
-def check_config(cfg, job):
+def check_config(cfg, job, *, runtime=True):
     kind, method, mode, *rest = job.split("-")
     if kind == "agent":
-        p.check_config(cfg, method, mode, runtime=True, expanded=rest[-1:] == ["big"])
+        p.check_config(cfg, method, mode, runtime=runtime, expanded=rest[-1:] == ["big"])
     else:
         p.require(cfg["max_model_len"] == (4096 if mode=="short" else 262144)
                   and cfg["max_num_seqs"] == 32 and cfg["prefix_cache"] == (mode=="long")
                   and cfg["lazy_cpu_cache_gib"] == 0 and cfg["scheduler_policy"] == "native"
                   and cfg["mtp_draft_count"] == (3 if method=="mtp3" else 0), "static configuration")
+        if not runtime:
+            short = mode == "short"
+            pool = 131072 if short else 1835008
+            expected = dict(tp=4, max_output_tokens=2048 if short else 131072,
+                            max_num_batched_tokens=2048 if short else 4096,
+                            prefix_cache_entries=None if short else 64, lazy_host_hugepages=0,
+                            kv_pool_tokens=pool, kv_admission_budget_tokens=pool, kv_page_tokens=128,
+                            async_scheduling=False, max_queued_requests=128, queue_timeout_s=0,
+                            execution_timeout_s=0)
+            for key, value in expected.items():
+                p.require(cfg[key] == value, job + " " + key)
+            if method == "orthrus":
+                orth = cfg["orthrus"]
+                p.require(orth["dynamic_widths"] == [4, 8, 16] and orth["verify_max_candidates"] == 15
+                          and not orth["host_prefix_mirror"] and orth["compact_heap"] == (not short)
+                          and orth["sharded_embedding"] == (not short), job + " graph")
 
 
 def agentx(job, case, model, status):
@@ -287,14 +344,9 @@ def worker(job, group):
             note("skipped vLLM-Ascend")
             return
         if "-vllm-" not in job:
-            kind, method, mode, *rest = job.split("-")
-            source = "mtp3" if method == "ar" else method
-            extra = POOL if rest[-1:] == ["big"] else [] if kind=="agent" else ["--static", mode]
-            preview = p.service_args(source, mode if kind=="agent" else "native", case, model, head, extra=extra)
-            if method == "ar":
-                preview[preview.index("/launch.sh")+1] = "ar"
+            preview = service(job, case, None, model, head)
             cfg = json.loads(invoke(preview, timeout=180))
-            check_config(cfg, job)
+            check_config(cfg, job, runtime=False)
             p.save(case/"config.json",cfg)
         log = stack.enter_context((case / "server.log").open("w"))
         server = sp.Popen(args, stdout=log, stderr=sp.STDOUT)
@@ -315,6 +367,7 @@ def worker(job, group):
 
 def launch(pair, group, deadline):
     children = []
+    exits = {}
     for job, command in zip(pair, (CMD, REMOTE)):
         if not job:
             continue
@@ -326,6 +379,7 @@ def launch(pair, group, deadline):
             note("start", job)
         except OSError as exc:
             note("worker failed to start", job, type(exc).__name__)
+            exits[job] = 1
             p.save(D/(job+".exit.json"), {"exit": 1})
         finally:
             log.close()
@@ -342,6 +396,7 @@ def launch(pair, group, deadline):
             except (OSError, sp.SubprocessError):
                 note("cleanup failed", job)
         note("done", job, "exit", rc)
+        exits[job] = rc
         p.save(D/(job+".exit.json"), {"exit":rc})
         try:
             record = json.loads(invoke([*command, "collect", job], timeout=90))
@@ -349,6 +404,7 @@ def launch(pair, group, deadline):
             p.save(D/(job+".results.json"), record)
         except (OSError, ValueError, sp.SubprocessError) as exc:
             note("collect", job, type(exc).__name__)
+    return exits
 
 
 def compare():
@@ -357,30 +413,118 @@ def compare():
     for job, data in results.items():
         if "-orthrus-" not in job or job.endswith("-big"):
             continue
-        base = results.get(job.replace("-orthrus-", "-mtp3-"), {})
+        baseline = "vllm" if job.startswith("sample-") else "mtp3"
+        base = results.get(job.replace("-orthrus-", "-" + baseline + "-"), {})
         if job.startswith("agent-") and not data["exit"] and not base.get("exit", 1):
             pairs[job] = {key + "_gain_pct": round(100*(data["summary"][key]/base["summary"][key]-1), 2)
                           for key in ("window", "overall") if base["summary"][key] > 0}
         for label, row in data["points"].items():
             ref = base.get("points", {}).get(label)
-            if ref and ref["fixture"] == row["fixture"] and ref["tokens"] == row["tokens"]:
-                pairs[label] = round(100*(row["tok_s"]/ref["tok_s"]-1), 2)
+            if ref and ref["fixture"] == row["fixture"] and ref["tokens"] == row["tokens"] and ref["tok_s"] > 0:
+                key = "sample-vllm/" + label if baseline == "vllm" else label
+                pairs[key] = round(100*(row["tok_s"]/ref["tok_s"]-1), 2)
     temp = D / "comparison.tmp"
     temp.write_text(json.dumps(pairs, indent=2))
     temp.replace(D/"comparison.json")
 
 
+def archive(rev, reason, *, first=False):
+    p.require(re.fullmatch("[0-9a-f]{40}", rev), "invalid archive revision")
+    dest = D / "failed" / rev
+    dest.mkdir(parents=True, exist_ok=True)
+    if p.HOST == "node8":
+        clean(D / FIRST)
+        if (D / FIRST).exists():
+            (D / FIRST).rename(dest / FIRST)
+        return
+    note("candidate failed", rev, reason)
+    p.save(dest / "failure.json", {"revision": rev, "reason": reason})
+    if (D / "preflight.log").exists():
+        (D / "preflight.log").rename(dest / "preflight.log")
+    if first:
+        invoke([*REMOTE, "archive", rev], timeout=150)
+        for suffix in (".log", ".exit.json", ".results.json"):
+            path = D / (FIRST + suffix)
+            if path.exists():
+                path.rename(dest / path.name)
+
+
+def start_campaign(deadline):
+    """Keep the first MTP3 result across Orthrus retries."""
+    first_pair = plan()[0]
+    previous = None
+    for rev in candidates():
+        if time.monotonic() >= deadline or (not both_idle() and not wait_idle(deadline)):
+            return None
+        try:
+            stage(rev)
+            group = checks()
+        except (OSError, ValueError, KeyError, sp.SubprocessError) as exc:
+            archive(rev, "preflight " + type(exc).__name__ + " " + str(exc)[:150])
+            continue
+        pair = first_pair if previous is None else (None, FIRST)
+        previous = rev
+        exits = launch(pair, group, deadline)
+        if exits.get(FIRST) == 0:
+            compare()
+            return group
+        archive(rev, "first Orthrus exit " + str(exits.get(FIRST)), first=True)
+    if previous is None:
+        note("no validated release")
+        return None
+    # The first workload failed on all usable revisions. Keep later jobs independent.
+    note("first Orthrus exhausted, continuing with last validated revision", previous)
+    if time.monotonic() >= deadline or (not both_idle() and not wait_idle(deadline)):
+        return None
+    stage(previous)
+    return checks()
+
+
+def dry_run():
+    # The child imports all paths from its disposable directory, including the HF cache.
+    marker = D / "dry-run.ok"
+    marker.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".dry-", dir=D) as temp:
+        work = Path(temp)
+        for name in TOOLS:
+            shutil.copyfile(D / name, work / name)
+        p.require(invoke([*p.SSH, "hostname -s"]) == "node8", "node8 identity")
+        p.remote("mkdir", "-p", str(D), "&& mkdir", str(work))
+        try:
+            sp.run([sys.executable, "-B", "-u", str(work / "fourday.py"), "preview"], check=True)
+        finally:
+            if (work / "preflight.log").exists():
+                shutil.copyfile(work / "preflight.log", D / "dry-run.log")
+            p.remote("rm", "-rf", "--", str(work))
+    marker.write_text("OK\n")
+    note("dry-run OK", D)
+
+
+def preview():
+    sync()
+    stage()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fixtures = pool.submit(static.prepare, strict=True)
+        checks(cpu_only=True)
+        note("fixtures + lengths verified on both hosts", fixtures.result(), "datasets")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["run","idle","check","worker","clean","collect","install"])
+    parser.add_argument("action", choices=["run","idle","check","worker","clean","collect","install",
+                                            "dry-run","preview","cpu-check","archive"])
     parser.add_argument("job", nargs="?")
     parser.add_argument("group", nargs="?", choices=p.GROUPS)
     args = parser.parse_args()
     if args.action == "idle":
         print("idle" if idle() else "busy")
         return
-    if args.action == "check":
-        check()
+    if args.action in ("check", "cpu-check"):
+        check(cpu_only=args.action == "cpu-check")
+        return
+    if args.action == "archive":
+        p.require(p.HOST == "node8" and args.job, "node8 archive only")
+        archive(args.job, "first Orthrus")
         return
     if args.action == "install":
         p.require(p.HOST == "node8" and args.job, "node8 staging only")
@@ -400,24 +544,30 @@ def main():
             clean(D / args.job)
         return
     p.require(p.HOST == "node7", "node7 only")
+    if args.action == "dry-run":
+        dry_run()
+        return
+    if args.action == "preview":
+        preview()
+        return
     note("quiet period 86400 seconds")
     time.sleep(86400)
     deadline = time.monotonic() + 3 * 86400
+    # The peer must have the read-only idle probe before the first poll.
     while time.monotonic() < deadline:
-        if not wait_idle(deadline):
-            return
         try:
             sync()
-            stage()
-            group = checks()
             break
-        except (ValueError, OSError, sp.SubprocessError) as exc:
-            note("waiting for release or preflight", type(exc).__name__, str(exc)[:150])
+        except (OSError, ValueError, sp.SubprocessError) as exc:
+            note("probe sync failed", type(exc).__name__)
             time.sleep(60)
-    else:
+    if not wait_idle(deadline):
+        return
+    group = start_campaign(deadline)
+    if group is None:
         return
     prepared = False
-    for pair in plan():
+    for pair in plan()[1:]:
         if time.monotonic() >= deadline:
             break
         if not both_idle() and not wait_idle(deadline):

@@ -308,10 +308,9 @@ def topology():
 
 
 def service_args(method, policy, case, model, head, placement=None, jit=None, extra=()):
-    source = ROOT / method
+    source = ROOT / ("mtp3" if method == "ar" else method)
     if placement:
-        source = case / "source"
-        shutil.copytree(ROOT / method, source)
+        source = shutil.copytree(source, case / "source")
     args = ["docker", "run", "--rm", "--init", "--pull=never", "--runtime=runc",
             "--entrypoint", "/bin/bash", "-v", str(model) + ":/model:ro", "-v", str(head) + ":/head:ro",
             "-v", str(ROOT / "pace_service.sh") + ":/launch.sh:ro", "-v", str(case) + ":/case",
@@ -358,16 +357,16 @@ def check_config(cfg, method, policy, *, runtime=False, expanded=False):
                 and orth["sharded_embedding"] and orth["compact_heap"], "Orthrus graph")
 
 
-def check(engines=("mtp3", "orthrus")):
+def check(engines=("mtp3", "orthrus"), *, cpu_only=False, verified_assets=None):
     verify_image(IMAGE)
     verify_image(CLIENT)
     sp.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=ROOT, check=True)
     require(sha(TRACE) == TRACE_SHA, "trace")
-    model, head, identity = assets()
+    model, head, identity = verified_assets or assets()
     adapter = verify_adapter()
     client = Path((AIP / "client-pr28").read_text().strip())
     require((client / "bin/aiperf").is_file(), "client")
-    env = ["docker", "run", "--rm", "--pull=never", "--network=none",
+    env = ["docker", "run", "--rm", "--pull=never", "--runtime=runc", "--network=none",
            "-v", f"{AIP}:{AIP}:ro", "-v", f"{ROOT}:/eval:ro", "-e", "PYTHONPATH=/eval/adapter",
            "--entrypoint", str(client / "bin/python"), CLIENT, "-B", "-c"]
     result = out(*env, "import importlib.metadata as m, aiperf; print(m.version('aiperf'),aiperf.__file__)")
@@ -375,8 +374,7 @@ def check(engines=("mtp3", "orthrus")):
     require(("/eval/adapter/aiperf/" in result) == (adapter == "upstream"), "adapter import")
     if adapter == "local":
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
-            test_cmd = client_args(Path(temp), model, "native")
-            test_cmd[test_cmd.index("--network=host")] = "--network=none"
+            test_cmd = client_args(Path(temp), model, "native", offline=True)
             try:
                 verified = out(*test_cmd, "--verify", timeout=600, stderr=sp.STDOUT)
             except sp.CalledProcessError as exc:
@@ -389,6 +387,20 @@ def check(engines=("mtp3", "orthrus")):
                 raise ValueError("client offline preflight: " + ",".join(reasons[-4:] + where[-1:])) from exc
             require("offline tokenizer OK, AgentX 393 roots" in verified, "offline preflight")
             print(HOST, "tokenizer OK, AgentX 393 roots", flush=True)
+    if engines:
+        check_services(model, head, engines)
+    capacity = {}
+    if not cpu_only:
+        placements = topology()
+        capacity = {g: item["local_reclaimable_gib"] for g, item in placements.items()}
+        print(HOST, "local GiB", capacity, "adapter", adapter)
+    identity.update(tokenizer_config=sha(ROOT / "tokenizer_config.json"),
+                    sources=sha(ROOT / "SHA256SUMS"), client=sha(client / "bin/aiperf"),
+                    packages=sha(client / "packages.txt"))
+    return identity, adapter, capacity
+
+
+def check_services(model, head, engines):
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         case = Path(temp)
         args = service_args("mtp3", "pace", case, model, head)
@@ -400,16 +412,9 @@ def check(engines=("mtp3", "orthrus")):
                 cfg = json.loads(out(*service_args(method, policy, case, model, head), timeout=120))
                 check_config(cfg, method, policy)
                 print(HOST, method, policy, "config OK", "async", int(cfg["async_scheduling"]))
-    placements = topology()
-    capacity = {g: item["local_reclaimable_gib"] for g, item in placements.items()}
-    print(HOST, "local GiB", capacity, "adapter", adapter)
-    identity.update(tokenizer_config=sha(ROOT / "tokenizer_config.json"),
-                    sources=sha(ROOT / "SHA256SUMS"), client=sha(client / "bin/aiperf"),
-                    packages=sha(client / "packages.txt"))
-    return identity, adapter, capacity
 
 
-def client_args(case, model, policy, concurrency=64):
+def client_args(case, model, policy, concurrency=64, *, offline=False):
     client = Path((AIP / "client-pr28").read_text().strip())
     hf = ROOT / "agentx-hf"
     hf.mkdir(mode=0o700, exist_ok=True)
@@ -422,7 +427,8 @@ def client_args(case, model, policy, concurrency=64):
                AIPERF_DATASET_WEKA_PARALLEL_WORKERS=12, AIPERF_DATASET_MMAP_CACHE_DIR=case / "mmap",
                TP4_AGENTX_RUN=case.name, TP4_AGENTX_TRACE=TRACE, TP4_AGENTX_LEDGER=case / "ledger.jsonl",
                AGENTX_CAPTURE_DIR=case, AGENTX_CAPTURE_URL=URL, AGENTX_CONCURRENCY=concurrency)
-    args = ["docker", "run", "--rm", "--init", "--pull=never", "--network=host",
+    args = ["docker", "run", "--rm", "--init", "--pull=never", "--runtime=runc",
+            "--network=none" if offline else "--network=host",
             "--name", "client-" + case.name, "--label", "qwen38.deepspec.run=" + str(case),
             "-v", f"{ROOT}:/eval:ro", "-v", f"{model}:/model:ro", "-v", f"{AIP}:{AIP}:ro",
             "-v", f"{hf}:{hf}:rw", "-v", f"{case}:{case}:rw", "--entrypoint", str(client / "bin/python")]
