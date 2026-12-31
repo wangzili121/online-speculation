@@ -42,6 +42,8 @@ CLIENT = "sha256:d5492ecfdb3071ff2d4bae3f849245014c54b63035d9eefb35243869461ddae
 SSH = ["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "root@7.150.0.37"]
 HOST = socket.gethostname().split(".")[0]
 URL = "http://127.0.0.1:19070"
+GROUPS = ("4567", "0123")
+LOCAL_MIN_GIB = 320
 ARMS = {"node7": ("mtp3", "orthrus"), "node8": ("orthrus", "mtp3")}
 SCRIPTS = ("pace_bridge.py", "pace_pair.py", "pace_service.sh", "agentx_capture.py", "cpu_layout.py",
            "eval_runtime.py", "newtpf_phase0.py", "ultimate-compat.py", "pace_client.py")
@@ -190,7 +192,7 @@ def verify_adapter():
     return "upstream"
 
 
-def local_nodes(mapping, packages, distances):
+def local_nodes(mapping, packages, distances, group="4567"):
     """Use direct PCI locality for each quartet. A quartet may span packages."""
     require(set(mapping) == set(range(8)), "PCI topology")
     require(all(n in packages for n in mapping.values()), "unknown PCI NUMA: " + str(mapping))
@@ -198,14 +200,32 @@ def local_nodes(mapping, packages, distances):
     require(groups[0].isdisjoint(groups[1]), "overlapping PCI groups: " + str(mapping))
     require(set(packages) == set(distances) and all(len(row) > max(packages)
             for row in distances.values()), "incomplete NUMA distances")
-    nodes = set()
-    for node, row in distances.items():
-        left, right = (min(row[n] for n in group) for group in groups)
-        if right < left:
-            nodes.add(node)
-    require(groups[1] <= nodes and nodes.isdisjoint(groups[0]),
-            "ambiguous 4567 locality: " + str(mapping))
+    index = 1 if group == "4567" else 0
+    near, far = groups[index], groups[1 - index]
+    nodes = {n for n, row in distances.items()
+             if min(row[x] for x in near) < min(row[x] for x in far)}
+    require(near <= nodes and nodes.isdisjoint(far),
+            "ambiguous " + group + " locality: " + str(mapping))
     return nodes
+
+
+def local_memory(nodes, node_root):
+    # Keep the original estimate and count only half of clean active file pages.
+    # Exclude dirty/writeback pages and leave 64 GiB above the four host pools.
+    base = active = 0
+    for node in nodes:
+        lines = (node_root / f"node{node}/meminfo").read_text()
+        fields = {k: int(v) for k, v in re.findall(r"Node \d+ (\S+):\s+(\d+) kB", lines)}
+        base += fields["MemFree"] + fields["Inactive(file)"] + fields["SReclaimable"]
+        active += max(0, fields.get("Active(file)", 0) - fields.get("Dirty", 0) - fields.get("Writeback", 0))
+    return base >> 20, (base + active // 2) >> 20
+
+
+def select_group(capacity):
+    for group in GROUPS:
+        if all(host[group] >= LOCAL_MIN_GIB for host in capacity):
+            return group
+    raise ValueError("no common quartet >=320 GiB: " + str(capacity))
 
 
 def topology():
@@ -237,30 +257,27 @@ def topology():
         mapping[int(i)] = node
     distances = {n: list(map(int, (node_root / f"node{n}/distance").read_text().split()))
                  for n in by_node}
-    nodes = local_nodes(mapping, packages, distances)
-    print(HOST, "PCI", "/".join(str(mapping[i]) for i in range(8)), "4567 local", sorted(nodes),
-          flush=True)
-    local = set().union(*(by_node[n] for n in nodes)).intersection(os.sched_getaffinity(0))
-    require(local, "no CPUs on local socket")
-    cpus = ",".join(map(str, sorted(local)))
     mem = Path("/proc/meminfo").read_text()
     available = int(re.search(r"MemAvailable:\s+(\d+)", mem)[1]) >> 20
-    local_free = 0
-    for i in nodes:
-        lines = (node_root / f"node{i}/meminfo").read_text()
-        local_free += sum(map(int, re.findall(r"(?:MemFree|Inactive\(file\)|SReclaimable):\s+(\d+)", lines)))
     thp = Path("/sys/kernel/mm/transparent_hugepage")
     values = {key: (thp / key).read_text().strip() for key in ("enabled", "shmem_enabled")}
-    require(available >= 384 and local_free >= 320 << 20,
-            f"NUMA {sorted(nodes)} local={local_free >> 20} GiB global={available} GiB")
+    require(available >= 384, f"global={available} GiB")
     require("[never]" not in values["enabled"] and "[deny]" not in values["shmem_enabled"], "THP disabled")
     cgroup = Path("/sys/fs/cgroup")
     candidates = [cgroup / "memory.max", cgroup / "memory/memory.limit_in_bytes"]
     limit = next((f.read_text().strip() for f in candidates if f.is_file()), "unknown")
     require(limit == "max" or (limit.isdigit() and int(limit) >= 384 << 30), "host cgroup memory")
-    return dict(cards="4567", cpus=cpus, host_limit=limit, pci_numa=mapping, packages=packages,
-                mems=",".join(map(str, sorted(nodes))),
-                available_gib=available, local_reclaimable_gib=local_free >> 20, thp=values)
+    placements = {}
+    for group in GROUPS:
+        nodes = local_nodes(mapping, packages, distances, group)
+        local = set().union(*(by_node[n] for n in nodes)).intersection(os.sched_getaffinity(0))
+        require(local, "no CPUs on local NUMA nodes")
+        base, estimate = local_memory(nodes, node_root)
+        placements[group] = dict(cards=group, cpus=",".join(map(str, sorted(local))),
+                                 host_limit=limit, pci_numa=mapping, packages=packages,
+                                 mems=",".join(map(str, sorted(nodes))), available_gib=available,
+                                 local_base_gib=base, local_reclaimable_gib=estimate, thp=values)
+    return placements
 
 
 def service_args(method, policy, case, model, head, placement=None):
@@ -278,8 +295,9 @@ def service_args(method, policy, case, model, head, placement=None):
                  "--label", "qwen38.deepspec.run=" + str(case), "-e", "BENCH_ENGINE_TOKEN"]
         for dev in ("davinci_manager", "devmm_svm", "hisi_hdc"):
             args += ["--device", "/dev/" + dev]
-        for i in range(4):
-            args += ["--device", f"/dev/davinci{i+4}:/dev/davinci{i}"]
+        args += ["-e", "ASCEND_VISIBLE_DEVICES=" + ",".join(placement["cards"])]
+        for i, physical in enumerate(placement["cards"]):
+            args += ["--device", f"/dev/davinci{physical}:/dev/davinci{i}"]
     else:
         args += ["--network=none"]
     for path in ("/usr/local/Ascend/driver", "/usr/local/dcmi", "/etc/ascend_install.info"):
@@ -340,12 +358,12 @@ def check():
                 cfg = json.loads(out(*service_args(method, policy, case, model, head), timeout=120))
                 check_config(cfg, method, policy)
                 print(HOST, method, policy, "config OK", "async", int(cfg["async_scheduling"]))
-    placement = topology()
-    print(HOST, "4567 NUMA", placement["mems"], "local GiB", placement["local_reclaimable_gib"],
-          "adapter", adapter)
+    placements = topology()
+    capacity = {g: item["local_reclaimable_gib"] for g, item in placements.items()}
+    print(HOST, "local GiB", capacity, "adapter", adapter)
     identity.update(sources=sha(ROOT / "SHA256SUMS"), client=sha(client / "bin/aiperf"),
                     packages=sha(client / "packages.txt"))
-    return identity, adapter
+    return identity, adapter, capacity
 
 
 def client_args(case, model, policy):
@@ -488,7 +506,7 @@ def warmup(case, model):
         list(pool.map(send, range(64)))
 
 
-def run_one(wave):
+def run_one(wave, group):
     method = ARMS[HOST][wave - 1]
     policy = "pace" if wave == 1 else "native"
     sp.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=ROOT, check=True)
@@ -502,7 +520,11 @@ def run_one(wave):
         for path in [campaign / ".campaign.lock", *(locks / f"npu{i}.lock" for i in range(8)),
                      locks / "port19070.lock"]:
             fcntl.flock(stack.enter_context(path.open("a")), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        placement = topology()
+        placement = topology()[group]
+        require(placement["local_reclaimable_gib"] >= LOCAL_MIN_GIB,
+                f"{group} local memory below {LOCAL_MIN_GIB} GiB")
+        print(HOST, group, "NUMA", placement["mems"], "local GiB", placement["local_reclaimable_gib"],
+              flush=True)
         eval_runtime.check_ports()
         eval_runtime.wait_bind(19070)
         case.mkdir(mode=0o700)
@@ -542,7 +564,7 @@ def run_one(wave):
                 server.wait(timeout=30)
 
 
-def pair(action, wave):
+def pair(action, wave, group=None):
     require(HOST == "node7" and remote("hostname -s") == "node8", "coordinator")
     cmd = ["python3", "-B", "-u", str(ROOT / "pace_pair.py")]
     if action == "check":
@@ -563,10 +585,11 @@ def pair(action, wave):
             except (ValueError, OSError, sp.SubprocessError) as exc:
                 print(host, type(exc).__name__, str(exc)[:150] if isinstance(exc, ValueError) else "检查日志")
         require(len(results) == 2, "CPU preflight incomplete")
-        identity, adapter = results[0]
-        require(results[1] == [identity, adapter], "host assets differ")
-        print("两机配置、权重、轨迹和适配层核对通过", adapter)
-        return
+        identity, adapter, local = results[0]
+        require(results[1][:2] == [identity, adapter], "host assets differ")
+        group = select_group([local, results[1][2]])
+        print("两机配置、权重、轨迹和适配层核对通过", adapter, "选用", group, flush=True)
+        return group
     if action == "report":
         for w in (1, 2):
             for host in ARMS:
@@ -587,8 +610,14 @@ def pair(action, wave):
         require((ROOT / "w1-node7-mtp3/summary.json").is_file()
                 and remote("test -f", str(ROOT / "w1-node8-orthrus/summary.json"),
                            "&& echo yes || true") == "yes", "wait for both PACE runs")
-    with sp.Popen([*SSH, *cmd, "run", str(wave)]) as other:
-        run_one(wave)
+    if wave == 2:
+        previous = read(ROOT / "w1-node7-mtp3/identity.json")["placement"]["cards"]
+        require(group is None or group == previous, "card group changed")
+        group = previous
+    if group is None:
+        group = pair("check", None)
+    with sp.Popen([*SSH, *cmd, "run", str(wave), "--group", group]) as other:
+        run_one(wave, group)
         require(other.wait() == 0, "node8 failed")
 
 
@@ -620,12 +649,12 @@ def resume():
     pending.write_text("".join(f"{v}  {k}\n" for k, v in sorted(old.items())))
     pending.replace(manifest)
     copy_tree(ROOT, names)
-    pair("check", None)
+    group = pair("check", None)
     if verify_adapter() == "upstream":
         print("STOP: upstream client requires its verified protocol records")
         return
     for wave in (1, 2):
-        pair("wave", wave)
+        pair("wave", wave, group)
     pair("report", None)
 
 
@@ -633,6 +662,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("sync", "check", "local-check", "run", "wave", "report", "resume"))
     parser.add_argument("wave", nargs="?", type=int, choices=[1, 2])
+    parser.add_argument("--group", choices=GROUPS)
     parser.add_argument("--orthrus-rev", default=ORTH)
     args = parser.parse_args()
     require(HOST in ARMS, "wrong host")
@@ -645,7 +675,8 @@ def main():
     elif args.action == "local-check":
         print(json.dumps(check()))
     elif args.action == "run":
-        run_one(args.wave)
+        require(args.group in GROUPS, "missing selected quartet")
+        run_one(args.wave, args.group)
     else:
         pair(args.action, args.wave)
 
