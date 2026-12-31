@@ -124,7 +124,7 @@ def fetch(method, revision, repo, ref):
 
 def copy_tree(base, names):
     with sp.Popen(["tar", "-C", base, "-cf", "-", *names], stdout=sp.PIPE) as pack:
-        sp.run([*SSH, "tar", "-C", str(base), "-xf", "-"], stdin=pack.stdout,
+        sp.run([*SSH, "tar", "-C", str(base), "-mxf", "-"], stdin=pack.stdout,
                check=True, timeout=1800)
         require(pack.wait() == 0, "tar")
 
@@ -188,6 +188,16 @@ def verify_adapter():
     return True
 
 
+def local_nodes(mapping, packages):
+    """NUMA nodes may serve more than one NPU. Bind the whole local socket."""
+    require(set(mapping) == set(range(8)), "PCI topology")
+    require(all(n in packages for n in mapping.values()), "unknown PCI NUMA: " + str(mapping))
+    sides = [{packages[mapping[i]] for i in group} for group in (range(4), range(4, 8))]
+    require(all(len(side) == 1 for side in sides) and sides[0].isdisjoint(sides[1]),
+            "cross-socket PCI mapping: " + str(mapping) + " packages: " + str(packages))
+    return {n for n, socket_id in packages.items() if socket_id in sides[1]}
+
+
 def topology():
     smi = out("npu-smi", "info")
     require(all(re.search(r"No running processes found in NPU %d\b" % i, smi)
@@ -196,14 +206,29 @@ def topology():
     devices = re.findall(r"^\|\s*(\d+)\s+910[^|]*\|[^\n]*\n\|\s*\d+\s*\|\s*([0-9a-f:.]+)",
                          smi, re.I | re.M)
     require(len(devices) == 8, "PCI topology")
-    mapping = {int(i): int((pci / addr.lower() / "numa_node").read_text()) for i, addr in devices}
-    nodes = {mapping[i] for i in range(4, 8)}
-    require(len(nodes) == 4 and min(nodes) >= 0 and not nodes.intersection(mapping[i] for i in range(4)),
-            "4567 NUMA")
-    cpus = out(sys.executable, "-B", ROOT / "cpu_layout.py", "4567")
-    node_root = Path("/sys/devices/system/node")
-    local = set().union(*(cpu_layout.parse((node_root / f"node{i}/cpulist").read_text().strip()) for i in nodes))
-    require(cpu_layout.parse(cpus) == local, "CPU affinity differs from local NUMA")
+    sysfs = Path("/sys/devices/system")
+    node_root = sysfs / "node"
+    by_node = {int(f.parent.name[4:]): cpu_layout.parse(f.read_text().strip())
+               for f in node_root.glob("node[0-9]*/cpulist") if f.read_text().strip()}
+    packages = {}
+    for n, cores in by_node.items():
+        package = int((sysfs / f"cpu/cpu{min(cores)}/topology/physical_package_id").read_text())
+        require(package >= 0, "unknown CPU socket")
+        packages[n] = package
+    mapping = {}
+    for i, address in devices:
+        path = pci / address.lower()
+        node = int((path / "numa_node").read_text())
+        if node < 0:
+            nearby = cpu_layout.parse((path / "local_cpulist").read_text().strip())
+            candidates = [n for n, cores in by_node.items() if cores.intersection(nearby)]
+            if len({packages[n] for n in candidates}) == 1:
+                node = candidates[0]
+        mapping[int(i)] = node
+    nodes = local_nodes(mapping, packages)
+    local = set().union(*(by_node[n] for n in nodes)).intersection(os.sched_getaffinity(0))
+    require(local, "no CPUs on local socket")
+    cpus = ",".join(map(str, sorted(local)))
     mem = Path("/proc/meminfo").read_text()
     available = int(re.search(r"MemAvailable:\s+(\d+)", mem)[1]) >> 20
     local_free = 0
@@ -212,13 +237,15 @@ def topology():
         local_free += sum(map(int, re.findall(r"(?:MemFree|Inactive\(file\)|SReclaimable):\s+(\d+)", lines)))
     thp = Path("/sys/kernel/mm/transparent_hugepage")
     values = {key: (thp / key).read_text().strip() for key in ("enabled", "shmem_enabled")}
-    require(available >= 384 and local_free >= 320 << 20, "NUMA headroom below 320 GiB")
+    require(available >= 384 and local_free >= 320 << 20,
+            f"NUMA {sorted(nodes)} local={local_free >> 20} GiB global={available} GiB")
     require("[never]" not in values["enabled"] and "[deny]" not in values["shmem_enabled"], "THP disabled")
     cgroup = Path("/sys/fs/cgroup")
     candidates = [cgroup / "memory.max", cgroup / "memory/memory.limit_in_bytes"]
     limit = next((f.read_text().strip() for f in candidates if f.is_file()), "unknown")
     require(limit == "max" or (limit.isdigit() and int(limit) >= 384 << 30), "host cgroup memory")
-    return dict(cards="4567", cpus=cpus, host_limit=limit, mems=",".join(map(str, sorted(nodes))),
+    return dict(cards="4567", cpus=cpus, host_limit=limit, pci_numa=mapping, packages=packages,
+                mems=",".join(map(str, sorted(nodes))),
                 available_gib=available, local_reclaimable_gib=local_free >> 20, thp=values)
 
 
@@ -274,7 +301,6 @@ def check():
     sp.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=ROOT, check=True)
     require(sha(TRACE) == TRACE_SHA, "trace")
     model, head, identity = assets()
-    placement = topology()
     adapter = verify_adapter()
     client = Path((AIP / "client-pr28").read_text().strip())
     require((client / "bin/aiperf").is_file(), "client")
@@ -296,6 +322,7 @@ def check():
                 cfg = json.loads(out(*service_args(method, policy, case, model, head), timeout=120))
                 check_config(cfg, method, policy)
                 print(HOST, method, policy, "config OK", "async", int(cfg["async_scheduling"]))
+    placement = topology()
     print(HOST, "4567 NUMA", placement["mems"], "local GiB", placement["local_reclaimable_gib"],
           "adapter", "OK" if adapter else "MISSING")
     identity.update(sources=sha(ROOT / "SHA256SUMS"), client=sha(client / "bin/aiperf"),
@@ -470,10 +497,25 @@ def pair(action, wave):
     require(HOST == "node7" and remote("hostname -s") == "node8", "coordinator")
     cmd = ["python3", "-B", str(ROOT / "pace_pair.py")]
     if action == "check":
-        identity, adapter = check()
-        lines = remote(*cmd, "local-check").splitlines()
-        print("\n".join(lines[:-1]))
-        require(json.loads(lines[-1]) == [identity, adapter], "host assets differ")
+        # Collect both hosts even if one fails so the operator only needs one pass.
+        results = []
+        for host in ARMS:
+            try:
+                if host == HOST:
+                    result = check()
+                else:
+                    lines = remote(*cmd, "local-check", "2>&1 || true").splitlines()
+                    if not lines or not lines[-1].startswith("["):
+                        print(*lines[-1:], flush=True)
+                        continue
+                    print("\n".join(lines[:-1]))
+                    result = json.loads(lines[-1])
+                results.append(result)
+            except (ValueError, OSError, sp.SubprocessError) as exc:
+                print(host, type(exc).__name__, str(exc)[:150] if isinstance(exc, ValueError) else "检查日志")
+        require(len(results) == 2, "CPU preflight incomplete")
+        identity, adapter = results[0]
+        require(results[1] == [identity, adapter], "host assets differ")
         if not adapter:
             print("STOP: 缺 PR12 适配包，禁止裸 AIPerf")
         else:
@@ -506,14 +548,56 @@ def pair(action, wave):
                 require(other.wait() == 0, "node8 failed")
 
 
+def resume():
+    """Refresh only the coordinator and optional adapter in an existing staging area."""
+    require(HOST == "node7" and remote("hostname -s") == "node8", "hosts")
+    require(not any(ROOT.glob("w[12]-node*")) and not remote("test ! -d", str(ROOT / "w1-node8-orthrus"),
+                                                             "|| echo busy"), "existing campaign")
+    require((ROOT / "mtp3/.revision").read_text().strip() == MTP, "MTP3 revision")
+    rev = (ROOT / "orthrus/.revision").read_text().strip()
+    require(out("git", "ls-remote", "https://github.com/wangzili121/Qwen3.8-27B.git",
+                BRANCH).split()[0] == rev, "Orthrus branch changed")
+    manifest = ROOT / "SHA256SUMS"
+    rows = manifest.read_text().splitlines()
+    original = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in rows}
+    old = {k: v for k, v in original.items() if k != "pace_pair.py" and not k.startswith("adapter/")}
+    require(all(sha(ROOT / k) == v for k, v in old.items()), "staged file mismatch")
+    old["pace_pair.py"] = sha(ROOT / "pace_pair.py")
+    names = ["pace_pair.py", "SHA256SUMS"]
+    if verify_adapter():
+        names.append("adapter")
+        for path in sorted((ROOT / "adapter").rglob("*")):
+            require(not path.is_symlink(), "adapter symlink")
+            if path.is_file():
+                old[str(path.relative_to(ROOT))] = sha(path)
+    pending = manifest.with_suffix(".pending")
+    pending.write_text("".join(f"{v}  {k}\n" for k, v in sorted(old.items())))
+    pending.replace(manifest)
+    copy_tree(ROOT, names)
+    pair("check", None)
+    if not verify_adapter():
+        return
+    # Verify both waves on both hosts before committing an hour of hardware time.
+    for wave, policy in ((1, "pace"), (2, "native")):
+        gate(ARMS[HOST][wave - 1], policy)
+        remote("python3", "-B", str(ROOT / "pace_pair.py"), "gate", str(wave))
+    for wave in (1, 2):
+        pair("wave", wave)
+    pair("report", None)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("sync", "check", "local-check", "gate", "run", "wave", "report"))
+    parser.add_argument("action", choices=("sync", "check", "local-check", "gate", "run", "wave", "report", "resume"))
     parser.add_argument("wave", nargs="?", type=int, choices=[1, 2])
     parser.add_argument("--orthrus-rev", default=ORTH)
     args = parser.parse_args()
     require(HOST in ARMS, "wrong host")
-    if args.action == "sync":
+    if args.action == "resume":
+        with (ROOT / ".resume.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            resume()
+    elif args.action == "sync":
         sync(args.orthrus_rev)
     elif args.action == "local-check":
         print(json.dumps(check()))
