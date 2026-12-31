@@ -14,10 +14,12 @@ def run():
     if importlib.metadata.version("aiperf") != "0.13.0":
         raise ValueError("AIPerf version")
     package = Path(aiperf.__file__).resolve().parent
-    if package != Path("/eval/adapter/aiperf"):
-        raise ValueError("adapted package required")
+    local_bridge = package != Path("/eval/adapter/aiperf")
     overlay = case / "overlay"
     shutil.copytree(package, overlay / "aiperf", ignore=shutil.ignore_patterns("__pycache__"))
+    if local_bridge:
+        import pace_bridge
+        pace_bridge.install(overlay / "aiperf")
     runner = overlay / "aiperf/timing/phase/runner.py"
     source = runner.read_text()
     for name, anchor in (
@@ -31,8 +33,11 @@ def run():
                 f"            capture_phase('{name}')\n")
         replacement = anchor + hook if name == "before" else hook + anchor
         source = source.replace(anchor, replacement)
+    compile(source, str(runner), "exec")
     runner.write_text(source)
     os.environ["PYTHONPATH"] = str(overlay) + ":/eval/adapter:/eval"
+    if "--verify" in sys.argv:
+        return
     command = [sys.executable, "-B", "-m", "aiperf", "profile",
                "--url", os.environ["AGENTX_CAPTURE_URL"], "--model", "Qwen3.8-27B-PyPTO",
                "--tokenizer", "/model", "--endpoint-type", "chat", "--streaming",

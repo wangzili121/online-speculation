@@ -3,6 +3,7 @@ set -eo pipefail
 source /opt/runtime-env.sh
 unset ASCEND_RT_VISIBLE_DEVICES PYPTO_PROG_BUILD_DIR
 export PYTHON=/opt/orthrus-runtime/bin/python PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="/src:${PYTHONPATH:-}"
 export TORCH_DEVICE_BACKEND_AUTOLOAD=0 OMP_NUM_THREADS=4 PYPTO_RUNTIME_LOG=warn
 export TP4_KV_POOL_TOKENS=1835008 TP4_HBM_SAMPLE_BATCHES=128
 export PYPTO_CACHE=1 PYPTO_CACHE_DIR=/case/jit HOME=/case
@@ -27,6 +28,25 @@ elif [[ $policy == native ]]; then
     export TP4_MTP_FIT_ADMISSION=1 TP4_MTP_INTERLEAVE=1
 else
     async=1
+fi
+if [[ ${1:-} == --trial ]]; then
+    shift
+    export TP4_LAZY_MIN_OFFLOAD_TOKENS=0
+    if [[ $1 == 4096 ]]; then
+        unset TP4_ORTHRUS_COMPACT_HEAP TP4_ORTHRUS_SHARDED_EMBEDDING
+        pool=4096
+        batch=2048
+        limit=2048
+    else
+        pool=262144
+        batch=4096
+        limit=131072
+    fi
+    # Only this private trial copy uses the in-process probe instead of uvicorn.
+    sed -i 's@-m uvicorn serving.api:app .*@/trial.py@' run.sh
+    grep -q ' /trial.py$' run.sh
+    set -- --max-model-len "$1" --max-num-seqs 8 --max-output-tokens "$limit" \
+        --max-num-batched-tokens "$batch" --kv-pool-tokens "$pool" --kv-admission-budget-tokens "$pool"
 fi
 env | grep -E '^(TP4_|ORTHRUS_)' | LC_ALL=C sort > /case/flags
 exec bash run.sh --tp 4 --devices 0,1,2,3 --model-root /model --host 127.0.0.1 --port 19070 \

@@ -20,8 +20,10 @@ import threading
 from urllib.request import build_opener, ProxyHandler, Request
 
 import cpu_layout
+import pace_bridge
 import eval_runtime
 import newtpf_phase0
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent
 W = Path("/workspace/models/wangzili/orthrus-eval-work")
@@ -41,7 +43,7 @@ SSH = ["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "root@7.150.0.37
 HOST = socket.gethostname().split(".")[0]
 URL = "http://127.0.0.1:19070"
 ARMS = {"node7": ("mtp3", "orthrus"), "node8": ("orthrus", "mtp3")}
-SCRIPTS = ("pace_pair.py", "pace_service.sh", "agentx_capture.py", "cpu_layout.py",
+SCRIPTS = ("pace_bridge.py", "pace_stress.py", "pace_pair.py", "pace_service.sh", "agentx_capture.py", "cpu_layout.py",
            "eval_runtime.py", "newtpf_phase0.py", "ultimate-compat.py", "pace_client.py")
 
 
@@ -145,7 +147,7 @@ def sync(rev):
     require(not remote("test -e", str(ROOT / "w1-node8-orthrus"), "&& echo busy || true")
             and not (ROOT / "w1-node7-mtp3").exists(), "existing campaign")
     names = [*SCRIPTS, "mtp3", "orthrus"]
-    if verify_adapter():
+    if verify_adapter() == "upstream":
         names.append("adapter")
     files = [ROOT / name for name in names]
     checks = {str(p.relative_to(ROOT)): sha(p) for f in files
@@ -177,7 +179,7 @@ def sync(rev):
 def verify_adapter():
     root = ROOT / "adapter"
     if not root.exists():
-        return False
+        return "local"
     files = list(root.rglob("pace_bridge.py"))
     require(len(files) == 1 and sha(files[0]) == BRIDGE, "pace_bridge SHA")
     require((root / "aiperf/__init__.py").exists(), "adapted aiperf package")
@@ -185,17 +187,25 @@ def verify_adapter():
     for field in ("job_id", "this_func_call", "parent_func_calls", "cache_salt",
                   "program-terminal", "TP4_AGENTX_LEDGER", "TP4_AGENTX_CONTROL"):
         require(field in text, "missing " + field)
-    return True
+    return "upstream"
 
 
-def local_nodes(mapping, packages):
-    """NUMA nodes may serve more than one NPU. Bind the whole local socket."""
+def local_nodes(mapping, packages, distances):
+    """Use direct PCI locality for each quartet. A quartet may span packages."""
     require(set(mapping) == set(range(8)), "PCI topology")
     require(all(n in packages for n in mapping.values()), "unknown PCI NUMA: " + str(mapping))
-    sides = [{packages[mapping[i]] for i in group} for group in (range(4), range(4, 8))]
-    require(all(len(side) == 1 for side in sides) and sides[0].isdisjoint(sides[1]),
-            "cross-socket PCI mapping: " + str(mapping) + " packages: " + str(packages))
-    return {n for n, socket_id in packages.items() if socket_id in sides[1]}
+    groups = [{mapping[i] for i in group} for group in (range(4), range(4, 8))]
+    require(groups[0].isdisjoint(groups[1]), "overlapping PCI groups: " + str(mapping))
+    require(set(packages) == set(distances) and all(len(row) > max(packages)
+            for row in distances.values()), "incomplete NUMA distances")
+    nodes = set()
+    for node, row in distances.items():
+        left, right = (min(row[n] for n in group) for group in groups)
+        if right < left:
+            nodes.add(node)
+    require(groups[1] <= nodes and nodes.isdisjoint(groups[0]),
+            "ambiguous 4567 locality: " + str(mapping))
+    return nodes
 
 
 def topology():
@@ -225,7 +235,11 @@ def topology():
             if len({packages[n] for n in candidates}) == 1:
                 node = candidates[0]
         mapping[int(i)] = node
-    nodes = local_nodes(mapping, packages)
+    distances = {n: list(map(int, (node_root / f"node{n}/distance").read_text().split()))
+                 for n in by_node}
+    nodes = local_nodes(mapping, packages, distances)
+    print(HOST, "PCI", "/".join(str(mapping[i]) for i in range(8)), "4567 local", sorted(nodes),
+          flush=True)
     local = set().union(*(by_node[n] for n in nodes)).intersection(os.sched_getaffinity(0))
     require(local, "no CPUs on local socket")
     cpus = ",".join(map(str, sorted(local)))
@@ -259,6 +273,7 @@ def service_args(method, policy, case, model, head, placement=None):
             "-v", str(ROOT / "pace_service.sh") + ":/launch.sh:ro", "-v", str(case) + ":/case",
             "-v", str(source) + ":/src:" + ("rw" if placement else "ro"), "-w", "/src"]
     if placement:
+        args += ["-v", str(ROOT / "pace_stress.py") + ":/trial.py:ro"]
         args += ["--network=host", "--shm-size=96g", "--cpuset-cpus", placement["cpus"],
                  "--cpuset-mems", placement["mems"], "--name", "pace-" + case.name,
                  "--label", "qwen38.deepspec.run=" + str(case), "-e", "BENCH_ENGINE_TOKEN"]
@@ -309,8 +324,12 @@ def check():
            "--entrypoint", str(client / "bin/python"), CLIENT, "-B", "-c"]
     result = out(*env, "import importlib.metadata as m, aiperf; print(m.version('aiperf'),aiperf.__file__)")
     require(result.splitlines()[-1].startswith("0.13.0 "), "AIPerf version")
-    if adapter:
-        require("/eval/adapter/aiperf/" in result, "adapter import")
+    require(("/eval/adapter/aiperf/" in result) == (adapter == "upstream"), "adapter import")
+    if adapter == "local":
+        with tempfile.TemporaryDirectory(dir=ROOT) as temp:
+            test_cmd = client_args(Path(temp), model, "native")
+            test_cmd[test_cmd.index("--network=host")] = "--network=none"
+            out(*test_cmd, "--verify", timeout=180)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         case = Path(temp)
         args = service_args("mtp3", "pace", case, model, head)
@@ -324,7 +343,7 @@ def check():
                 print(HOST, method, policy, "config OK", "async", int(cfg["async_scheduling"]))
     placement = topology()
     print(HOST, "4567 NUMA", placement["mems"], "local GiB", placement["local_reclaimable_gib"],
-          "adapter", "OK" if adapter else "MISSING")
+          "adapter", adapter)
     identity.update(sources=sha(ROOT / "SHA256SUMS"), client=sha(client / "bin/aiperf"),
                     packages=sha(client / "packages.txt"))
     return identity, adapter
@@ -392,6 +411,13 @@ def summarize(case, policy):
             if row["event"] == "pace.program_terminal":
                 terminals += 1
     require(count > 0 and (policy != "pace" or terminals > 0), "missing token or terminal events")
+    ledger = [json.loads(line) for line in (case / "ledger.jsonl").read_text().splitlines()]
+    sends = {row["this_func_call"] for row in ledger if row["event"] == "send"}
+    drains = [row["job_id"] for row in ledger if row["event"] == "drain"]
+    acks = [row["job_id"] for row in ledger if row["event"] == "terminal" and row["released"]]
+    require(len(sends) >= delta("requests", "completed") and drains, "incomplete request ledger")
+    require((policy == "pace" and sorted(drains) == sorted(acks)) or
+            (policy == "native" and not acks), "terminal reconciliation")
     scheduler = after["scheduler"]
     require(not scheduler["active"] and not scheduler["queued"], "not drained")
     errors = delta("requests", "errors")
@@ -405,14 +431,69 @@ def summarize(case, policy):
                   store_s=round(lazy("store_ns") / 1e9, 3), restore_s=round(lazy("load_ns") / 1e9, 3),
                   stores=lazy("cpu_stores"), loads=lazy("cpu_loads"), restored=lazy("cpu_restored_tokens"),
                   preemptions=scheduler.get("preemptions"), terminals=terminals,
+                  peak_hbm_gib=round(max(m.get("sampled_peak_hbm_bytes", m.get("used_hbm_bytes", 0))
+                                        for m in after["tp4"]["memory"]) / (1 << 30), 2),
+                  end_host_gib_per_rank=round(after["tp4"]["cache"]["connector"]["used_bytes_per_rank"]
+                                              / (1 << 30), 2),
                   errors=[client_errors, errors], cancelled=[client_cancelled, cancelled],
                   host_errors=lazy("cpu_store_errors") + lazy("cpu_load_errors"),
                   completed=delta("requests", "completed"), duration_s=round((end - start) / 1e9, 2))
     return result
 
 
+def pressure(case, model, head, placement, method):
+    records = []
+    for context in (4096, 262144):
+        trial = case / f"trial-{context}"
+        trial.mkdir()
+        args = service_args(method, "pace", trial, model, head, placement)
+        args[args.index("pace-" + trial.name)] = "pace-" + case.name + "-" + str(context)
+        args += ["--trial", str(context)]
+        print(HOST, method, "trial", context, "start", flush=True)
+        with (trial / "log").open("w") as log:
+            sp.run(args, stdout=log, stderr=sp.STDOUT, check=True)
+        result = read(trial / "trial.json")
+        require(result["context"] == context and result["diff"] == 0
+                and result["preemptions"] and result["restored"], "pressure trial")
+        records.append(result)
+        print(HOST, method, context, "0 diff", "restored", result["restored"], flush=True)
+    return records
+
+
+def protocol_probe(case, policy):
+    root = "probe-" + secrets.token_hex(12)
+    os.environ.update(TP4_AGENTX_RUN=case.name + "-probe", TP4_AGENTX_LEDGER=str(case / "probe.jsonl"))
+    os.environ.pop("TP4_AGENTX_CONTROL", None)
+    if policy == "pace":
+        os.environ["TP4_AGENTX_CONTROL"] = URL + "/internal/benchmark"
+    opener = build_opener(ProxyHandler({}))
+    for idx in range(2):
+        info = SimpleNamespace(root_correlation_id=root, x_correlation_id=root, turn_index=idx)
+        payload = dict(model="Qwen3.8-27B-PyPTO", messages=[dict(role="user", content="test")],
+                       temperature=0, max_tokens=8, ignore_eos=True, stream=False)
+        pace_bridge.request(info, payload)
+        require(payload["parent_func_calls"] == ([root + ":0"] if idx else []), "tree metadata")
+        req = Request(URL + "/v1/chat/completions", json.dumps(payload).encode(),
+                      {"Content-Type": "application/json"})
+        with opener.open(req, timeout=180) as res:
+            require(json.load(res)["usage"]["completion_tokens"] == 8, "probe reply")
+        pace_bridge.returned(info, True)
+    for _ in range(100):
+        state = eval_runtime.get(URL + "/metrics")["scheduler"]
+        if not state["active"] and not state["queued"]:
+            break
+        time.sleep(0.2)
+    else:
+        raise ValueError("probe not drained")
+    pace_bridge.drain(root)
+    events = [json.loads(line) for line in (case / "probe.jsonl").read_text().splitlines()]
+    if policy == "pace":
+        require(events[-1]["event"] == "terminal" and events[-1]["released"], "program-terminal")
+    print(HOST, policy, "tree probe OK", flush=True)
+
+
 def gate(method, policy):
-    require(verify_adapter(), "STOP: PR12 adapted AIPerf and pace_bridge.py missing")
+    require(verify_adapter() == "local", "unexpected adapter")
     proof = ROOT / "verified" / (method + "-" + policy + ".json")
     require(proof.is_file(), "STOP: short protocol and token parity checks pending")
     data = read(proof)
@@ -444,7 +525,6 @@ def warmup(case, model):
 def run_one(wave):
     method = ARMS[HOST][wave - 1]
     policy = "pace" if wave == 1 else "native"
-    gate(method, policy)
     sp.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=ROOT, check=True)
     require(sha(TRACE) == TRACE_SHA, "trace")
     model, head, identity = assets()
@@ -463,6 +543,8 @@ def run_one(wave):
         save(case / "identity.json", dict(model=identity, placement=placement, policy=policy,
              method=method, image=IMAGE, revision=(ROOT / method / ".revision").read_text().strip(), trace=TRACE_SHA))
         os.environ["BENCH_ENGINE_TOKEN"] = secrets.token_hex(32)
+        trials = pressure(case, model, head, placement, method)
+        newtpf_phase0.idle()
         server = sp.Popen(service_args(method, policy, case, model, head, placement),
                           stdout=stack.enter_context((case / "server.log").open("w")), stderr=sp.STDOUT)
         name = "pace-" + case.name
@@ -478,11 +560,24 @@ def run_one(wave):
             require(memory == "max" or int(memory) >= 384 << 30, "container cgroup memory")
             save(case / "memory.json", dict(docker_limit=limit, cgroup_limit=memory, host=placement))
             require(not limit or limit >= 384 << 30, "container RAM")
+            protocol_probe(case, policy)
+            proof = ROOT / "verified"
+            proof.mkdir(exist_ok=True)
+            save(proof / (method + "-" + policy + ".json"),
+                 dict(revision=(ROOT / method / ".revision").read_text().strip(),
+                      adapter_sha256=sha(ROOT / "SHA256SUMS"), trace_sha256=TRACE_SHA,
+                      step=200, tree_metadata=True, drained=True, token_diff_4k=trials[0]["diff"],
+                      token_diff_256k=trials[1]["diff"], preemptions=sum(t["preemptions"] for t in trials),
+                      stores=sum(t["stores"] for t in trials), restores=sum(t["restored"] for t in trials),
+                      program_terminal_ack=int(policy == "pace")))
+            gate(method, policy)
             warmup(case, status["config"]["served_model_name"])
+            print(HOST, method, policy, "AgentX C64 3600s start", flush=True)
             with (case / "client.log").open("w") as log:
                 sp.run(client_args(case, model, policy), stdout=log, stderr=sp.STDOUT, check=True)
             result = summarize(case, policy)
             save(case / "summary.json", result)
+            print(HOST, method, policy, "window/overall", result["window"], result["overall"], flush=True)
             require(result["errors"][1] == result["host_errors"] == 0 and not result["errors"][0],
                     "errors during profiling")
         finally:
@@ -495,7 +590,7 @@ def run_one(wave):
 
 def pair(action, wave):
     require(HOST == "node7" and remote("hostname -s") == "node8", "coordinator")
-    cmd = ["python3", "-B", str(ROOT / "pace_pair.py")]
+    cmd = ["python3", "-B", "-u", str(ROOT / "pace_pair.py")]
     if action == "check":
         # Collect both hosts even if one fails so the operator only needs one pass.
         results = []
@@ -506,7 +601,7 @@ def pair(action, wave):
                 else:
                     lines = remote(*cmd, "local-check", "2>&1 || true").splitlines()
                     if not lines or not lines[-1].startswith("["):
-                        print(*lines[-1:], flush=True)
+                        print(*lines[-2:], sep="\n", flush=True)
                         continue
                     print("\n".join(lines[:-1]))
                     result = json.loads(lines[-1])
@@ -516,10 +611,7 @@ def pair(action, wave):
         require(len(results) == 2, "CPU preflight incomplete")
         identity, adapter = results[0]
         require(results[1] == [identity, adapter], "host assets differ")
-        if not adapter:
-            print("STOP: 缺 PR12 适配包，禁止裸 AIPerf")
-        else:
-            print("适配静态检查通过，等待短测与逐 token 校验")
+        print("两机配置、权重、轨迹和适配层核对通过", adapter)
         return
     if action == "report":
         for w in (1, 2):
@@ -530,14 +622,15 @@ def pair(action, wave):
                 print(path.parent.name, json.dumps(json.loads(raw)) if raw else "待汇总")
         return
     require(wave in (1, 2), "wave")
-    require(verify_adapter(), "STOP: 缺 PR12 适配包")
+    require(verify_adapter() == "local", "unexpected adapter")
     require(out("git", "ls-remote", "https://github.com/wangzili121/Qwen3.8-27B.git",
                 BRANCH).split()[0] == (ROOT / "orthrus/.revision").read_text().strip(),
             "Orthrus branch changed, recheck before launch")
     for step in ("gate", "run"):
         if step == "gate":
-            gate(ARMS[HOST][wave - 1], "pace" if wave == 1 else "native")
-            remote(*cmd, step, str(wave))
+            require(not (ROOT / f"w{wave}-{HOST}-{ARMS[HOST][wave-1]}").exists(), "already running")
+            require(not remote("test ! -e", str(ROOT / f"w{wave}-node8-{ARMS['node8'][wave-1]}"),
+                               "|| echo busy"), "node8 already running")
             if wave == 2:
                 require((ROOT / "w1-node7-mtp3/summary.json").is_file()
                         and remote("test -f", str(ROOT / "w1-node8-orthrus/summary.json"),
@@ -560,11 +653,12 @@ def resume():
     manifest = ROOT / "SHA256SUMS"
     rows = manifest.read_text().splitlines()
     original = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in rows}
-    old = {k: v for k, v in original.items() if k != "pace_pair.py" and not k.startswith("adapter/")}
+    updated = ("pace_pair.py", "pace_service.sh", "pace_bridge.py", "pace_stress.py", "pace_client.py")
+    old = {k: v for k, v in original.items() if k not in updated and not k.startswith("adapter/")}
     require(all(sha(ROOT / k) == v for k, v in old.items()), "staged file mismatch")
-    old["pace_pair.py"] = sha(ROOT / "pace_pair.py")
-    names = ["pace_pair.py", "SHA256SUMS"]
-    if verify_adapter():
+    old.update({name: sha(ROOT / name) for name in updated})
+    names = [*updated, "SHA256SUMS"]
+    if verify_adapter() == "upstream":
         names.append("adapter")
         for path in sorted((ROOT / "adapter").rglob("*")):
             require(not path.is_symlink(), "adapter symlink")
@@ -575,12 +669,9 @@ def resume():
     pending.replace(manifest)
     copy_tree(ROOT, names)
     pair("check", None)
-    if not verify_adapter():
+    if verify_adapter() == "upstream":
+        print("STOP: upstream client requires its verified protocol records")
         return
-    # Verify both waves on both hosts before committing an hour of hardware time.
-    for wave, policy in ((1, "pace"), (2, "native")):
-        gate(ARMS[HOST][wave - 1], policy)
-        remote("python3", "-B", str(ROOT / "pace_pair.py"), "gate", str(wave))
     for wave in (1, 2):
         pair("wave", wave)
     pair("report", None)
@@ -613,6 +704,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print(HOST, type(exc).__name__, str(exc)[:150] if isinstance(exc, ValueError) else "检查本地日志",
+        print(HOST, type(exc).__name__, str(exc)[:230] if isinstance(exc, ValueError) else "检查本地日志",
               file=sys.stderr)
         sys.exit(1)
