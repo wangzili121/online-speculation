@@ -133,6 +133,14 @@ def copy_tree(base, names):
         require(pack.wait() == 0, "tar")
 
 
+def stage_tokenizer():
+    config = W.parent / "Qwen3.8-27B/tokenizer_config.json"
+    if not config.is_file():
+        config = AIP / "hub/models--co-agent-serving--Qwen3.8-27B/snapshots" / sha(
+            W.parent / "Qwen3.8-27B/tokenizer.json") / "tokenizer_config.json"
+    shutil.copyfile(config, ROOT / "tokenizer_config.json")
+
+
 def sync(rev):
     require(HOST == "node7" and remote("hostname -s") == "node8", "hosts")
     require(re.fullmatch("[0-9a-f]{40}", rev), "full Orthrus SHA")
@@ -148,7 +156,8 @@ def sync(rev):
     remote("mkdir -p", str(ROOT), str(AIP))
     require(not remote("test -e", str(ROOT / "w1-node8-orthrus"), "&& echo busy || true")
             and not (ROOT / "w1-node7-mtp3").exists(), "existing campaign")
-    names = [*SCRIPTS, "mtp3", "orthrus"]
+    stage_tokenizer()
+    names = [*SCRIPTS, "mtp3", "orthrus", "tokenizer_config.json"]
     if verify_adapter() == "upstream":
         names.append("adapter")
     files = [ROOT / name for name in names]
@@ -280,7 +289,7 @@ def topology():
     return placements
 
 
-def service_args(method, policy, case, model, head, placement=None):
+def service_args(method, policy, case, model, head, placement=None, jit=None):
     source = ROOT / method
     if placement:
         source = case / "source"
@@ -295,6 +304,8 @@ def service_args(method, policy, case, model, head, placement=None):
                  "--label", "qwen38.deepspec.run=" + str(case), "-e", "BENCH_ENGINE_TOKEN"]
         for dev in ("davinci_manager", "devmm_svm", "hisi_hdc"):
             args += ["--device", "/dev/" + dev]
+        if jit:
+            args += ["-v", str(jit) + ":/case/jit:rw"]
         args += ["-e", "ASCEND_VISIBLE_DEVICES=" + ",".join(placement["cards"])]
         for i, physical in enumerate(placement["cards"]):
             args += ["--device", f"/dev/davinci{physical}:/dev/davinci{i}"]
@@ -346,7 +357,13 @@ def check():
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
             test_cmd = client_args(Path(temp), model, "native")
             test_cmd[test_cmd.index("--network=host")] = "--network=none"
-            out(*test_cmd, "--verify", timeout=180)
+            try:
+                verified = out(*test_cmd, "--verify", timeout=600, stderr=sp.STDOUT)
+            except sp.CalledProcessError as exc:
+                reasons = re.findall(r"\b[A-Za-z]+(?:Error|Exception)\b", exc.output or "")
+                raise ValueError("client offline preflight: " + ",".join(reasons[-4:])) from exc
+            require("offline tokenizer OK, AgentX 393 roots" in verified, "offline preflight")
+            print(HOST, "tokenizer OK, AgentX 393 roots", flush=True)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         case = Path(temp)
         args = service_args("mtp3", "pace", case, model, head)
@@ -361,15 +378,18 @@ def check():
     placements = topology()
     capacity = {g: item["local_reclaimable_gib"] for g, item in placements.items()}
     print(HOST, "local GiB", capacity, "adapter", adapter)
-    identity.update(sources=sha(ROOT / "SHA256SUMS"), client=sha(client / "bin/aiperf"),
+    identity.update(tokenizer_config=sha(ROOT / "tokenizer_config.json"),
+                    sources=sha(ROOT / "SHA256SUMS"), client=sha(client / "bin/aiperf"),
                     packages=sha(client / "packages.txt"))
     return identity, adapter, capacity
 
 
 def client_args(case, model, policy):
     client = Path((AIP / "client-pr28").read_text().strip())
+    hf = ROOT / "agentx-hf"
+    hf.mkdir(mode=0o700, exist_ok=True)
     env = dict(HOME=case, PYTHONPATH="/eval/adapter:/eval", PYTHONDONTWRITEBYTECODE=1,
-               HF_HOME=AIP, HF_HUB_CACHE=AIP / "hub", HF_HUB_OFFLINE=1, HF_DATASETS_OFFLINE=1,
+               HF_HOME=hf, HF_HUB_CACHE=hf / "hub", HF_HUB_OFFLINE=1, HF_DATASETS_OFFLINE=1,
                TRANSFORMERS_OFFLINE=1, TOKENIZERS_PARALLELISM="false", NO_PROXY="127.0.0.1,localhost",
                OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1, MKL_NUM_THREADS=1,
                AIPERF_DATASET_CONFIGURATION_TIMEOUT=3600, AIPERF_SERVICE_PROFILE_CONFIGURE_TIMEOUT=3700,
@@ -380,7 +400,7 @@ def client_args(case, model, policy):
     args = ["docker", "run", "--rm", "--init", "--pull=never", "--network=host",
             "--name", "client-" + case.name, "--label", "qwen38.deepspec.run=" + str(case),
             "-v", f"{ROOT}:/eval:ro", "-v", f"{model}:/model:ro", "-v", f"{AIP}:{AIP}:ro",
-            "-v", f"{case}:{case}:rw", "--entrypoint", str(client / "bin/python")]
+            "-v", f"{hf}:{hf}:rw", "-v", f"{case}:{case}:rw", "--entrypoint", str(client / "bin/python")]
     if policy == "pace":
         env["TP4_AGENTX_CONTROL"] = URL + "/internal/benchmark"
         args += ["-e", "BENCH_ENGINE_TOKEN"]
@@ -506,7 +526,40 @@ def warmup(case, model):
         list(pool.map(send, range(64)))
 
 
-def run_one(wave, group):
+def previous_case():
+    case = ROOT / f"w1-{HOST}-{ARMS[HOST][0]}"
+    if not case.exists():
+        return None
+    require(not any((case / name).exists() for name in ("metrics-before.txt", "metrics-after.txt", "summary.json")),
+            "existing measured results")
+    require((case / "client.log").is_file() and "HFValidationError" in (case / "client.log").read_text(errors="replace"),
+            "previous failure was not the tokenizer error")
+    require(not out("docker", "ps", "-aq", "--filter", "label=qwen38.deepspec.run=" + str(case)),
+            "previous container still present")
+    return case
+
+
+def archive_failure(group, model_identity):
+    case = previous_case()
+    if not case:
+        return None
+    old = read(case / "identity.json")
+    require(old["method"] == ARMS[HOST][0] and old["policy"] == "pace"
+            and old["image"] == IMAGE and old["trace"] == TRACE_SHA
+            and old["revision"] == (ROOT / old["method"] / ".revision").read_text().strip()
+            and old["placement"]["cards"] == group
+            and all(model_identity.get(k) == v for k, v in old["model"].items()),
+            "different engine, card group or model")
+    archive = ROOT / "failed" / (case.name + "-" + str(time.time_ns()))
+    archive.parent.mkdir(exist_ok=True)
+    case.rename(archive)
+    jit = archive / "jit"
+    count = sum(f.is_file() for f in jit.rglob("*")) if jit.is_dir() else 0
+    print(HOST, "previous logs", archive.name, "JIT files", count, flush=True)
+    return jit if count else None
+
+
+def run_one(wave, group, retry=False):
     method = ARMS[HOST][wave - 1]
     policy = "pace" if wave == 1 else "native"
     sp.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=ROOT, check=True)
@@ -527,11 +580,13 @@ def run_one(wave, group):
               flush=True)
         eval_runtime.check_ports()
         eval_runtime.wait_bind(19070)
+        jit = archive_failure(group, identity) if retry and wave == 1 else None
         case.mkdir(mode=0o700)
         save(case / "identity.json", dict(model=identity, placement=placement, policy=policy,
+             reused_jit=str(jit) if jit else None,
              method=method, image=IMAGE, revision=(ROOT / method / ".revision").read_text().strip(), trace=TRACE_SHA))
         os.environ["BENCH_ENGINE_TOKEN"] = secrets.token_hex(32)
-        server = sp.Popen(service_args(method, policy, case, model, head, placement),
+        server = sp.Popen(service_args(method, policy, case, model, head, placement, jit),
                           stdout=stack.enter_context((case / "server.log").open("w")), stderr=sp.STDOUT)
         name = "pace-" + case.name
         try:
@@ -564,7 +619,7 @@ def run_one(wave, group):
                 server.wait(timeout=30)
 
 
-def pair(action, wave, group=None):
+def pair(action, wave, group=None, retry=False):
     require(HOST == "node7" and remote("hostname -s") == "node8", "coordinator")
     cmd = ["python3", "-B", "-u", str(ROOT / "pace_pair.py")]
     if action == "check":
@@ -603,9 +658,13 @@ def pair(action, wave, group=None):
     require(out("git", "ls-remote", "https://github.com/wangzili121/Qwen3.8-27B.git",
                 BRANCH).split()[0] == (ROOT / "orthrus/.revision").read_text().strip(),
             "Orthrus branch changed, recheck before launch")
-    require(not (ROOT / f"w{wave}-{HOST}-{ARMS[HOST][wave-1]}").exists(), "already running")
-    require(not remote("test ! -e", str(ROOT / f"w{wave}-node8-{ARMS['node8'][wave-1]}"),
-                       "|| echo busy"), "node8 already running")
+    if retry and wave == 1:
+        previous_case()
+        remote(*cmd, "check-retry")
+    else:
+        require(not (ROOT / f"w{wave}-{HOST}-{ARMS[HOST][wave-1]}").exists(), "already running")
+        require(not remote("test ! -e", str(ROOT / f"w{wave}-node8-{ARMS['node8'][wave-1]}"),
+                           "|| echo busy"), "node8 already running")
     if wave == 2:
         require((ROOT / "w1-node7-mtp3/summary.json").is_file()
                 and remote("test -f", str(ROOT / "w1-node8-orthrus/summary.json"),
@@ -616,16 +675,23 @@ def pair(action, wave, group=None):
         group = previous
     if group is None:
         group = pair("check", None)
-    with sp.Popen([*SSH, *cmd, "run", str(wave), "--group", group]) as other:
-        run_one(wave, group)
+    args = [*SSH, *cmd, "run", str(wave), "--group", group]
+    if retry:
+        args.append("--retry")
+    with sp.Popen(args) as other:
+        run_one(wave, group, retry)
         require(other.wait() == 0, "node8 failed")
 
 
-def resume():
+def resume(retry=False):
     """Refresh only the coordinator and optional adapter in an existing staging area."""
     require(HOST == "node7" and remote("hostname -s") == "node8", "hosts")
-    require(not any(ROOT.glob("w[12]-node*")) and not remote("test ! -d", str(ROOT / "w1-node8-orthrus"),
-                                                             "|| echo busy"), "existing campaign")
+    if retry:
+        previous_case()
+        require(not any(ROOT.glob("w2-node*")), "existing native run")
+    else:
+        require(not any(ROOT.glob("w[12]-node*")) and not remote("test ! -d", str(ROOT / "w1-node8-orthrus"),
+                                                                 "|| echo busy"), "existing campaign")
     require((ROOT / "mtp3/.revision").read_text().strip() == MTP, "MTP3 revision")
     rev = (ROOT / "orthrus/.revision").read_text().strip()
     require(out("git", "ls-remote", "https://github.com/wangzili121/Qwen3.8-27B.git",
@@ -633,7 +699,8 @@ def resume():
     manifest = ROOT / "SHA256SUMS"
     rows = manifest.read_text().splitlines()
     original = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in rows}
-    updated = ("pace_pair.py", "pace_service.sh", "pace_bridge.py", "pace_client.py")
+    stage_tokenizer()
+    updated = ("pace_pair.py", "pace_service.sh", "pace_bridge.py", "pace_client.py", "tokenizer_config.json")
     old = {k: v for k, v in original.items()
            if k not in updated and k != "pace_stress.py" and not k.startswith("adapter/")}
     require(all(sha(ROOT / k) == v for k, v in old.items()), "staged file mismatch")
@@ -654,14 +721,15 @@ def resume():
         print("STOP: upstream client requires its verified protocol records")
         return
     for wave in (1, 2):
-        pair("wave", wave, group)
+        pair("wave", wave, group, retry=retry and wave == 1)
     pair("report", None)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("sync", "check", "local-check", "run", "wave", "report", "resume"))
+    parser.add_argument("action", choices=("sync", "check", "local-check", "check-retry", "run", "wave", "report", "resume"))
     parser.add_argument("wave", nargs="?", type=int, choices=[1, 2])
+    parser.add_argument("--retry", action="store_true")
     parser.add_argument("--group", choices=GROUPS)
     parser.add_argument("--orthrus-rev", default=ORTH)
     args = parser.parse_args()
@@ -669,14 +737,16 @@ def main():
     if args.action == "resume":
         with (ROOT / ".resume.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            resume()
+            resume(args.retry)
     elif args.action == "sync":
         sync(args.orthrus_rev)
     elif args.action == "local-check":
         print(json.dumps(check()))
+    elif args.action == "check-retry":
+        previous_case()
     elif args.action == "run":
         require(args.group in GROUPS, "missing selected quartet")
-        run_one(args.wave, args.group)
+        run_one(args.wave, args.group, args.retry)
     else:
         pair(args.action, args.wave)
 

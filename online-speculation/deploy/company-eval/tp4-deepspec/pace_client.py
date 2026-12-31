@@ -1,4 +1,5 @@
 """Use the adapted AIPerf tree unchanged except for profiling time boundaries."""
+import hashlib
 import importlib.metadata
 import os
 from pathlib import Path
@@ -7,6 +8,63 @@ import subprocess
 import sys
 
 import aiperf
+
+
+TOKENIZER = "co-agent-serving/Qwen3.8-27B"
+DATASET = "semianalysisai/cc-traces-weka-062126-256k"
+
+
+def seed_offline_cache(model, trace, hub):
+    """Use the same snapshot layout as setup-aiperf.sh, in a private cache."""
+    name = "models--" + TOKENIZER.replace("/", "--")
+    revision = hashlib.sha256((model / "tokenizer.json").read_bytes()).hexdigest()
+    snapshot = hub / name / "snapshots" / revision
+    snapshot.mkdir(parents=True, exist_ok=True)
+    for file in ("config.json", "tokenizer.json", "tokenizer_config.json"):
+        target = snapshot / file
+        source = Path(__file__).resolve().parent / file if file == "tokenizer_config.json" else model / file
+        if not target.exists():
+            shutil.copyfile(source, target)
+        if target.read_bytes() != source.read_bytes():
+            raise ValueError("tokenizer cache mismatch: " + file)
+    dataset = hub / ("datasets--" + DATASET.replace("/", "--"))
+    source = dataset / "snapshots" / trace.parent.name / "traces.jsonl"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    if not source.is_symlink():
+        source.symlink_to(trace)
+    if source.resolve(strict=True) != trace.resolve(strict=True):
+        raise ValueError("dataset cache mismatch")
+    for repo, rev in ((hub / name, revision), (dataset, trace.parent.name)):
+        ref = repo / "refs/main"
+        ref.parent.mkdir(exist_ok=True)
+        if not ref.exists():
+            ref.write_text(rev)
+        if ref.read_text().strip() != rev:
+            raise ValueError("offline cache revision mismatch")
+
+
+def load_trace():
+    # The raw pinned JSONL is sufficient even when the host has no prebuilt Arrow cache.
+    from datasets import load_dataset
+    return load_dataset("json", data_files=os.environ["TP4_AGENTX_TRACE"], split="train")
+
+
+def verify_offline():
+    from aiperf.common.tokenizer import Tokenizer
+    from huggingface_hub import snapshot_download
+
+    trace = Path(os.environ["TP4_AGENTX_TRACE"])
+    seed_offline_cache(Path("/model"), trace, Path(os.environ["HF_HUB_CACHE"]))
+    tokenizer = Tokenizer.from_pretrained(TOKENIZER)
+    if not tokenizer.encode("def test():"):
+        raise ValueError("tokenizer encode failed")
+    snapshot = Path(snapshot_download(DATASET, repo_type="dataset", local_files_only=True))
+    if (snapshot / "traces.jsonl").resolve(strict=True) != trace.resolve(strict=True):
+        raise ValueError("AgentX snapshot mismatch")
+    dataset = load_trace()
+    if len(dataset) != 393:
+        raise ValueError("AgentX dataset size")
+    print("offline tokenizer OK, AgentX 393 roots", flush=True)
 
 
 def run():
@@ -20,6 +78,17 @@ def run():
     if local_bridge:
         import pace_bridge
         pace_bridge.install(overlay / "aiperf")
+    loader = overlay / "aiperf/dataset/loader/base_hf_dataset.py"
+    source = loader.read_text()
+    anchor = "        return hf_load_dataset(\n"
+    if source.count(anchor) != 1:
+        raise ValueError("AIPerf dataset loader changed")
+    source = source.replace(anchor,
+        "        if self.hf_dataset_name == 'semianalysisai/cc-traces-weka-062126-256k':\n"
+        "            from pace_client import load_trace\n"
+        "            return load_trace()\n" + anchor)
+    compile(source, str(loader), "exec")
+    loader.write_text(source)
     runner = overlay / "aiperf/timing/phase/runner.py"
     source = runner.read_text()
     for name, anchor in (
@@ -37,10 +106,11 @@ def run():
     runner.write_text(source)
     os.environ["PYTHONPATH"] = str(overlay) + ":/eval/adapter:/eval"
     if "--verify" in sys.argv:
+        verify_offline()
         return
     command = [sys.executable, "-B", "-m", "aiperf", "profile",
                "--url", os.environ["AGENTX_CAPTURE_URL"], "--model", "Qwen3.8-27B-PyPTO",
-               "--tokenizer", "/model", "--endpoint-type", "chat", "--streaming",
+               "--tokenizer", TOKENIZER, "--endpoint-type", "chat", "--streaming",
                "--use-server-token-count", "--extra-inputs", "ignore_eos:true",
                "--cache-bust", "first_turn_prefix", "--random-seed", "20260707",
                "--ui", "simple", "--workers-max", "8", "--export-level", "records",
