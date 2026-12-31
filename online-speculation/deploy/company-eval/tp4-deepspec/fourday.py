@@ -121,15 +121,32 @@ def sync():
     p.copy_tree(D, list(TOOLS))
 
 
+def install_stage(incoming):
+    """Verify a complete node8 transfer before replacing either server tree."""
+    p.require(incoming.parent == D and incoming.name.startswith(".stage-")
+              and not incoming.is_symlink(), "invalid staging directory")
+    try:
+        for name in TOOLS:
+            shutil.copyfile(D / name, incoming / name)
+        sp.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=incoming, check=True)
+        for name in ("mtp3", "orthrus"):
+            p.install_source(incoming / name, D / name)
+        for name in ("tokenizer_config.json", "revisions.json", "SHA256SUMS"):
+            (incoming / name).replace(D / name)
+    finally:
+        shutil.rmtree(incoming)
+
+
 def stage():
     line = invoke(["git", "ls-remote", "--exit-code", FORK, RELEASE], timeout=90)
     rev, ref = line.split()
     p.require(ref == RELEASE and re.fullmatch("[0-9a-f]{40}", rev), "release HEAD")
     p.fetch("mtp3", BASE, UPSTREAM, BASE)
-    p.fetch("orthrus", rev, FORK, rev)
+    p.fetch("orthrus", rev, FORK, rev, refresh=True)
     p.stage_tokenizer()
-    if not (D/"revisions.json").exists():
-        p.save(D / "revisions.json", dict(orthrus=rev, mtp3=BASE, branch=RELEASE, step=200))
+    metadata = D / "revisions.tmp"
+    metadata.write_text(json.dumps(dict(orthrus=rev, mtp3=BASE, branch=RELEASE, step=200)))
+    metadata.replace(D / "revisions.json")
     names = ["mtp3", "orthrus", "revisions.json", "tokenizer_config.json"]
     files = [D / name for name in [*TOOLS, *names]]
     with (D / "SHA256SUMS").open("w") as sums:
@@ -137,7 +154,9 @@ def stage():
             for path in ([entry] if entry.is_file() else sorted(entry.rglob("*"))):
                 if path.is_file():
                     sums.write(f"{p.sha(path)}  {path.relative_to(D)}\n")
-    p.copy_tree(D, [*names, "SHA256SUMS"])
+    incoming = Path(p.remote("mktemp", "-d", str(D / ".stage-XXXXXX")))
+    p.copy_tree(D, [*names, "SHA256SUMS"], target=incoming)
+    invoke([*REMOTE, "install", str(incoming)], timeout=1800)
     note("release", rev, "upstream", BASE)
 
 
@@ -353,7 +372,7 @@ def compare():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["run","idle","check","worker","clean","collect"])
+    parser.add_argument("action", choices=["run","idle","check","worker","clean","collect","install"])
     parser.add_argument("job", nargs="?")
     parser.add_argument("group", nargs="?", choices=p.GROUPS)
     args = parser.parse_args()
@@ -362,6 +381,10 @@ def main():
         return
     if args.action == "check":
         check()
+        return
+    if args.action == "install":
+        p.require(p.HOST == "node8" and args.job, "node8 staging only")
+        install_stage(Path(args.job))
         return
     if args.action in ("worker","clean","collect"):
         p.require(args.job and args.job in {j for pair in plan() for j in pair}, "unknown job")

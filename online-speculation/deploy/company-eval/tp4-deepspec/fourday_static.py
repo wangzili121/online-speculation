@@ -133,6 +133,7 @@ def request(row, temperature, namespace, seed, vllm=False, ar=False):
     first = last = usage = None
     done = False
     ids = []
+    fragments = []
     with build_opener(ProxyHandler({})).open(req, timeout=14400) as res:
         for line in res:
             if not line.startswith(b"data:"):
@@ -146,15 +147,18 @@ def request(row, temperature, namespace, seed, vllm=False, ar=False):
             usage = msg.get("usage") or usage
             for choice in msg.get("choices", []):
                 chunk = choice.get("token_ids") or []
-                if chunk or choice.get("text"):
+                text = choice.get("text") or ""
+                if chunk or text:
                     ids.extend(chunk)
+                    fragments.append(text)
                     last = time.monotonic()
                     first = first or last
     p.require(done and usage and first and usage["prompt_tokens"] == len(row["tokens"]), "invalid SSE")
     n = usage["completion_tokens"]
     p.require(0 < n <= limit and (ar or n == limit), "output length mismatch")
+    output = json.dumps(ids) if ids else "".join(fragments)
     return dict(n=n, ttft=(first-start)*1000, tpot=(last-first)*1000/max(n-1,1),
-                digest=hashlib.sha256(json.dumps(ids).encode()).hexdigest() if ids else None)
+                digest=hashlib.sha256(output.encode("utf-8")).hexdigest())
 
 
 def cohort(rows, c, temp, namespace, vllm=False):

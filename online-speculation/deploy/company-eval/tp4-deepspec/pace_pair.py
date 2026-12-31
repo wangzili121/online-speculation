@@ -107,11 +107,26 @@ def verify_image(image):
     require(out("docker", "image", "inspect", "-f", "{{.Id}}", image) == image, "image")
 
 
-def fetch(method, revision, repo, ref):
+def install_source(path, dest):
+    """Publish a verified checkout, keeping the prior one until the rename succeeds."""
+    if not dest.exists():
+        path.rename(dest)
+        return
+    backup = path.parent / ("previous-" + dest.name)
+    dest.rename(backup)
+    try:
+        path.rename(dest)
+    except OSError:
+        backup.rename(dest)
+        raise
+
+
+def fetch(method, revision, repo, ref, *, refresh=False):
     dest = ROOT / method
     if dest.exists():
-        require((dest / ".revision").read_text().strip() == revision, "existing revision")
-        return
+        if (dest / ".revision").read_text().strip() == revision:
+            return
+        require(refresh and method == "orthrus", "existing revision")
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         git = ["git", "-C", temp]
         sp.run(git + ["init", "-q"], check=True)
@@ -126,12 +141,12 @@ def fetch(method, revision, repo, ref):
             if "TRAINED_BLOCK_SIZES" not in config or "TRAINED_BLOCK_SIZES" not in checkpoint:
                 importlib.import_module("ultimate-compat").adapt_k32(path)
         (path / ".revision").write_text(revision + "\n")
-        path.rename(dest)
+        install_source(path, dest)
 
 
-def copy_tree(base, names):
+def copy_tree(base, names, *, target=None):
     with sp.Popen(["tar", "-C", base, "-cf", "-", *names], stdout=sp.PIPE) as pack:
-        sp.run([*SSH, "tar", "-C", str(base), "-mxf", "-"], stdin=pack.stdout,
+        sp.run([*SSH, "tar", "-C", str(target or base), "-mxf", "-"], stdin=pack.stdout,
                check=True, timeout=1800)
         require(pack.wait() == 0, "tar")
 

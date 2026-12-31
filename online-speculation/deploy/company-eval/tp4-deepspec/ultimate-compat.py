@@ -8,14 +8,15 @@ import sys
 
 
 def update(path, pairs):
-    text = path.read_text()
+    original = text = path.read_text()
     for marker, old, new in pairs:
         if marker in text:
             continue
         if text.count(old) != 1:
             raise ValueError(f"Unexpected final source anchor in {path}: {old[:70]}")
         text = text.replace(old, new, 1)
-    path.write_text(text)
+    if text != original:
+        path.write_text(text)
 
 
 def adapt_k32(root):
@@ -30,7 +31,7 @@ def adapt_k32(root):
     ])
     update(root/'serving/orthrus/checkpoint.py', [
         ('from .config import TRAINED_BLOCK_SIZES', 'from .config import BLOCK_WIDTH', 'from .config import TRAINED_BLOCK_SIZES'),
-        ('manifest.get("block_size") not in TRAINED_BLOCK_SIZES','manifest.get("block_size") != BLOCK_WIDTH','manifest.get("block_size") not in TRAINED_BLOCK_SIZES'),
+        ('not in TRAINED_BLOCK_SIZES','manifest.get("block_size") != BLOCK_WIDTH','manifest.get("block_size") not in TRAINED_BLOCK_SIZES'),
     ])
 
 
